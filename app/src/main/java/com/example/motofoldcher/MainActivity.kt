@@ -59,6 +59,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -91,6 +92,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.DraggingItemOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAppDrawer
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAtAGlance
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairDock
+import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairOverviewActions
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairQsbBar
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
@@ -219,6 +221,7 @@ fun ExpressiveFoldableHome(
     var activeHomePage by remember { mutableIntStateOf(0) }
     var isDrawerOpen by remember { mutableStateOf(false) }
     var isOverviewMode by remember { mutableStateOf(false) }
+    var homeOptionsAnchor by remember { mutableStateOf<Offset?>(null) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
@@ -232,6 +235,7 @@ fun ExpressiveFoldableHome(
             isDrawerOpen = false
             isSettingsOpen = false
             isOverviewMode = false
+            homeOptionsAnchor = null
             isWidgetPickerOpen = false
             resizingWidgetId = null
         }
@@ -306,8 +310,9 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    BackHandler(enabled = isDrawerOpen || isOverviewMode || isWidgetPickerOpen || resizingWidgetId != null) {
+    BackHandler(enabled = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null) {
         when {
+            homeOptionsAnchor != null -> homeOptionsAnchor = null
             resizingWidgetId != null -> resizingWidgetId = null
             isWidgetPickerOpen -> isWidgetPickerOpen = false
             isDrawerOpen -> isDrawerOpen = false
@@ -675,6 +680,7 @@ fun ExpressiveFoldableHome(
     val latestDrawerOpen by rememberUpdatedState(isDrawerOpen)
     val latestSettingsOpen by rememberUpdatedState(isSettingsOpen)
     val latestOverviewMode by rememberUpdatedState(isOverviewMode)
+    val latestHomeOptionsOpen by rememberUpdatedState(homeOptionsAnchor != null)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
     val latestScreenState by rememberUpdatedState(screenState)
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
@@ -797,6 +803,7 @@ fun ExpressiveFoldableHome(
                         if (latestDrawerOpen ||
                             latestSettingsOpen ||
                             latestOverviewMode ||
+                            latestHomeOptionsOpen ||
                             latestWidgetPickerOpen ||
                             !latestSettings.hasCompletedOnboarding
                         ) {
@@ -813,6 +820,7 @@ fun ExpressiveFoldableHome(
                         if (elapsed < longPressMs && abs(dy) > swipeThresholdPx && abs(dy) > abs(dx) * 1.25f) {
                             if (dy < 0f) {
                                 isOverviewMode = false
+                                homeOptionsAnchor = null
                                 resizingWidgetId = null
                                 isDrawerOpen = true
                             } else {
@@ -831,15 +839,27 @@ fun ExpressiveFoldableHome(
                     }
                 }
             }
-            .pointerInput(settings.doubleTapAction, isOverviewMode, resizingWidgetId) {
+            .pointerInput(settings.doubleTapAction, isOverviewMode, resizingWidgetId, homeOptionsAnchor != null) {
                 detectTapGestures(
                     onTap = {
+                        if (homeOptionsAnchor != null) homeOptionsAnchor = null
                         if (resizingWidgetId != null) resizingWidgetId = null
                         if (isOverviewMode) isOverviewMode = false
                     },
-                    onLongPress = {
-                        resizingWidgetId = null
-                        isOverviewMode = !isOverviewMode
+                    onLongPress = { tapOffset ->
+                        if (!dragState.isDraggingAnything &&
+                            !latestDrawerOpen &&
+                            !latestSettingsOpen &&
+                            !latestWidgetPickerOpen &&
+                            latestSettings.hasCompletedOnboarding
+                        ) {
+                            resizingWidgetId = null
+                            isOverviewMode = false
+                            if (latestSettings.dragHapticsEnabled) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            homeOptionsAnchor = tapOffset
+                        }
                     },
                     onDoubleTap = {
                         when (settings.doubleTapAction) {
@@ -1113,6 +1133,27 @@ fun ExpressiveFoldableHome(
                 .align(Alignment.TopCenter)
                 .systemBarsPadding()
                 .padding(top = 8.dp),
+        )
+
+        // Lawnchair 16-dev floating Home Options popup anchored at the long-pressed empty spot
+        LawnchairHomeOptionsPopup(
+            anchorInRoot = homeOptionsAnchor,
+            settings = settings,
+            onOpenWallpaper = {
+                homeOptionsAnchor = null
+                val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper & style")
+                context.startActivity(chooser)
+            },
+            onOpenWidgets = {
+                homeOptionsAnchor = null
+                isWidgetPickerOpen = true
+            },
+            onOpenSettings = {
+                homeOptionsAnchor = null
+                settingsOpenDestination = null
+                isSettingsOpen = true
+            },
+            onDismiss = { homeOptionsAnchor = null },
         )
 
         // Light Wave transition overlay

@@ -16,6 +16,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +30,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,6 +107,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -113,6 +117,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -614,6 +619,144 @@ private fun OverviewActionPill(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+/**
+ * Lawnchair 16-dev / Launcher3 `OptionsPopupView`:
+ * Floating Material 3 Expressive popup anchored directly at the long-pressed empty spot on Home
+ * without shrinking the workspace or hiding the dock.
+ */
+@Composable
+fun LawnchairHomeOptionsPopup(
+    anchorInRoot: Offset?,
+    settings: LauncherSettings,
+    onOpenWallpaper: () -> Unit,
+    onOpenWidgets: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val visible = anchorInRoot != null
+    val density = LocalDensity.current
+    val spec = LocalThemeSpec.current
+    val accent = rememberAccentColors()
+
+    var lastAnchor by remember { mutableStateOf(Offset.Zero) }
+    if (anchorInRoot != null) {
+        lastAnchor = anchorInRoot
+    }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var popupSize by remember { mutableStateOf(IntSize.Zero) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(130)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.16f))
+                .onSizeChanged { containerSize = it }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        ) {
+            val popupWidthPx = if (popupSize.width > 0) popupSize.width else with(density) { 236.dp.roundToPx() }
+            val popupHeightPx = if (popupSize.height > 0) popupSize.height else with(density) { 184.dp.roundToPx() }
+            val marginX = with(density) { 16.dp.roundToPx() }
+            val marginTop = with(density) { 56.dp.roundToPx() }
+            val marginBottom = with(density) { 96.dp.roundToPx() }
+
+            val maxX = (containerSize.width - popupWidthPx - marginX).coerceAtLeast(marginX)
+            val maxY = (containerSize.height - popupHeightPx - marginBottom).coerceAtLeast(marginTop)
+            val clampedX = (lastAnchor.x.roundToInt() - popupWidthPx / 2).coerceIn(marginX, maxX)
+            val clampedY = (lastAnchor.y.roundToInt() - popupHeightPx / 2).coerceIn(marginTop, maxY)
+
+            val shape = RoundedCornerShape(26.dp)
+            AnimatedVisibility(
+                visible = visible,
+                enter = fadeIn(tween(160)) + scaleIn(
+                    initialScale = 0.88f,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+                ),
+                exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
+                modifier = Modifier
+                    .offset { IntOffset(clampedX, clampedY) }
+                    .onSizeChanged { popupSize = it },
+            ) {
+                ThemedPanel(
+                    shape = shape,
+                    settings = settings,
+                    expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
+                    alphaOverride = if (spec.glass) (settings.glassOpacity + 0.48f).coerceAtMost(0.95f) else 0.98f,
+                    modifier = Modifier
+                        .width(236.dp)
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            shape = shape,
+                        ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        LawnchairOptionPopupRow(
+                            icon = Icons.Outlined.Palette,
+                            label = "Wallpaper & style",
+                            onClick = onOpenWallpaper,
+                        )
+                        LawnchairOptionPopupRow(
+                            icon = Icons.Outlined.Widgets,
+                            label = "Widgets",
+                            onClick = onOpenWidgets,
+                        )
+                        LawnchairOptionPopupRow(
+                            icon = Icons.Outlined.Settings,
+                            label = "Home settings",
+                            onClick = onOpenSettings,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LawnchairOptionPopupRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
