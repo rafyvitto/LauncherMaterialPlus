@@ -482,10 +482,6 @@ fun LawnchairWorkspace(
     val spec = LocalThemeSpec.current
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val appByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
-    val recentApps = remember(settings.recentPackages, allApps, appByPkg) {
-        val recents = settings.recentPackages.mapNotNull { appByPkg[it] }
-        if (recents.size >= 2) recents else (recents + allApps).distinctBy { it.packageName }.take(2)
-    }
 
     var menuTarget by remember { mutableStateOf<Pair<AppInfo, Boolean>?>(null) }
 
@@ -649,14 +645,6 @@ fun LawnchairWorkspace(
                                 if (showWidgetGuides && !dragState.hoveredPlaceAtBottom) {
                                     WidgetDropSlotBanner(label = "Drop widget at top")
                                 }
-                                if (settings.showHeroCards && !isOverviewMode && pageIndex == 0 && topWidgets.isEmpty()) {
-                                    HeroClockWeatherBatteryCard(
-                                        settings = settings,
-                                        screenState = screenState,
-                                        compact = true,
-                                        modifier = Modifier.padding(bottom = 10.dp),
-                                    )
-                                }
                                 if (topWidgets.isNotEmpty()) {
                                     Column(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -698,7 +686,6 @@ fun LawnchairWorkspace(
                                     paneXStart = 0f,
                                     paneXWidth = 1f,
                                     isUnfoldedContext = false,
-                                    bottomAlign = settings.showHeroCards && !isOverviewMode && pageIndex == 0 && topWidgets.isEmpty() && bottomWidgets.isEmpty(),
                                     onAppClick = onLaunchApp,
                                     onShowMenu = { app -> menuTarget = app to false },
                                     onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
@@ -1026,11 +1013,7 @@ fun LawnchairWorkspace(
                                         },
                                         onShowMenu = { app -> menuTarget = app to true },
                                         onDropAppMove = onDropAppMove,
-                                        showHeroLeftCard = settings.showHeroCards && !isOverviewMode && spreadIdx == 0,
-                                        showHeroRightCard = false,
                                         showRightBottomQsb = false,
-                                        screenState = screenState,
-                                        recentApps = recentApps,
                                         onOpenDrawerBySwipe = onOpenDrawerBySwipe,
                                         onLaunchAppPair = onLaunchAppPair,
                                         onOpenSearchSettings = onOpenSearchSettings,
@@ -1069,14 +1052,10 @@ fun LawnchairWorkspace(
                                         },
                                         onShowMenu = { app -> menuTarget = app to true },
                                         onDropAppMove = onDropAppMove,
-                                        showHeroLeftCard = false,
-                                        showHeroRightCard = settings.showHeroCards && !isOverviewMode && spreadIdx == 0,
                                         showRightBottomQsb = settings.showSearchBar &&
                                             settings.searchBarPlacement == SearchBarPlacement.ABOVE_DOCK &&
                                             !isOverviewMode &&
                                             spreadIdx == 0,
-                                        screenState = screenState,
-                                        recentApps = recentApps,
                                         onOpenDrawerBySwipe = onOpenDrawerBySwipe,
                                         onLaunchAppPair = onLaunchAppPair,
                                         onOpenSearchSettings = onOpenSearchSettings,
@@ -1141,11 +1120,7 @@ private fun UnfoldedSplitPane(
     onLaunchApp: (String) -> Unit,
     onShowMenu: (AppInfo) -> Unit,
     onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
-    showHeroLeftCard: Boolean,
-    showHeroRightCard: Boolean,
     showRightBottomQsb: Boolean,
-    screenState: FoldScreenState,
-    recentApps: List<AppInfo>,
     onOpenDrawerBySwipe: () -> Unit,
     onLaunchAppPair: () -> Unit,
     onOpenSearchSettings: (() -> Unit)?,
@@ -1176,22 +1151,6 @@ private fun UnfoldedSplitPane(
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
             if (isHoveredWidgetPane && !dragState.hoveredPlaceAtBottom) {
                 WidgetDropSlotBanner(label = "Drop widget here (Top)")
-            }
-            if (showHeroLeftCard) {
-                HeroClockWeatherBatteryCard(
-                    settings = settings,
-                    screenState = screenState,
-                    compact = false,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
-            }
-            if (showHeroRightCard) {
-                HeroMediaAndQuickStatusCard(
-                    settings = settings,
-                    recentApps = recentApps,
-                    onLaunchApp = onLaunchApp,
-                    modifier = Modifier.padding(bottom = 12.dp),
-                )
             }
             topWidgets.take(2).forEach { widget ->
                 HostedWidgetCard(
@@ -1229,7 +1188,6 @@ private fun UnfoldedSplitPane(
                 paneXStart = paneXStart,
                 paneXWidth = 0.48f,
                 isUnfoldedContext = true,
-                bottomAlign = (showHeroLeftCard || showHeroRightCard) && topWidgets.isEmpty() && bottomWidgets.isEmpty(),
                 onAppClick = onLaunchApp,
                 onShowMenu = onShowMenu,
                 onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->

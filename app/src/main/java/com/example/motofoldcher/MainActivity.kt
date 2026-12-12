@@ -601,7 +601,7 @@ fun ExpressiveFoldableHome(
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
-            if (settings.showAtAGlance && !settings.showHeroCards && !isOverviewMode) {
+            if (settings.showAtAGlance && !isOverviewMode) {
                 LawnchairAtAGlance(
                     screenState = screenState,
                     homeLayout = settings.homeLayout,

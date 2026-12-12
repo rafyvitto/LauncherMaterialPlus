@@ -231,7 +231,6 @@ class FoldableLogicTest {
             wallpaperScrimAlpha = 0.42f,
             showAtAGlance = false,
             showAtAGlancePosture = true,
-            showHeroCards = false,
             showSearchBar = false,
             searchBarProvider = SearchBarProvider.DUCKDUCKGO,
             searchBarPlacement = SearchBarPlacement.BELOW_DOCK,
@@ -313,7 +312,6 @@ class FoldableLogicTest {
         assertEquals(LauncherStyle.LIQUID_GLASS, restored.launcherStyle)
         assertEquals(AccentColorOption.TERRACOTTA, restored.accentColor)
         assertEquals(ColorStyleOption.EXPRESSIVE, restored.colorStyle)
-        assertFalse(restored.showHeroCards)
         assertEquals(SearchBarProvider.DUCKDUCKGO, restored.searchBarProvider)
         assertEquals(SearchBarPlacement.BELOW_DOCK, restored.searchBarPlacement)
         assertEquals(SearchBarCornerStyle.GLASS, restored.searchBarCornerStyle)

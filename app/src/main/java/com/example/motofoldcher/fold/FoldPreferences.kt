@@ -455,7 +455,6 @@ object PrefKeys {
 
     val SHOW_AT_A_GLANCE = booleanPreferencesKey("lc_show_at_a_glance")
     val AT_A_GLANCE_POSTURE = booleanPreferencesKey("lc_at_a_glance_posture")
-    val SHOW_HERO_CARDS = booleanPreferencesKey("lc_show_hero_cards")
     val SHOW_SEARCH_BAR = booleanPreferencesKey("lc_show_search_bar")
     val SEARCH_BAR_PROVIDER = stringPreferencesKey("lc_search_provider")
     val SEARCH_BAR_PLACEMENT = stringPreferencesKey("lc_search_placement")
@@ -525,7 +524,6 @@ data class LauncherSettings(
     val wallpaperScrimAlpha: Float = 0.08f,
     val showAtAGlance: Boolean = true,
     val showAtAGlancePosture: Boolean = false,
-    val showHeroCards: Boolean = true,
     val showSearchBar: Boolean = true,
     val searchBarProvider: SearchBarProvider = SearchBarProvider.GOOGLE,
     val searchBarPlacement: SearchBarPlacement = SearchBarPlacement.ABOVE_DOCK,
@@ -656,7 +654,6 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.08f,
             showAtAGlance = prefs[PrefKeys.SHOW_AT_A_GLANCE] ?: true,
             showAtAGlancePosture = prefs[PrefKeys.AT_A_GLANCE_POSTURE] ?: false,
-            showHeroCards = prefs[PrefKeys.SHOW_HERO_CARDS] ?: true,
             showSearchBar = prefs[PrefKeys.SHOW_SEARCH_BAR] ?: true,
             searchBarProvider = SearchBarProvider.fromKey(prefs[PrefKeys.SEARCH_BAR_PROVIDER]),
             searchBarPlacement = SearchBarPlacement.fromKey(prefs[PrefKeys.SEARCH_BAR_PLACEMENT]),
@@ -728,7 +725,6 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.WALLPAPER_SCRIM] = updated.wallpaperScrimAlpha
         prefs[PrefKeys.SHOW_AT_A_GLANCE] = updated.showAtAGlance
         prefs[PrefKeys.AT_A_GLANCE_POSTURE] = updated.showAtAGlancePosture
-        prefs[PrefKeys.SHOW_HERO_CARDS] = updated.showHeroCards
         prefs[PrefKeys.SHOW_SEARCH_BAR] = updated.showSearchBar
         prefs[PrefKeys.SEARCH_BAR_PROVIDER] = updated.searchBarProvider.key
         prefs[PrefKeys.SEARCH_BAR_PLACEMENT] = updated.searchBarPlacement.key

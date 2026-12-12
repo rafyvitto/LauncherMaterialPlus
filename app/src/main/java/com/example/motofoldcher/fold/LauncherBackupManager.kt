@@ -89,7 +89,6 @@ object LauncherBackupManager {
         put("wallpaperScrimAlpha", settings.wallpaperScrimAlpha.toDouble())
         put("showAtAGlance", settings.showAtAGlance)
         put("showAtAGlancePosture", settings.showAtAGlancePosture)
-        put("showHeroCards", settings.showHeroCards)
         put("showSearchBar", settings.showSearchBar)
         put("searchBarProvider", settings.searchBarProvider.key)
         put("searchBarPlacement", settings.searchBarPlacement.key)
@@ -130,7 +129,6 @@ object LauncherBackupManager {
         wallpaperScrimAlpha = json.optDouble("wallpaperScrimAlpha", base.wallpaperScrimAlpha.toDouble()).toFloat().coerceIn(0f, 0.85f),
         showAtAGlance = json.optBoolean("showAtAGlance", base.showAtAGlance),
         showAtAGlancePosture = json.optBoolean("showAtAGlancePosture", base.showAtAGlancePosture),
-        showHeroCards = json.optBoolean("showHeroCards", base.showHeroCards),
         showSearchBar = json.optBoolean("showSearchBar", base.showSearchBar),
         searchBarProvider = SearchBarProvider.fromKey(json.optString("searchBarProvider", base.searchBarProvider.key)),
         searchBarPlacement = SearchBarPlacement.fromKey(json.optString("searchBarPlacement", base.searchBarPlacement.key)),

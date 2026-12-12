@@ -994,14 +994,14 @@ private fun HomeScreenSettingsContent(
                 )
             }
             SwitchPreferenceRow(
-                title = "Voice search button",
-                subtitle = "Show microphone shortcut on the search pill",
+                title = "Gemini / Voice button",
+                subtitle = "Show microphone shortcut to invoke Gemini / Voice Assistant",
                 checked = settings.showSearchVoice,
                 onCheckedChange = { checked -> onUpdate { it.copy(showSearchVoice = checked) } },
             )
             SwitchPreferenceRow(
                 title = "Google Lens button",
-                subtitle = "Show Lens camera shortcut next to voice search",
+                subtitle = "Show Lens camera shortcut next to the microphone",
                 checked = settings.showSearchLens,
                 onCheckedChange = { checked -> onUpdate { it.copy(showSearchLens = checked) } },
             )
@@ -1016,14 +1016,8 @@ private fun HomeScreenSettingsContent(
         HorizontalDivider()
         Text("Home elements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwitchPreferenceRow(
-            title = "Hero Clock, Battery & Media cards",
-            subtitle = "Show large Clock + Battery pill & split Media card at top of page 1",
-            checked = settings.showHeroCards,
-            onCheckedChange = { checked -> onUpdate { it.copy(showHeroCards = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "At a Glance (Minimal date)",
-            subtitle = "Shown when Hero Cards are disabled",
+            title = "At a Glance",
+            subtitle = "Minimal date and calendar shortcut at the top of the workspace",
             checked = settings.showAtAGlance,
             onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlance = checked) } },
         )
