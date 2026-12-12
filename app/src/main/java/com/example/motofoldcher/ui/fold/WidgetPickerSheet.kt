@@ -11,6 +11,8 @@ import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,6 +66,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,11 +118,130 @@ data class WidgetAppGroup(
     val widgets: List<AvailableWidgetItem>,
 )
 
+/**
+ * Custom [AppWidgetHostView] (standard Launcher3/Lawnchair pattern) that intercepts long-press
+ * gestures before child RemoteViews can swallow them, enabling reliable drag-and-drop movement
+ * without breaking normal widget taps or scrolls.
+ */
+class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+
+    private var downX = 0f
+    private var downY = 0f
+    private var hasLongPressed = false
+    private var draggedBeyondSlop = false
+
+    var onLongPressHaptic: (() -> Unit)? = null
+    var onDragStart: ((Offset) -> Unit)? = null
+    var onDragMove: ((Offset) -> Unit)? = null
+    var onDragFinish: ((wasDragged: Boolean) -> Unit)? = null
+    var allowInterceptLongPress: Boolean = true
+
+    private val longPressRunnable = Runnable {
+        if (!allowInterceptLongPress) return@Runnable
+        hasLongPressed = true
+        draggedBeyondSlop = false
+        parent?.requestDisallowInterceptTouchEvent(false)
+        onLongPressHaptic?.invoke()
+    }
+
+    private fun toWindowOffset(localX: Float, localY: Float): Offset {
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        return Offset(loc[0] + localX, loc[1] + localY)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!allowInterceptLongPress) return super.onInterceptTouchEvent(ev)
+        if (hasLongPressed) return true
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                hasLongPressed = false
+                draggedBeyondSlop = false
+                downX = ev.x
+                downY = ev.y
+                removeCallbacks(longPressRunnable)
+                postDelayed(longPressRunnable, longPressTimeout)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                    removeCallbacks(longPressRunnable)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressRunnable)
+                hasLongPressed = false
+            }
+        }
+        return hasLongPressed
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (!hasLongPressed) return super.onTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val pos = toWindowOffset(ev.x, ev.y)
+                if (!draggedBeyondSlop) {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                        draggedBeyondSlop = true
+                        onDragStart?.invoke(pos)
+                    }
+                } else {
+                    onDragMove?.invoke(pos)
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPressRunnable)
+                val wasDragged = draggedBeyondSlop
+                hasLongPressed = false
+                draggedBeyondSlop = false
+                onDragFinish?.invoke(wasDragged)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressRunnable)
+                val wasDragged = draggedBeyondSlop
+                hasLongPressed = false
+                draggedBeyondSlop = false
+                if (!wasDragged) {
+                    onDragFinish?.invoke(false)
+                }
+                return true
+            }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
+
+    override fun cancelLongPress() {
+        super.cancelLongPress()
+        removeCallbacks(longPressRunnable)
+    }
+}
+
+class LauncherAppWidgetHost(
+    context: Context,
+    hostId: Int,
+) : AppWidgetHost(context, hostId) {
+    override fun onCreateView(
+        context: Context,
+        appWidgetId: Int,
+        appWidget: AppWidgetProviderInfo?,
+    ): AppWidgetHostView = LauncherAppWidgetHostView(context)
+}
+
 @Stable
 class LauncherWidgetController(context: Context) {
     private val appContext = context.applicationContext
     val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(appContext)
-    val appWidgetHost: AppWidgetHost = AppWidgetHost(appContext, LAUNCHER_APPWIDGET_HOST_ID)
+    val appWidgetHost: AppWidgetHost = LauncherAppWidgetHost(appContext, LAUNCHER_APPWIDGET_HOST_ID)
 
     fun startListening() {
         try {
@@ -239,11 +361,12 @@ fun rememberWidgetAdder(
     onWidgetPinned: (PinnedWidgetEntry) -> Unit,
 ): (AvailableWidgetItem) -> Unit {
     val context = LocalContext.current
+    val latestOnWidgetPinned by rememberUpdatedState(onWidgetPinned)
     var pendingItem by remember { mutableStateOf<AvailableWidgetItem?>(null) }
     var pendingWidgetId by remember { mutableStateOf(-1) }
 
     fun finalize(item: AvailableWidgetItem, widgetId: Int) {
-        onWidgetPinned(
+        latestOnWidgetPinned(
             PinnedWidgetEntry(
                 appWidgetId = widgetId,
                 providerComponent = item.providerInfo.provider.flattenToString(),
@@ -307,8 +430,8 @@ fun rememberWidgetAdder(
 
 /**
  * Renders a directly movable & resizable Android AppWidget on the home screen.
- * Long-pressing and dragging works directly (even outside Edit Mode) via [PointerEventPass.Initial]
- * so native [AppWidgetHostView] clicks remain intact while drags lift & move the widget.
+ * Uses [LauncherAppWidgetHostView] to intercept long-presses cleanly before native child views
+ * can consume them, while keeping normal widget taps and scrolling intact.
  */
 @Composable
 fun HostedWidgetCard(
@@ -321,7 +444,7 @@ fun HostedWidgetCard(
     dragHapticsEnabled: Boolean,
     isUnfoldedSplit: Boolean,
     onEnterEditMode: () -> Unit,
-    onDropWidget: (Int) -> Unit,
+    onDropWidget: (widgetId: Int, targetPane: Int, placeAtBottom: Boolean) -> Unit,
     onMoveOrder: (Int) -> Unit,
     onToggleTopBottom: () -> Unit,
     onMovePage: (Int) -> Unit,
@@ -335,6 +458,11 @@ fun HostedWidgetCard(
     val haptics = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
     var cardBounds by remember { mutableStateOf<Rect?>(null) }
+
+    val latestAllowMove by rememberUpdatedState(allowMove)
+    val latestDragHaptics by rememberUpdatedState(dragHapticsEnabled)
+    val latestUnfoldedSplit by rememberUpdatedState(isUnfoldedSplit)
+    val latestOnDropWidget by rememberUpdatedState(onDropWidget)
 
     val providerInfo = remember(entry.appWidgetId, entry.providerComponent) {
         controller.appWidgetManager.getAppWidgetInfo(entry.appWidgetId)
@@ -350,81 +478,44 @@ fun HostedWidgetCard(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
-            .pointerInput(entry.appWidgetId, allowMove, isUnfoldedSplit) {
-                val touchSlop = viewConfiguration.touchSlop
-                val longPressMs = viewConfiguration.longPressTimeoutMillis
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val startPos = down.position
-                    val startTime = SystemClock.uptimeMillis()
-                    var longPressed = false
-
-                    while (true) {
-                        val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
-                        val event = withTimeoutOrNull(remaining) {
-                            awaitPointerEvent(PointerEventPass.Initial)
-                        }
-                        if (event == null) {
-                            longPressed = true
-                            break
-                        }
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) return@awaitEachGesture
-                        if ((change.position - startPos).getDistance() > touchSlop) {
-                            return@awaitEachGesture
-                        }
-                    }
-
-                    if (!longPressed) return@awaitEachGesture
-
-                    if (!allowMove) {
-                        if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showMenu = true
-                        return@awaitEachGesture
-                    }
-
-                    val startRoot = cardBounds?.let { it.topLeft + startPos } ?: startPos
-                    dragState.startWidgetDrag(
-                        widgetId = entry.appWidgetId,
-                        label = entry.label,
-                        unfolded = isUnfoldedSplit,
-                        startPosInRoot = startRoot,
-                    )
-                    if (dragHapticsEnabled) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-
-                    var lastPos = startPos
-                    var draggedBeyondSlop = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            dragState.clear()
-                            if (!draggedBeyondSlop) {
-                                showMenu = true
-                            } else {
-                                onDropWidget(entry.appWidgetId)
-                                if (dragHapticsEnabled) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            .then(
+                if (providerInfo == null) {
+                    Modifier.pointerInput(entry.appWidgetId, allowMove, isUnfoldedSplit) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        val longPressMs = viewConfiguration.longPressTimeoutMillis
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val startPos = down.position
+                            val startTime = SystemClock.uptimeMillis()
+                            var longPressed = false
+                            while (true) {
+                                val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
+                                val event = withTimeoutOrNull(remaining) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
                                 }
+                                if (event == null) {
+                                    longPressed = true
+                                    break
+                                }
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) return@awaitEachGesture
+                                if ((change.position - startPos).getDistance() > touchSlop) return@awaitEachGesture
                             }
-                            return@awaitEachGesture
-                        }
-                        val delta = change.position - lastPos
-                        lastPos = change.position
-                        if (delta != Offset.Zero) {
-                            change.consume()
-                            if ((change.position - startPos).getDistance() > touchSlop) {
-                                draggedBeyondSlop = true
+                            if (!longPressed) return@awaitEachGesture
+                            if (!allowMove) {
+                                if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showMenu = true
+                                return@awaitEachGesture
                             }
-                            dragState.updatePointer(dragState.pointerInRoot + delta)
+                            val startRoot = cardBounds?.let { it.topLeft + startPos } ?: startPos
+                            dragState.startWidgetDrag(entry.appWidgetId, entry.label, isUnfoldedSplit, startRoot)
+                            if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                     }
-                    dragState.clear()
-                }
-            },
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Column {
             Surface(
@@ -455,6 +546,48 @@ fun HostedWidgetCard(
                                 putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
                             }
                             hostView.updateAppWidgetOptions(opts)
+                            (hostView as? LauncherAppWidgetHostView)?.apply {
+                                allowInterceptLongPress = true
+                                onLongPressHaptic = {
+                                    if (latestDragHaptics) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    if (!latestAllowMove) {
+                                        showMenu = true
+                                    }
+                                }
+                                onDragStart = { startWindowPos ->
+                                    if (latestAllowMove) {
+                                        dragState.startWidgetDrag(
+                                            widgetId = entry.appWidgetId,
+                                            label = entry.label,
+                                            unfolded = latestUnfoldedSplit,
+                                            startPosInRoot = startWindowPos,
+                                        )
+                                    }
+                                }
+                                onDragMove = { windowPos ->
+                                    if (dragState.draggingWidgetId == entry.appWidgetId) {
+                                        dragState.updatePointer(windowPos)
+                                    }
+                                }
+                                onDragFinish = { wasDragged ->
+                                    if (!wasDragged) {
+                                        if (dragState.draggingWidgetId == entry.appWidgetId) {
+                                            dragState.clear()
+                                        }
+                                        showMenu = true
+                                    } else if (dragState.draggingWidgetId == entry.appWidgetId) {
+                                        val dropPane = dragState.hoveredPaneIndex
+                                        val dropBottom = dragState.hoveredPlaceAtBottom
+                                        dragState.clear()
+                                        latestOnDropWidget(entry.appWidgetId, dropPane, dropBottom)
+                                        if (latestDragHaptics) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
