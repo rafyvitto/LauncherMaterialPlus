@@ -13,6 +13,34 @@ import kotlinx.coroutines.flow.map
 
 val Context.launcherDataStore by preferencesDataStore(name = "lawnchair_fold_prefs")
 
+/** Visual design theme from expressive-launcher. */
+enum class LauncherStyle(
+    val key: String,
+    val label: String,
+    val tagline: String,
+) {
+    LIQUID_GLASS(
+        key = "liquid_glass",
+        label = "Liquid Glass",
+        tagline = "Translucent depth, specular corner rims, and frosted blur",
+    ),
+    EXPRESSIVE(
+        key = "expressive",
+        label = "Material 3 Expressive",
+        tagline = "Bold headlines, spring physics, and tonal accent chrome",
+    ),
+    LITE(
+        key = "lite",
+        label = "Material You Lite",
+        tagline = "Zero blur, crisp uniform corners, and ultra-light performance",
+    ),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): LauncherStyle = entries.find { it.key == key } ?: EXPRESSIVE
+    }
+}
+
 /** Marker interface for foldable customization options shown with animated previews. */
 sealed interface FoldOption {
     val key: String
@@ -188,20 +216,24 @@ enum class FoldDockMode(
     }
 }
 
-/** Lawnchair icon container mask style. */
+/** Expressive & standard icon container shapes. */
 enum class IconShapeOption(val key: String, val label: String) {
     SYSTEM("system", "System default"),
     CIRCLE("circle", "Circle"),
     SQUIRCLE("squircle", "Squircle"),
     ROUNDED_SQUARE("rounded_square", "Rounded square"),
+    CLOVER("clover", "Clover"),
+    COOKIE("cookie", "Cookie"),
+    PILL("pill", "Pill"),
+    GEM("gem", "Gem"),
     ;
 
     companion object {
-        fun fromKey(key: String?): IconShapeOption = entries.find { it.key == key } ?: SYSTEM
+        fun fromKey(key: String?): IconShapeOption = entries.find { it.key == key } ?: SQUIRCLE
     }
 }
 
-/** Lawnchair theme mode. */
+/** Launcher theme mode. */
 enum class DarkThemeOption(val key: String, val label: String) {
     SYSTEM("system", "Follow system"),
     DARK("dark", "Dark"),
@@ -209,7 +241,7 @@ enum class DarkThemeOption(val key: String, val label: String) {
     ;
 
     companion object {
-        fun fromKey(key: String?): DarkThemeOption = entries.find { it.key == key } ?: DARK
+        fun fromKey(key: String?): DarkThemeOption = entries.find { it.key == key } ?: SYSTEM
     }
 }
 
@@ -226,14 +258,30 @@ enum class SwipeDownAction(val key: String, val label: String) {
     }
 }
 
+/** Double-tap gesture action on empty home screen space. */
+enum class DoubleTapAction(val key: String, val label: String) {
+    APP_DRAWER("app_drawer", "Open app drawer"),
+    APP_PAIR("app_pair", "Launch App Pair"),
+    SETTINGS("settings", "Open launcher settings"),
+    NONE("none", "Disabled"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DoubleTapAction = entries.find { it.key == key } ?: NONE
+    }
+}
+
 /** Persisted Android AppWidget instance pinned to the launcher home screen. */
 data class PinnedWidgetEntry(
     val appWidgetId: Int,
     val providerComponent: String,
     val label: String,
     val heightDp: Int = 180,
+    val paneIndex: Int = 0,
+    val spanFullWidth: Boolean = false,
 ) {
-    fun encode(): String = "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp"
+    fun encode(): String =
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -241,11 +289,15 @@ data class PinnedWidgetEntry(
             if (parts.size < 4) return null
             val id = parts[0].toIntOrNull() ?: return null
             val h = parts[3].toIntOrNull() ?: 180
+            val pane = parts.getOrNull(4)?.toIntOrNull() ?: 0
+            val full = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
                 label = parts[2],
                 heightDp = h.coerceIn(96, 360),
+                paneIndex = pane.coerceIn(0, 1),
+                spanFullWidth = full,
             )
         }
     }
@@ -271,13 +323,27 @@ object PrefKeys {
     val COVER_HOME_ORDER = stringPreferencesKey("cover_home_order")
     val UNFOLDED_HOME_ORDER = stringPreferencesKey("unfolded_home_order")
 
-    // Lawnchair general, home, dock, drawer, gesture & widget settings
+    // Expressive / Liquid Glass / Lite visual style
+    val LAUNCHER_STYLE = stringPreferencesKey("exp_launcher_style")
+    val GLASS_OPACITY = floatPreferencesKey("exp_glass_opacity")
+    val GLASS_BLUR_STRENGTH = floatPreferencesKey("exp_glass_blur")
+    val GLASS_HIGHLIGHT_STRENGTH = floatPreferencesKey("exp_glass_highlight")
+    val EXPRESSIVE_BOUNCE = floatPreferencesKey("exp_bounce")
+
+    // Movable icons & widgets settings
+    val ALLOW_MOVABLE_ITEMS = booleanPreferencesKey("exp_movable_items")
+    val DRAG_HAPTICS = booleanPreferencesKey("exp_drag_haptics")
+    val EDIT_GRID_GUIDES = booleanPreferencesKey("exp_edit_grid_guides")
+    val ALLOW_WIDGET_RESIZE = booleanPreferencesKey("exp_widget_resize")
+
+    // General, home, dock, drawer, gesture & widget settings
     val ICON_SHAPE = stringPreferencesKey("lc_icon_shape")
     val DARK_THEME = stringPreferencesKey("lc_dark_theme")
     val USE_DYNAMIC_COLORS = booleanPreferencesKey("lc_dynamic_colors")
     val WALLPAPER_SCRIM = floatPreferencesKey("lc_wallpaper_scrim")
 
     val SHOW_AT_A_GLANCE = booleanPreferencesKey("lc_show_at_a_glance")
+    val AT_A_GLANCE_POSTURE = booleanPreferencesKey("lc_at_a_glance_posture")
     val SHOW_SEARCH_BAR = booleanPreferencesKey("lc_show_search_bar")
     val SHOW_PAGE_INDICATOR = booleanPreferencesKey("lc_show_page_indicator")
     val LOCK_DESKTOP = booleanPreferencesKey("lc_lock_desktop")
@@ -288,11 +354,13 @@ object PrefKeys {
 
     val DRAWER_SHOW_SUGGESTIONS = booleanPreferencesKey("lc_drawer_suggestions")
     val DRAWER_SEARCH_BOTTOM = booleanPreferencesKey("lc_drawer_search_bottom")
+    val DRAWER_FAST_SCROLLER = booleanPreferencesKey("lc_drawer_fast_scroller")
     val DRAWER_COLUMNS_EXPANDED = intPreferencesKey("lc_drawer_cols_expanded")
     val HIDDEN_PACKAGES = stringSetPreferencesKey("lc_hidden_packages")
     val RECENT_PACKAGES = stringPreferencesKey("lc_recent_packages")
 
     val SWIPE_DOWN_ACTION = stringPreferencesKey("lc_swipe_down_action")
+    val DOUBLE_TAP_ACTION = stringPreferencesKey("lc_double_tap_action")
     val APP_PAIR_FIRST = stringPreferencesKey("lc_app_pair_first")
     val APP_PAIR_SECOND = stringPreferencesKey("lc_app_pair_second")
 
@@ -302,7 +370,7 @@ object PrefKeys {
 data class LauncherSettings(
     val coverColumns: Int = 4,
     val unfoldedColumns: Int = 4,
-    val iconSizeDp: Float = 52f,
+    val iconSizeDp: Float = 54f,
     val showLabels: Boolean = true,
     val dockPackages: List<String> = emptyList(),
     val homeLayout: FoldHomeLayout = FoldHomeLayout.PAGES,
@@ -314,12 +382,24 @@ data class LauncherSettings(
     val trackHingeAngle: Boolean = true,
     val coverHomePackages: List<String> = emptyList(),
     val unfoldedHomePackages: List<String> = emptyList(),
-    // Lawnchair general & home settings
-    val iconShape: IconShapeOption = IconShapeOption.SYSTEM,
-    val darkTheme: DarkThemeOption = DarkThemeOption.DARK,
+    // Expressive Theme settings
+    val launcherStyle: LauncherStyle = LauncherStyle.EXPRESSIVE,
+    val glassOpacity: Float = 0.36f,
+    val glassBlurStrength: Float = 0.75f,
+    val glassHighlightStrength: Float = 0.90f,
+    val expressiveBounce: Float = 0.65f,
+    // Movable icons & widgets settings
+    val allowMovableItems: Boolean = true,
+    val dragHapticsEnabled: Boolean = true,
+    val showEditGridGuides: Boolean = true,
+    val allowWidgetResizing: Boolean = true,
+    // General & home settings
+    val iconShape: IconShapeOption = IconShapeOption.SQUIRCLE,
+    val darkTheme: DarkThemeOption = DarkThemeOption.SYSTEM,
     val useDynamicColors: Boolean = true,
-    val wallpaperScrimAlpha: Float = 0.25f,
+    val wallpaperScrimAlpha: Float = 0.08f,
     val showAtAGlance: Boolean = true,
+    val showAtAGlancePosture: Boolean = false,
     val showSearchBar: Boolean = true,
     val showPageIndicator: Boolean = true,
     val lockDesktop: Boolean = false,
@@ -330,11 +410,13 @@ data class LauncherSettings(
     // App drawer
     val drawerShowSuggestions: Boolean = true,
     val drawerSearchAtBottom: Boolean = false,
+    val drawerShowFastScroller: Boolean = true,
     val drawerExpandedColumns: Int = 6,
     val hiddenPackages: Set<String> = emptySet(),
     val recentPackages: List<String> = emptyList(),
     // Gestures & App Pair
     val swipeDownAction: SwipeDownAction = SwipeDownAction.NOTIFICATIONS,
+    val doubleTapAction: DoubleTapAction = DoubleTapAction.NONE,
     val appPairFirstPkg: String = "",
     val appPairSecondPkg: String = "",
     // Widgets
@@ -365,14 +447,14 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
         }
 
         val coverHome = decodePackageList(prefs[PrefKeys.COVER_HOME_ORDER])
-            .ifEmpty { defaultInstalledPackages.take(16) }
+            .ifEmpty { defaultInstalledPackages.take(12) }
         val unfoldedHome = decodePackageList(prefs[PrefKeys.UNFOLDED_HOME_ORDER])
             .ifEmpty { coverHome }
 
         LauncherSettings(
             coverColumns = prefs[PrefKeys.COVER_COLUMNS] ?: 4,
             unfoldedColumns = prefs[PrefKeys.UNFOLDED_COLUMNS] ?: 4,
-            iconSizeDp = prefs[PrefKeys.ICON_SIZE] ?: 52f,
+            iconSizeDp = prefs[PrefKeys.ICON_SIZE] ?: 54f,
             showLabels = prefs[PrefKeys.SHOW_LABELS] ?: true,
             dockPackages = effectiveDock,
             homeLayout = FoldHomeLayout.fromKey(prefs[PrefKeys.FOLD_HOME_LAYOUT]),
@@ -384,11 +466,21 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
             coverHomePackages = coverHome,
             unfoldedHomePackages = unfoldedHome,
+            launcherStyle = LauncherStyle.fromKey(prefs[PrefKeys.LAUNCHER_STYLE]),
+            glassOpacity = prefs[PrefKeys.GLASS_OPACITY] ?: 0.36f,
+            glassBlurStrength = prefs[PrefKeys.GLASS_BLUR_STRENGTH] ?: 0.75f,
+            glassHighlightStrength = prefs[PrefKeys.GLASS_HIGHLIGHT_STRENGTH] ?: 0.90f,
+            expressiveBounce = prefs[PrefKeys.EXPRESSIVE_BOUNCE] ?: 0.65f,
+            allowMovableItems = prefs[PrefKeys.ALLOW_MOVABLE_ITEMS] ?: true,
+            dragHapticsEnabled = prefs[PrefKeys.DRAG_HAPTICS] ?: true,
+            showEditGridGuides = prefs[PrefKeys.EDIT_GRID_GUIDES] ?: true,
+            allowWidgetResizing = prefs[PrefKeys.ALLOW_WIDGET_RESIZE] ?: true,
             iconShape = IconShapeOption.fromKey(prefs[PrefKeys.ICON_SHAPE]),
             darkTheme = DarkThemeOption.fromKey(prefs[PrefKeys.DARK_THEME]),
             useDynamicColors = prefs[PrefKeys.USE_DYNAMIC_COLORS] ?: true,
-            wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.25f,
+            wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.08f,
             showAtAGlance = prefs[PrefKeys.SHOW_AT_A_GLANCE] ?: true,
+            showAtAGlancePosture = prefs[PrefKeys.AT_A_GLANCE_POSTURE] ?: false,
             showSearchBar = prefs[PrefKeys.SHOW_SEARCH_BAR] ?: true,
             showPageIndicator = prefs[PrefKeys.SHOW_PAGE_INDICATOR] ?: true,
             lockDesktop = prefs[PrefKeys.LOCK_DESKTOP] ?: false,
@@ -397,10 +489,12 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 4).coerceIn(3, 5),
             drawerShowSuggestions = prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] ?: true,
             drawerSearchAtBottom = prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] ?: false,
+            drawerShowFastScroller = prefs[PrefKeys.DRAWER_FAST_SCROLLER] ?: true,
             drawerExpandedColumns = (prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] ?: 6).coerceIn(5, 8),
             hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
             recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
             swipeDownAction = SwipeDownAction.fromKey(prefs[PrefKeys.SWIPE_DOWN_ACTION]),
+            doubleTapAction = DoubleTapAction.fromKey(prefs[PrefKeys.DOUBLE_TAP_ACTION]),
             appPairFirstPkg = prefs[PrefKeys.APP_PAIR_FIRST] ?: defaultInstalledPackages.getOrNull(0).orEmpty(),
             appPairSecondPkg = prefs[PrefKeys.APP_PAIR_SECOND] ?: defaultInstalledPackages.getOrNull(1).orEmpty(),
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
@@ -430,11 +524,23 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.COVER_HOME_ORDER] = encodePackageList(updated.coverHomePackages)
         prefs[PrefKeys.UNFOLDED_HOME_ORDER] = encodePackageList(updated.unfoldedHomePackages)
 
+        prefs[PrefKeys.LAUNCHER_STYLE] = updated.launcherStyle.key
+        prefs[PrefKeys.GLASS_OPACITY] = updated.glassOpacity
+        prefs[PrefKeys.GLASS_BLUR_STRENGTH] = updated.glassBlurStrength
+        prefs[PrefKeys.GLASS_HIGHLIGHT_STRENGTH] = updated.glassHighlightStrength
+        prefs[PrefKeys.EXPRESSIVE_BOUNCE] = updated.expressiveBounce
+
+        prefs[PrefKeys.ALLOW_MOVABLE_ITEMS] = updated.allowMovableItems
+        prefs[PrefKeys.DRAG_HAPTICS] = updated.dragHapticsEnabled
+        prefs[PrefKeys.EDIT_GRID_GUIDES] = updated.showEditGridGuides
+        prefs[PrefKeys.ALLOW_WIDGET_RESIZE] = updated.allowWidgetResizing
+
         prefs[PrefKeys.ICON_SHAPE] = updated.iconShape.key
         prefs[PrefKeys.DARK_THEME] = updated.darkTheme.key
         prefs[PrefKeys.USE_DYNAMIC_COLORS] = updated.useDynamicColors
         prefs[PrefKeys.WALLPAPER_SCRIM] = updated.wallpaperScrimAlpha
         prefs[PrefKeys.SHOW_AT_A_GLANCE] = updated.showAtAGlance
+        prefs[PrefKeys.AT_A_GLANCE_POSTURE] = updated.showAtAGlancePosture
         prefs[PrefKeys.SHOW_SEARCH_BAR] = updated.showSearchBar
         prefs[PrefKeys.SHOW_PAGE_INDICATOR] = updated.showPageIndicator
         prefs[PrefKeys.LOCK_DESKTOP] = updated.lockDesktop
@@ -445,11 +551,13 @@ suspend fun Context.updateLauncherSettings(
 
         prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] = updated.drawerShowSuggestions
         prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] = updated.drawerSearchAtBottom
+        prefs[PrefKeys.DRAWER_FAST_SCROLLER] = updated.drawerShowFastScroller
         prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] = updated.drawerExpandedColumns
         prefs[PrefKeys.HIDDEN_PACKAGES] = updated.hiddenPackages
         prefs[PrefKeys.RECENT_PACKAGES] = encodePackageList(updated.recentPackages.take(8))
 
         prefs[PrefKeys.SWIPE_DOWN_ACTION] = updated.swipeDownAction.key
+        prefs[PrefKeys.DOUBLE_TAP_ACTION] = updated.doubleTapAction.key
         prefs[PrefKeys.APP_PAIR_FIRST] = updated.appPairFirstPkg
         prefs[PrefKeys.APP_PAIR_SECOND] = updated.appPairSecondPkg
 
