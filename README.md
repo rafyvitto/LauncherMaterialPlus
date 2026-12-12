@@ -21,6 +21,66 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair**-style custom
 
 ---
 
+## Screenshots
+
+### Theme, Home, Dock, App Drawer & Gestures
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/01-theme-design-system.jpg" width="240" alt="Theme &amp; Design System" /><br />
+      <sub><b>Theme &amp; Design System</b><br />Liquid Glass, Expressive &amp; Lite</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/02-theme-accent-color-style.jpg" width="240" alt="Accent Color &amp; Color Style" /><br />
+      <sub><b>Accent Color &amp; Color Style</b><br />Swatches, Expressive &amp; AMOLED</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/03-home-search-bar.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
+      <sub><b>Home &amp; Search Bar</b><br />Movable items &amp; live QSB preview</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/08-dock-style-color.jpg" width="240" alt="Dock Style &amp; Color" /><br />
+      <sub><b>Dock Customization</b><br />Frosted Glass, tint &amp; opacity</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/09-app-drawer-style-color.jpg" width="240" alt="App Drawer Style &amp; Color" /><br />
+      <sub><b>App Drawer</b><br />Surface style, tint &amp; suggestions</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
+      <sub><b>Gestures &amp; App Pair</b><br />Swipe anywhere &amp; custom actions</sub>
+    </td>
+  </tr>
+</table>
+
+### Foldable Screen Settings
+
+<table>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/04-foldable-home-layout.jpg" width="210" alt="Foldable Home Layouts" /><br />
+      <sub><b>Unfolded Home Layout</b><br />Two pages, Expand, Mirror &amp; Independent</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/05-foldable-page-order-dock.jpg" width="210" alt="Foldable Page Order &amp; Dock Modes" /><br />
+      <sub><b>Page Order &amp; Foldable Dock</b><br />Opening direction, Merge &amp; Side dock</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/06-foldable-drawer-transitions.jpg" width="210" alt="Foldable App Drawer &amp; Transitions" /><br />
+      <sub><b>Drawer &amp; Fold Transitions</b><br />Window, Light wave, Open book &amp; Simple</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/07-foldable-hinge-after-fold.jpg" width="210" alt="Hinge Angle &amp; After Folding" /><br />
+      <sub><b>Hinge Tracking &amp; After Fold</b><br />Real-time hinge angle &amp; landing page</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Feature Overview
 
 ### 1. First-Run Welcome Onboarding
