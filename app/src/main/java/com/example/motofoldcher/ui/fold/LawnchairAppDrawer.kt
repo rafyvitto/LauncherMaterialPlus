@@ -1,7 +1,10 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,14 +55,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -71,6 +83,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
+import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
@@ -79,17 +92,19 @@ import kotlinx.coroutines.launch
 
 /**
  * Stutter-free Expressive / Liquid Glass / Lite App Drawer:
- * - Zero synchronous bitmap decoding on scroll (uses [AppIconCache])
- * - Single hoisted [AppContextDropdown] instead of 100+ per-item menus
- * - Smooth nested-scroll pull-down at top of list to dismiss drawer
- * - Floating Suggestions row, A–Z fast scroller, and foldable drawer layouts
+ * - Zero synchronous bitmap decoding on scroll (uses AppIconCache)
+ * - Context menu anchored directly on the long-pressed search/grid tile
+ * - Long-press & drag any app (including search results) directly out to Home or Dock
+ * - Swipe-up at bottom or pull-down at top returns to Home
  */
 @Composable
 fun LawnchairAppDrawer(
     apps: List<AppInfo>,
     screenState: FoldScreenState,
     settings: LauncherSettings,
+    dragState: HomeDragState,
     onAppClick: (String) -> Unit,
+    onStartDragToHome: () -> Unit,
     onToggleDockPin: (String) -> Unit,
     onToggleHomePin: ((String, Boolean) -> Unit)? = null,
     onHideApp: ((String) -> Unit)? = null,
@@ -100,12 +115,15 @@ fun LawnchairAppDrawer(
     val density = LocalDensity.current
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
+    val haptics = LocalHapticFeedback.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val scope = rememberCoroutineScope()
 
     var query by remember { mutableStateOf("") }
     var showOverflow by remember { mutableStateOf(false) }
-    var menuApp by remember { mutableStateOf<AppInfo?>(null) }
+    var menuPkg by remember { mutableStateOf<String?>(null) }
 
     val visibleApps = remember(apps, settings.hiddenPackages) {
         apps.filterNot { settings.hiddenPackages.contains(it.packageName) }
@@ -147,7 +165,6 @@ fun LawnchairAppDrawer(
     }
     val availableLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
 
-    // Pull down at top OR swipe up at bottom closes the drawer and returns Home
     val closeThresholdPx = with(density) { 48.dp.toPx() }
     var pullDownAccum by remember { mutableFloatStateOf(0f) }
     var pullUpAccum by remember { mutableFloatStateOf(0f) }
@@ -200,6 +217,20 @@ fun LawnchairAppDrawer(
                 return Velocity.Zero
             }
         }
+    }
+
+    val beginDragToHome: (String, Offset) -> Unit = { pkg, startRoot ->
+        keyboard?.hide()
+        focusManager.clearFocus()
+        menuPkg = null
+        dragState.startDrag(
+            packageName = pkg,
+            fromDock = false,
+            fromDrawer = true,
+            unfolded = screenState.isLargeScreen,
+            startPosInRoot = startRoot,
+        )
+        onStartDragToHome()
     }
 
     val searchPill: @Composable () -> Unit = {
@@ -321,193 +352,218 @@ fun LawnchairAppDrawer(
             },
         color = sheetColor,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                if (!settings.drawerSearchAtBottom) {
-                    searchPill()
-                    Spacer(modifier = Modifier.height(12.dp))
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            if (!settings.drawerSearchAtBottom) {
+                searchPill()
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
-                if (settings.drawerShowSuggestions && query.isBlank() && suggestionApps.isNotEmpty()) {
+            if (settings.drawerShowSuggestions && query.isBlank() && suggestionApps.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    suggestionApps.forEach { app ->
+                        DrawerTileHost(
+                            app = app,
+                            iconSizeDp = (effectiveIconSize * 0.92f).coerceAtLeast(42f),
+                            settings = settings,
+                            isUnfolded = screenState.isLargeScreen,
+                            isMenuOpen = menuPkg == "sug_${app.packageName}",
+                            haptics = haptics,
+                            onTap = { onAppClick(app.packageName) },
+                            onOpenMenu = {
+                                keyboard?.hide()
+                                menuPkg = "sug_${app.packageName}"
+                            },
+                            onDismissMenu = { menuPkg = null },
+                            onDragToHome = { startRoot -> beginDragToHome(app.packageName, startRoot) },
+                            onToggleDockPin = { onToggleDockPin(app.packageName) },
+                            onToggleHomePin = onToggleHomePin?.let { cb ->
+                                { cb(app.packageName, screenState.isLargeScreen && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
+                            },
+                            onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+            }
+
+            if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES && query.isBlank()) {
+                val perPane = (effectiveColumns * 4).coerceAtLeast(8)
+                val pages = remember(filteredApps, perPane) {
+                    filteredApps.chunked(perPane).ifEmpty { listOf(emptyList()) }
+                }
+                val pairCount = ((pages.size + 1) / 2).coerceAtLeast(1)
+                val pagerState = rememberPagerState(pageCount = { pairCount })
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f),
+                ) { spreadIdx ->
+                    val firstIdx = spreadIdx * 2
+                    val (leftIdx, rightIdx) = FoldPagePairs.orderedPair(
+                        coverPage = firstIdx,
+                        pageCount = pages.size,
+                        order = settings.pageOrder,
+                        isRtlLanguage = isRtl,
+                        isMovingHalfLeftUpright = screenState.isMovingHalfLeftUpright,
+                        isMovingHalfLeftNow = screenState.isMovingHalfLeftNow,
+                    )
+
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        DrawerScrollableGrid(
+                            apps = pages.getOrElse(leftIdx) { emptyList() },
+                            columns = effectiveColumns,
+                            settings = settings,
+                            iconSizeDp = effectiveIconSize,
+                            isUnfolded = true,
+                            menuPkg = menuPkg,
+                            gridState = rememberLazyGridState(),
+                            haptics = haptics,
+                            onAppClick = onAppClick,
+                            onOpenMenu = { pkg ->
+                                keyboard?.hide()
+                                menuPkg = pkg
+                            },
+                            onDismissMenu = { menuPkg = null },
+                            onDragToHome = beginDragToHome,
+                            onToggleDockPin = onToggleDockPin,
+                            onToggleHomePin = onToggleHomePin,
+                            onHideApp = onHideApp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        Spacer(modifier = Modifier.width(18.dp))
+                        DrawerScrollableGrid(
+                            apps = pages.getOrElse(rightIdx) { emptyList() },
+                            columns = effectiveColumns,
+                            settings = settings,
+                            iconSizeDp = effectiveIconSize,
+                            isUnfolded = true,
+                            menuPkg = menuPkg,
+                            gridState = rememberLazyGridState(),
+                            haptics = haptics,
+                            onAppClick = onAppClick,
+                            onOpenMenu = { pkg ->
+                                keyboard?.hide()
+                                menuPkg = pkg
+                            },
+                            onDismissMenu = { menuPkg = null },
+                            onDragToHome = beginDragToHome,
+                            onToggleDockPin = onToggleDockPin,
+                            onToggleHomePin = onToggleHomePin,
+                            onHideApp = onHideApp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                    }
+                }
+                if (pairCount > 1) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        suggestionApps.forEach { app ->
-                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                FastAppIconTile(
-                                    app = app,
-                                    iconSizeDp = (effectiveIconSize * 0.92f).coerceAtLeast(42f),
-                                    iconShape = settings.iconShape,
-                                    showLabel = settings.showLabels,
-                                    onWallpaper = false,
-                                    onClick = { onAppClick(app.packageName) },
-                                    onLongClick = { menuApp = app },
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                    )
-                }
-
-                if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES && query.isBlank()) {
-                    val perPane = (effectiveColumns * 4).coerceAtLeast(8)
-                    val pages = remember(filteredApps, perPane) {
-                        filteredApps.chunked(perPane).ifEmpty { listOf(emptyList()) }
-                    }
-                    val pairCount = ((pages.size + 1) / 2).coerceAtLeast(1)
-                    val pagerState = rememberPagerState(pageCount = { pairCount })
-
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.weight(1f),
-                    ) { spreadIdx ->
-                        val firstIdx = spreadIdx * 2
-                        val (leftIdx, rightIdx) = FoldPagePairs.orderedPair(
-                            coverPage = firstIdx,
-                            pageCount = pages.size,
-                            order = settings.pageOrder,
-                            isRtlLanguage = isRtl,
-                            isMovingHalfLeftUpright = screenState.isMovingHalfLeftUpright,
-                            isMovingHalfLeftNow = screenState.isMovingHalfLeftNow,
-                        )
-
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            DrawerScrollableGrid(
-                                apps = pages.getOrElse(leftIdx) { emptyList() },
-                                columns = effectiveColumns,
-                                settings = settings,
-                                iconSizeDp = effectiveIconSize,
-                                gridState = rememberLazyGridState(),
-                                onAppClick = onAppClick,
-                                onLongClick = { menuApp = it },
+                        repeat(pairCount) { idx ->
+                            val selected = idx == pagerState.currentPage
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                            Spacer(modifier = Modifier.width(18.dp))
-                            DrawerScrollableGrid(
-                                apps = pages.getOrElse(rightIdx) { emptyList() },
-                                columns = effectiveColumns,
-                                settings = settings,
-                                iconSizeDp = effectiveIconSize,
-                                gridState = rememberLazyGridState(),
-                                onAppClick = onAppClick,
-                                onLongClick = { menuApp = it },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                        }
-                    }
-                    if (pairCount > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            repeat(pairCount) { idx ->
-                                val selected = idx == pagerState.currentPage
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 4.dp)
-                                        .size(if (selected) 7.dp else 5.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                                        )
-                                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Box(modifier = Modifier.weight(1f)) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            DrawerScrollableGrid(
-                                apps = filteredApps,
-                                columns = effectiveColumns,
-                                settings = settings,
-                                iconSizeDp = effectiveIconSize,
-                                gridState = gridState,
-                                onAppClick = onAppClick,
-                                onLongClick = { menuApp = it },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                            if (settings.drawerShowFastScroller && availableLetters.size > 3 && query.isBlank()) {
-                                AlphabetFastScroller(
-                                    letters = availableLetters,
-                                    activeLetter = activeLetter,
-                                    thumbColor = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primary,
-                                    onSelectLetter = { letter ->
-                                        activeLetter = letter
-                                        val target = letterIndexMap[letter] ?: return@AlphabetFastScroller
-                                        scope.launch {
-                                            gridState.scrollToItem(target)
-                                        }
-                                    },
-                                    onRelease = { activeLetter = null },
-                                )
-                            }
-                        }
-
-                        activeLetter?.let { letter ->
-                            Surface(
-                                shape = CircleShape,
-                                color = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primaryContainer,
-                                tonalElevation = 6.dp,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(64.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = letter.toString(),
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (spec.accentChrome) accent.onThumb else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    .padding(horizontal = 4.dp)
+                                    .size(if (selected) 7.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
                                     )
-                                }
-                            }
+                                    .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
+                            )
                         }
                     }
                 }
+            } else {
+                Box(modifier = Modifier.weight(1f)) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        DrawerScrollableGrid(
+                            apps = filteredApps,
+                            columns = effectiveColumns,
+                            settings = settings,
+                            iconSizeDp = effectiveIconSize,
+                            isUnfolded = screenState.isLargeScreen,
+                            menuPkg = menuPkg,
+                            gridState = gridState,
+                            haptics = haptics,
+                            onAppClick = onAppClick,
+                            onOpenMenu = { pkg ->
+                                keyboard?.hide()
+                                menuPkg = pkg
+                            },
+                            onDismissMenu = { menuPkg = null },
+                            onDragToHome = beginDragToHome,
+                            onToggleDockPin = onToggleDockPin,
+                            onToggleHomePin = onToggleHomePin,
+                            onHideApp = onHideApp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        if (settings.drawerShowFastScroller && availableLetters.size > 3 && query.isBlank()) {
+                            AlphabetFastScroller(
+                                letters = availableLetters,
+                                activeLetter = activeLetter,
+                                thumbColor = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primary,
+                                onSelectLetter = { letter ->
+                                    activeLetter = letter
+                                    val target = letterIndexMap[letter] ?: return@AlphabetFastScroller
+                                    scope.launch {
+                                        gridState.scrollToItem(target)
+                                    }
+                                },
+                                onRelease = { activeLetter = null },
+                            )
+                        }
+                    }
 
-                if (settings.drawerSearchAtBottom) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    searchPill()
+                    activeLetter?.let { letter ->
+                        Surface(
+                            shape = CircleShape,
+                            color = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primaryContainer,
+                            tonalElevation = 6.dp,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(64.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = letter.toString(),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (spec.accentChrome) accent.onThumb else MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            // Single hoisted context menu for all drawer tiles
-            menuApp?.let { app ->
-                AppContextDropdown(
-                    app = app,
-                    expanded = true,
-                    settings = settings,
-                    isUnfoldedContext = screenState.isLargeScreen,
-                    onDismiss = { menuApp = null },
-                    onToggleDockPin = { onToggleDockPin(app.packageName) },
-                    onToggleHomePin = onToggleHomePin?.let { cb ->
-                        { cb(app.packageName, screenState.isLargeScreen && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
-                    },
-                    onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
-                )
+            if (settings.drawerSearchAtBottom) {
+                Spacer(modifier = Modifier.height(12.dp))
+                searchPill()
             }
         }
     }
@@ -519,9 +575,17 @@ private fun DrawerScrollableGrid(
     columns: Int,
     settings: LauncherSettings,
     iconSizeDp: Float,
+    isUnfolded: Boolean,
+    menuPkg: String?,
     gridState: LazyGridState,
+    haptics: HapticFeedback,
     onAppClick: (String) -> Unit,
-    onLongClick: (AppInfo) -> Unit,
+    onOpenMenu: (String) -> Unit,
+    onDismissMenu: () -> Unit,
+    onDragToHome: (String, Offset) -> Unit,
+    onToggleDockPin: (String) -> Unit,
+    onToggleHomePin: ((String, Boolean) -> Unit)?,
+    onHideApp: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     LazyVerticalGrid(
@@ -537,14 +601,135 @@ private fun DrawerScrollableGrid(
             key = { _, app -> app.packageName },
             contentType = { _, _ -> "drawer_app_tile" },
         ) { _, app ->
-            FastAppIconTile(
+            DrawerTileHost(
                 app = app,
                 iconSizeDp = iconSizeDp,
-                iconShape = settings.iconShape,
-                showLabel = settings.showLabels,
-                onWallpaper = false,
-                onClick = { onAppClick(app.packageName) },
-                onLongClick = { onLongClick(app) },
+                settings = settings,
+                isUnfolded = isUnfolded,
+                isMenuOpen = menuPkg == app.packageName,
+                haptics = haptics,
+                onTap = { onAppClick(app.packageName) },
+                onOpenMenu = { onOpenMenu(app.packageName) },
+                onDismissMenu = onDismissMenu,
+                onDragToHome = { startRoot -> onDragToHome(app.packageName, startRoot) },
+                onToggleDockPin = { onToggleDockPin(app.packageName) },
+                onToggleHomePin = onToggleHomePin?.let { cb ->
+                    { cb(app.packageName, isUnfolded && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
+                },
+                onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerTileHost(
+    app: AppInfo,
+    iconSizeDp: Float,
+    settings: LauncherSettings,
+    isUnfolded: Boolean,
+    isMenuOpen: Boolean,
+    haptics: HapticFeedback,
+    onTap: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onDragToHome: (Offset) -> Unit,
+    onToggleDockPin: () -> Unit,
+    onToggleHomePin: (() -> Unit)?,
+    onHideApp: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    var tileBounds by remember { mutableStateOf<Rect?>(null) }
+    val canDragOut = settings.allowMovableItems && !settings.lockDesktop
+
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
+            .pointerInput(app.packageName, canDragOut) {
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startPos = down.position
+                    val startTime = SystemClock.uptimeMillis()
+                    var longPressed = false
+
+                    while (true) {
+                        val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
+                        val event = withTimeoutOrNull(remaining) {
+                            awaitPointerEvent()
+                        }
+                        if (event == null) {
+                            longPressed = true
+                            break
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if ((change.position - startPos).getDistance() <= touchSlop) {
+                                change.consume()
+                                onTap()
+                            }
+                            return@awaitEachGesture
+                        }
+                        if ((change.position - startPos).getDistance() > touchSlop) {
+                            return@awaitEachGesture
+                        }
+                    }
+
+                    if (!longPressed) return@awaitEachGesture
+
+                    if (settings.dragHapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+
+                    if (!canDragOut) {
+                        onOpenMenu()
+                        return@awaitEachGesture
+                    }
+
+                    // Wait briefly for finger lift (context menu) vs movement (drag out to Home!)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            onOpenMenu()
+                            return@awaitEachGesture
+                        }
+                        if ((change.position - startPos).getDistance() > touchSlop) {
+                            change.consume()
+                            val startRoot = tileBounds?.let { it.topLeft + change.position } ?: change.position
+                            onDragToHome(startRoot)
+                            return@awaitEachGesture
+                        }
+                    }
+                }
+            },
+    ) {
+        FastAppIconTile(
+            app = app,
+            iconSizeDp = iconSizeDp,
+            iconShape = settings.iconShape,
+            showLabel = true,
+            onWallpaper = false,
+            onClick = {},
+            onLongClick = null,
+            interactive = false,
+            iconPackMode = settings.iconPackMode,
+            customIconPackPackage = settings.customIconPackPackage,
+        )
+
+        // Anchored directly on this tile (only mounted when this tile's menu is open!)
+        if (isMenuOpen) {
+            AppContextDropdown(
+                app = app,
+                expanded = true,
+                settings = settings,
+                isUnfoldedContext = isUnfolded,
+                onDismiss = onDismissMenu,
+                onToggleDockPin = onToggleDockPin,
+                onToggleHomePin = onToggleHomePin,
+                onHideApp = onHideApp,
             )
         }
     }
@@ -554,7 +739,7 @@ private fun DrawerScrollableGrid(
 private fun AlphabetFastScroller(
     letters: List<Char>,
     activeLetter: Char?,
-    thumbColor: androidx.compose.ui.graphics.Color,
+    thumbColor: Color,
     onSelectLetter: (Char) -> Unit,
     onRelease: () -> Unit,
 ) {

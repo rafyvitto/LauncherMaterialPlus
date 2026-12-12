@@ -10,17 +10,17 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,12 +67,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,10 +89,10 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
-import kotlin.math.abs
 import kotlin.math.ceil
 
 private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
@@ -298,21 +306,25 @@ fun rememberWidgetAdder(
 }
 
 /**
- * Renders a movable & resizable Android AppWidget on the home screen.
- * In Overview / Edit Mode, overlays a drag surface so the widget can be dragged to reorder
- * or moved between halves, plus inline Move & Resize controls.
+ * Renders a directly movable & resizable Android AppWidget on the home screen.
+ * Long-pressing and dragging works directly (even outside Edit Mode) via [PointerEventPass.Initial]
+ * so native [AppWidgetHostView] clicks remain intact while drags lift & move the widget.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HostedWidgetCard(
     entry: PinnedWidgetEntry,
     controller: LauncherWidgetController,
+    dragState: HomeDragState,
     isEditMode: Boolean,
     allowMove: Boolean,
     allowResize: Boolean,
+    dragHapticsEnabled: Boolean,
     isUnfoldedSplit: Boolean,
     onEnterEditMode: () -> Unit,
+    onDropWidget: (Int) -> Unit,
     onMoveOrder: (Int) -> Unit,
+    onToggleTopBottom: () -> Unit,
+    onMovePage: (Int) -> Unit,
     onSwapPane: () -> Unit,
     onResize: (Int) -> Unit,
     onRemove: () -> Unit,
@@ -320,7 +332,9 @@ fun HostedWidgetCard(
 ) {
     val context = LocalContext.current
     val spec = LocalThemeSpec.current
+    val haptics = LocalHapticFeedback.current
     var showMenu by remember { mutableStateOf(false) }
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
 
     val providerInfo = remember(entry.appWidgetId, entry.providerComponent) {
         controller.appWidgetManager.getAppWidgetInfo(entry.appWidgetId)
@@ -330,113 +344,149 @@ fun HostedWidgetCard(
     }
 
     val shape = RoundedCornerShape(spec.cardRadius)
+    val isBeingDragged = dragState.draggingWidgetId == entry.appWidgetId
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        Column {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Surface(
-                    shape = shape,
-                    color = if (spec.glass) {
-                        Color.White.copy(alpha = 0.14f)
-                    } else {
-                        Color.Transparent
-                    },
-                    border = if (isEditMode) {
-                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                    } else {
-                        null
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(entry.heightDp.dp)
-                        .clip(shape)
-                        .glassEdge(shape = shape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.2f)
-                        .combinedClickable(
-                            onClick = {},
-                            onLongClick = { showMenu = true },
-                        ),
-                ) {
-                    if (providerInfo != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
-                                    setAppWidget(entry.appWidgetId, providerInfo)
-                                    setOnLongClickListener {
-                                        showMenu = true
-                                        true
-                                    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
+            .pointerInput(entry.appWidgetId, allowMove, isUnfoldedSplit) {
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val startPos = down.position
+                    val startTime = SystemClock.uptimeMillis()
+                    var longPressed = false
+
+                    while (true) {
+                        val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
+                        val event = withTimeoutOrNull(remaining) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                        }
+                        if (event == null) {
+                            longPressed = true
+                            break
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) return@awaitEachGesture
+                        if ((change.position - startPos).getDistance() > touchSlop) {
+                            return@awaitEachGesture
+                        }
+                    }
+
+                    if (!longPressed) return@awaitEachGesture
+
+                    if (!allowMove) {
+                        if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showMenu = true
+                        return@awaitEachGesture
+                    }
+
+                    val startRoot = cardBounds?.let { it.topLeft + startPos } ?: startPos
+                    dragState.startWidgetDrag(
+                        widgetId = entry.appWidgetId,
+                        label = entry.label,
+                        unfolded = isUnfoldedSplit,
+                        startPosInRoot = startRoot,
+                    )
+                    if (dragHapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+
+                    var lastPos = startPos
+                    var draggedBeyondSlop = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            dragState.clear()
+                            if (!draggedBeyondSlop) {
+                                showMenu = true
+                            } else {
+                                onDropWidget(entry.appWidgetId)
+                                if (dragHapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
-                            },
-                            update = { hostView: AppWidgetHostView ->
-                                val opts = Bundle().apply {
-                                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
-                                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
-                                }
-                                hostView.updateAppWidgetOptions(opts)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
-                            shape = shape,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Widgets,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "${entry.label} unavailable",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
+                            return@awaitEachGesture
+                        }
+                        val delta = change.position - lastPos
+                        lastPos = change.position
+                        if (delta != Offset.Zero) {
+                            change.consume()
+                            if ((change.position - startPos).getDistance() > touchSlop) {
+                                draggedBeyondSlop = true
+                            }
+                            dragState.updatePointer(dragState.pointerInRoot + delta)
+                        }
+                    }
+                    dragState.clear()
+                }
+            },
+    ) {
+        Column {
+            Surface(
+                shape = shape,
+                color = if (spec.glass) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                border = if (isEditMode || isBeingDragged) {
+                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    null
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(entry.heightDp.dp)
+                    .alpha(if (isBeingDragged) 0.28f else 1f)
+                    .clip(shape)
+                    .glassEdge(shape = shape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.2f),
+            ) {
+                if (providerInfo != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
+                                setAppWidget(entry.appWidgetId, providerInfo)
+                            }
+                        },
+                        update = { hostView: AppWidgetHostView ->
+                            val opts = Bundle().apply {
+                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
+                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
+                            }
+                            hostView.updateAppWidgetOptions(opts)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
+                        shape = shape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Widgets,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "${entry.label} unavailable",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
-
-                // Transparent drag surface in Edit mode so finger drags move the widget cleanly
-                if (isEditMode && allowMove) {
-                    var dragAccumX = 0f
-                    var dragAccumY = 0f
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .pointerInput(entry.appWidgetId, isUnfoldedSplit) {
-                                detectDragGestures(
-                                    onDragStart = {
-                                        dragAccumX = 0f
-                                        dragAccumY = 0f
-                                    },
-                                    onDrag = { change, amount ->
-                                        change.consume()
-                                        dragAccumX += amount.x
-                                        dragAccumY += amount.y
-                                    },
-                                    onDragEnd = {
-                                        if (isUnfoldedSplit && abs(dragAccumX) > 120f && abs(dragAccumX) > abs(dragAccumY)) {
-                                            onSwapPane()
-                                        } else if (abs(dragAccumY) > 70f) {
-                                            onMoveOrder(if (dragAccumY > 0f) 1 else -1)
-                                        }
-                                    },
-                                )
-                            },
-                    )
-                }
             }
 
-            // Inline Expressive / Liquid Glass edit controls when editing home layout
             if (isEditMode && (allowMove || allowResize)) {
                 Surface(
                     shape = CircleShape,
@@ -451,11 +501,12 @@ fun HostedWidgetCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (allowMove) {
-                            IconButton(onClick = { onMoveOrder(-1) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move widget up", modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = { onMoveOrder(1) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move widget down", modifier = Modifier.size(16.dp))
+                            IconButton(onClick = onToggleTopBottom, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = if (entry.placeAtBottom) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                    contentDescription = if (entry.placeAtBottom) "Move to top" else "Move to bottom",
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                             if (isUnfoldedSplit) {
                                 IconButton(onClick = onSwapPane, modifier = Modifier.size(32.dp)) {
@@ -500,7 +551,7 @@ fun HostedWidgetCard(
             if (!isEditMode && (allowMove || allowResize)) {
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Default.Widgets, contentDescription = null) },
-                    text = { Text("Move / Resize widget") },
+                    text = { Text("Resize / Edit widget") },
                     onClick = {
                         showMenu = false
                         onEnterEditMode()
@@ -509,8 +560,16 @@ fun HostedWidgetCard(
             }
             if (allowMove) {
                 DropdownMenuItem(
+                    leadingIcon = { Icon(if (entry.placeAtBottom) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, contentDescription = null) },
+                    text = { Text(if (entry.placeAtBottom) "Move to top of page" else "Move to bottom of page") },
+                    onClick = {
+                        showMenu = false
+                        onToggleTopBottom()
+                    },
+                )
+                DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
-                    text = { Text("Move up") },
+                    text = { Text("Move earlier in list") },
                     onClick = {
                         showMenu = false
                         onMoveOrder(-1)
@@ -518,12 +577,30 @@ fun HostedWidgetCard(
                 )
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
-                    text = { Text("Move down") },
+                    text = { Text("Move later in list") },
                     onClick = {
                         showMenu = false
                         onMoveOrder(1)
                     },
                 )
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                    text = { Text("Move to next page") },
+                    onClick = {
+                        showMenu = false
+                        onMovePage(1)
+                    },
+                )
+                if (entry.pageIndex > 0) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                        text = { Text("Move to previous page") },
+                        onClick = {
+                            showMenu = false
+                            onMovePage(-1)
+                        },
+                    )
+                }
                 if (isUnfoldedSplit) {
                     DropdownMenuItem(
                         leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
