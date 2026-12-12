@@ -76,12 +76,12 @@ class HomeDragState {
 
     fun updatePointer(posInRoot: Offset) {
         pointerInRoot = posInRoot
-        val overDock = dockContainerBounds?.contains(posInRoot) == true
+        val overDock = dockContainerBounds?.inflate(24f)?.contains(posInRoot) == true
         hoveredOverDock = overDock
 
         val map = if (overDock) dockItemBounds else homeItemBounds
         hoveredTargetPkg = map.entries
-            .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.contains(posInRoot) }
+            .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.inflate(14f).contains(posInRoot) }
             ?.key
     }
 

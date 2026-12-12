@@ -2,6 +2,7 @@ package com.rafyvitto.MotoFoldcher.ui.fold
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
@@ -24,7 +25,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,12 +74,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -390,6 +394,7 @@ fun LawnchairWorkspace(
     modifier: Modifier = Modifier,
     onToggleHomePin: ((String, Boolean) -> Unit)? = null,
     onHideApp: ((String) -> Unit)? = null,
+    onEnterOverview: () -> Unit = {},
     onExitOverview: () -> Unit = {},
 ) {
     val configuration = LocalConfiguration.current
@@ -541,6 +546,7 @@ fun LawnchairWorkspace(
                                         allowMove = settings.allowMovableItems && !settings.lockDesktop,
                                         allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                                         isUnfoldedSplit = false,
+                                        onEnterEditMode = onEnterOverview,
                                         onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
                                         onSwapPane = {},
                                         onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
@@ -603,6 +609,7 @@ fun LawnchairWorkspace(
                                     allowMove = settings.allowMovableItems && !settings.lockDesktop,
                                     allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                                     isUnfoldedSplit = false,
+                                    onEnterEditMode = onEnterOverview,
                                     onMoveOrder = { delta -> onMoveWidgetOrder(first.appWidgetId, delta) },
                                     onSwapPane = {},
                                     onResize = { newHeight -> onResizeWidget(first.appWidgetId, newHeight) },
@@ -659,6 +666,7 @@ fun LawnchairWorkspace(
                                         allowMove = settings.allowMovableItems && !settings.lockDesktop,
                                         allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                                         isUnfoldedSplit = false,
+                                        onEnterEditMode = onEnterOverview,
                                         onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
                                         onSwapPane = {},
                                         onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
@@ -783,6 +791,7 @@ fun LawnchairWorkspace(
                                             allowMove = settings.allowMovableItems && !settings.lockDesktop,
                                             allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                                             isUnfoldedSplit = true,
+                                            onEnterEditMode = onEnterOverview,
                                             onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
                                             onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
                                             onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
@@ -834,6 +843,7 @@ fun LawnchairWorkspace(
                                             allowMove = settings.allowMovableItems && !settings.lockDesktop,
                                             allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                                             isUnfoldedSplit = true,
+                                            onEnterEditMode = onEnterOverview,
                                             onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
                                             onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
                                             onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
@@ -970,45 +980,26 @@ fun LawnchairDock(
                 val isDragged = dragState.draggingPkg == app.packageName
                 val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && dragState.hoveredOverDock
 
+                val canDragDock = settings.allowMovableItems && !settings.lockDesktop
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { coords ->
                             dragState.dockItemBounds[app.packageName] = coords.boundsInRoot()
                         }
-                        .then(
-                            if (settings.allowMovableItems && !settings.lockDesktop) {
-                                Modifier.pointerInput(app.packageName, screenState.isLargeScreen) {
-                                    var totalMove = 0f
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = { offset ->
-                                            totalMove = 0f
-                                            val bounds = dragState.dockItemBounds[app.packageName]
-                                            val startRoot = if (bounds != null) bounds.topLeft + offset else offset
-                                            dragState.startDrag(app.packageName, fromDock = true, unfolded = screenState.isLargeScreen, startPosInRoot = startRoot)
-                                            if (settings.dragHapticsEnabled) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            }
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            totalMove += dragAmount.getDistance()
-                                            dragState.updatePointer(dragState.pointerInRoot + dragAmount)
-                                        },
-                                        onDragEnd = {
-                                            val target = dragState.hoveredTargetPkg
-                                            val toDock = dragState.hoveredOverDock || dragState.dockContainerBounds == null
-                                            dragState.clear()
-                                            if (totalMove < 12f) {
-                                                menuApp = app
-                                            } else {
-                                                onDropAppMove(app.packageName, target, true, toDock, screenState.isLargeScreen)
-                                            }
-                                        },
-                                        onDragCancel = { dragState.clear() },
-                                    )
-                                }
-                            } else {
-                                Modifier
+                        .draggableTilePointer(
+                            packageName = app.packageName,
+                            fromDock = true,
+                            inUnfolded = screenState.isLargeScreen,
+                            canDrag = canDragDock,
+                            dragHapticsEnabled = settings.dragHapticsEnabled,
+                            haptics = haptics,
+                            boundsLookup = { dragState.dockItemBounds[app.packageName] },
+                            dragState = dragState,
+                            onTap = { onAppClick(app.packageName) },
+                            onShowMenu = { menuApp = app },
+                            onDrop = { target, toDock ->
+                                val resolvedToDock = toDock || dragState.dockContainerBounds == null
+                                onDropAppMove(app.packageName, target, true, resolvedToDock, screenState.isLargeScreen)
                             },
                         ),
                 ) {
@@ -1018,8 +1009,9 @@ fun LawnchairDock(
                         iconShape = settings.iconShape,
                         showLabel = false,
                         onWallpaper = true,
-                        onClick = { onAppClick(app.packageName) },
-                        onLongClick = { menuApp = app },
+                        onClick = {},
+                        onLongClick = null,
+                        interactive = false,
                         modifier = Modifier
                             .foldWaveItemEffect(transition, normX)
                             .alpha(if (isDragged) 0.25f else 1f)
@@ -1192,48 +1184,19 @@ fun HomeIconGridPane(
                     .onGloballyPositioned { coords ->
                         dragState.homeItemBounds[app.packageName] = coords.boundsInRoot()
                     }
-                    .then(
-                        if (canDrag) {
-                            Modifier.pointerInput(app.packageName, isUnfoldedContext) {
-                                var totalMove = 0f
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset ->
-                                        totalMove = 0f
-                                        val bounds = dragState.homeItemBounds[app.packageName]
-                                        val startRoot = if (bounds != null) bounds.topLeft + offset else offset
-                                        dragState.startDrag(
-                                            packageName = app.packageName,
-                                            fromDock = false,
-                                            unfolded = isUnfoldedContext,
-                                            startPosInRoot = startRoot,
-                                        )
-                                        if (settings.dragHapticsEnabled) {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        }
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        totalMove += dragAmount.getDistance()
-                                        dragState.updatePointer(dragState.pointerInRoot + dragAmount)
-                                    },
-                                    onDragEnd = {
-                                        val target = dragState.hoveredTargetPkg
-                                        val toDock = dragState.hoveredOverDock
-                                        dragState.clear()
-                                        if (totalMove < 12f) {
-                                            onShowMenu(app)
-                                        } else {
-                                            onDropAppMove(app.packageName, target, false, toDock, isUnfoldedContext)
-                                            if (settings.dragHapticsEnabled) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = { dragState.clear() },
-                                )
-                            }
-                        } else {
-                            Modifier
+                    .draggableTilePointer(
+                        packageName = app.packageName,
+                        fromDock = false,
+                        inUnfolded = isUnfoldedContext,
+                        canDrag = canDrag,
+                        dragHapticsEnabled = settings.dragHapticsEnabled,
+                        haptics = haptics,
+                        boundsLookup = { dragState.homeItemBounds[app.packageName] },
+                        dragState = dragState,
+                        onTap = { onAppClick(app.packageName) },
+                        onShowMenu = { onShowMenu(app) },
+                        onDrop = { target, toDock ->
+                            onDropAppMove(app.packageName, target, false, toDock, isUnfoldedContext)
                         },
                     )
                     .then(
@@ -1256,8 +1219,9 @@ fun HomeIconGridPane(
                     iconShape = settings.iconShape,
                     showLabel = settings.showLabels,
                     onWallpaper = onWallpaper,
-                    onClick = { onAppClick(app.packageName) },
-                    onLongClick = { onShowMenu(app) },
+                    onClick = {},
+                    onLongClick = null,
+                    interactive = false,
                     modifier = Modifier
                         .foldWaveItemEffect(transition, normX)
                         .graphicsLayer {
@@ -1327,6 +1291,7 @@ fun FastAppIconTile(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     val spec = LocalThemeSpec.current
     val iconBmp = rememberAppIconBitmap(app.packageName)
@@ -1337,10 +1302,10 @@ fun FastAppIconTile(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .then(
-                if (onLongClick != null) {
-                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                } else {
-                    Modifier.clickable(onClick = onClick)
+                when {
+                    !interactive -> Modifier
+                    onLongClick != null -> Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    else -> Modifier.clickable(onClick = onClick)
                 },
             )
             .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -1462,5 +1427,99 @@ fun AppContextDropdown(
                 context.startActivity(intent)
             },
         )
+    }
+}
+
+private fun Modifier.draggableTilePointer(
+    packageName: String,
+    fromDock: Boolean,
+    inUnfolded: Boolean,
+    canDrag: Boolean,
+    dragHapticsEnabled: Boolean,
+    haptics: HapticFeedback,
+    boundsLookup: () -> Rect?,
+    dragState: HomeDragState,
+    onTap: () -> Unit,
+    onShowMenu: () -> Unit,
+    onDrop: (targetPkg: String?, toDock: Boolean) -> Unit,
+): Modifier = this.pointerInput(packageName, fromDock, inUnfolded, canDrag) {
+    val touchSlop = viewConfiguration.touchSlop
+    val longPressMs = viewConfiguration.longPressTimeoutMillis
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val startPos = down.position
+        val startTime = SystemClock.uptimeMillis()
+        var longPressed = false
+
+        // Wait for tap release, early swipe move, or long-press timeout
+        while (true) {
+            val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
+            val event = withTimeoutOrNull(remaining) {
+                awaitPointerEvent()
+            }
+            if (event == null) {
+                longPressed = true
+                break
+            }
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                if ((change.position - startPos).getDistance() <= touchSlop) {
+                    change.consume()
+                    onTap()
+                }
+                return@awaitEachGesture
+            }
+            if ((change.position - startPos).getDistance() > touchSlop) {
+                // Early move before long-press -> yield to pager / full-screen swipe-up
+                return@awaitEachGesture
+            }
+        }
+
+        if (!longPressed) return@awaitEachGesture
+
+        if (!canDrag) {
+            if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            onShowMenu()
+            return@awaitEachGesture
+        }
+
+        val itemBounds = boundsLookup()
+        val startRoot = if (itemBounds != null) itemBounds.topLeft + startPos else startPos
+        dragState.startDrag(packageName, fromDock, inUnfolded, startRoot)
+        if (dragHapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+
+        var lastPos = startPos
+        var draggedBeyondSlop = false
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                change.consume()
+                val target = dragState.hoveredTargetPkg
+                val toDock = dragState.hoveredOverDock
+                dragState.clear()
+                if (!draggedBeyondSlop) {
+                    onShowMenu()
+                } else {
+                    onDrop(target, toDock)
+                    if (dragHapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+                return@awaitEachGesture
+            }
+            val delta = change.position - lastPos
+            lastPos = change.position
+            if (delta != Offset.Zero) {
+                change.consume()
+                if ((change.position - startPos).getDistance() > touchSlop) {
+                    draggedBeyondSlop = true
+                }
+                dragState.updatePointer(dragState.pointerInRoot + delta)
+            }
+        }
+        dragState.clear()
     }
 }

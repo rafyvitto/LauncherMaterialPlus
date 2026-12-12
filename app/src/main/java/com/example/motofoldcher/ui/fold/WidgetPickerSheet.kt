@@ -20,6 +20,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +70,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +84,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import kotlin.math.abs
 import kotlin.math.ceil
 
 private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
@@ -296,7 +299,8 @@ fun rememberWidgetAdder(
 
 /**
  * Renders a movable & resizable Android AppWidget on the home screen.
- * In Overview / Edit Mode (when movable/resizable), shows inline Move & Resize controls.
+ * In Overview / Edit Mode, overlays a drag surface so the widget can be dragged to reorder
+ * or moved between halves, plus inline Move & Resize controls.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -307,6 +311,7 @@ fun HostedWidgetCard(
     allowMove: Boolean,
     allowResize: Boolean,
     isUnfoldedSplit: Boolean,
+    onEnterEditMode: () -> Unit,
     onMoveOrder: (Int) -> Unit,
     onSwapPane: () -> Unit,
     onResize: (Int) -> Unit,
@@ -328,74 +333,106 @@ fun HostedWidgetCard(
 
     Box(modifier = modifier.fillMaxWidth()) {
         Column {
-            Surface(
-                shape = shape,
-                color = if (spec.glass) {
-                    Color.White.copy(alpha = 0.14f)
-                } else {
-                    Color.Transparent
-                },
-                border = if (isEditMode) {
-                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(entry.heightDp.dp)
-                    .clip(shape)
-                    .glassEdge(shape = shape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.2f)
-                    .combinedClickable(
-                        onClick = {},
-                        onLongClick = { showMenu = true },
-                    ),
-            ) {
-                if (providerInfo != null) {
-                    AndroidView(
-                        factory = { ctx ->
-                            controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
-                                setAppWidget(entry.appWidgetId, providerInfo)
-                                setOnLongClickListener {
-                                    showMenu = true
-                                    true
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = shape,
+                    color = if (spec.glass) {
+                        Color.White.copy(alpha = 0.14f)
+                    } else {
+                        Color.Transparent
+                    },
+                    border = if (isEditMode) {
+                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(entry.heightDp.dp)
+                        .clip(shape)
+                        .glassEdge(shape = shape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.2f)
+                        .combinedClickable(
+                            onClick = {},
+                            onLongClick = { showMenu = true },
+                        ),
+                ) {
+                    if (providerInfo != null) {
+                        AndroidView(
+                            factory = { ctx ->
+                                controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
+                                    setAppWidget(entry.appWidgetId, providerInfo)
+                                    setOnLongClickListener {
+                                        showMenu = true
+                                        true
+                                    }
                                 }
-                            }
-                        },
-                        update = { hostView: AppWidgetHostView ->
-                            val opts = Bundle().apply {
-                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
-                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
-                            }
-                            hostView.updateAppWidgetOptions(opts)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
-                        shape = shape,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            },
+                            update = { hostView: AppWidgetHostView ->
+                                val opts = Bundle().apply {
+                                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
+                                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
+                                }
+                                hostView.updateAppWidgetOptions(opts)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
+                            shape = shape,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Widgets,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "${entry.label} unavailable",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Widgets,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "${entry.label} unavailable",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
+                }
+
+                // Transparent drag surface in Edit mode so finger drags move the widget cleanly
+                if (isEditMode && allowMove) {
+                    var dragAccumX = 0f
+                    var dragAccumY = 0f
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(entry.appWidgetId, isUnfoldedSplit) {
+                                detectDragGestures(
+                                    onDragStart = {
+                                        dragAccumX = 0f
+                                        dragAccumY = 0f
+                                    },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragAccumX += amount.x
+                                        dragAccumY += amount.y
+                                    },
+                                    onDragEnd = {
+                                        if (isUnfoldedSplit && abs(dragAccumX) > 120f && abs(dragAccumX) > abs(dragAccumY)) {
+                                            onSwapPane()
+                                        } else if (abs(dragAccumY) > 70f) {
+                                            onMoveOrder(if (dragAccumY > 0f) 1 else -1)
+                                        }
+                                    },
+                                )
+                            },
+                    )
                 }
             }
 
@@ -460,6 +497,16 @@ fun HostedWidgetCard(
         }
 
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            if (!isEditMode && (allowMove || allowResize)) {
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.Widgets, contentDescription = null) },
+                    text = { Text("Move / Resize widget") },
+                    onClick = {
+                        showMenu = false
+                        onEnterEditMode()
+                    },
+                )
+            }
             if (allowMove) {
                 DropdownMenuItem(
                     leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
