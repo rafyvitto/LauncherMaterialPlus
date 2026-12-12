@@ -100,6 +100,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -221,13 +222,14 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (blockChildTouches) return false
         if (!hasLongPressed) return super.onTouchEvent(ev)
+        val dragStartSlop = touchSlop * 2.4f
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 val pos = toWindowOffset(ev.x, ev.y)
                 if (!draggedBeyondSlop) {
                     val dx = ev.x - downX
                     val dy = ev.y - downY
-                    if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                    if (dx * dx + dy * dy > dragStartSlop * dragStartSlop) {
                         draggedBeyondSlop = true
                         onDragStart?.invoke(pos)
                     }
@@ -342,15 +344,18 @@ class LauncherWidgetController(context: Context) {
                 } catch (_: Exception) {
                     appLabel
                 }
+                val dmDensity = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
+                val minWidthDp = info.minWidth / dmDensity
+                val minHeightDp = info.minHeight / dmDensity
                 val cols = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellWidth > 0) {
                     info.targetCellWidth.coerceIn(1, 5)
                 } else {
-                    ceil((info.minWidth + 30f) / 70f).toInt().coerceIn(1, 5)
+                    ceil((minWidthDp + 24f) / 76f).toInt().coerceIn(1, 5)
                 }
                 val rows = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && info.targetCellHeight > 0) {
-                    info.targetCellHeight.coerceIn(1, 5)
+                    info.targetCellHeight.coerceIn(1, 4)
                 } else {
-                    ceil((info.minHeight + 30f) / 70f).toInt().coerceIn(1, 5)
+                    ceil((minHeightDp + 24f) / 76f).toInt().coerceIn(1, 4)
                 }
                 val estHeight = (rows * 84).coerceIn(96, 360)
 
@@ -559,12 +564,15 @@ fun HostedWidgetCard(
     val haptics = LocalHapticFeedback.current
     var showOverflowMenu by remember { mutableStateOf(false) }
     var cardBounds by remember { mutableStateOf<Rect?>(null) }
+    // Unclipped laid-out width (NEVER use boundsInRoot().width, which clips during HorizontalPager swipes!)
+    var measuredWidthPx by remember(entry.appWidgetId) { mutableFloatStateOf(0f) }
 
     val latestAllowMove by rememberUpdatedState(allowMove)
     val latestAllowResize by rememberUpdatedState(allowResize)
     val latestDragHaptics by rememberUpdatedState(dragHapticsEnabled)
     val latestUnfoldedSplit by rememberUpdatedState(isUnfoldedSplit)
     val latestOnDropWidget by rememberUpdatedState(onDropWidget)
+    val latestOnRemove by rememberUpdatedState(onRemove)
     val latestIsResizing by rememberUpdatedState(isResizing)
     val latestOnStartResize by rememberUpdatedState(onStartResize)
     val latestOnResizeGrid by rememberUpdatedState(onResizeGrid)
@@ -576,21 +584,30 @@ fun HostedWidgetCard(
             }
     }
 
+    val displayLabel = remember(providerInfo, entry.label) {
+        runCatching { providerInfo?.loadLabel(context.packageManager) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: entry.label
+    }
+
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
     val safeRowHeight = cellRowHeightDp.coerceIn(72, 120)
 
-    val minCols = remember(providerInfo, safeMaxCols) {
-        val rawMinW = providerInfo?.minResizeWidth?.takeIf { it > 0 } ?: 70
-        ceil((rawMinW + 24f) / 74f).toInt().coerceIn(1, safeMaxCols)
+    // AppWidgetProviderInfo.minResizeWidth/minResizeHeight are in PIXELS — convert to DP first!
+    val minCols = remember(providerInfo, safeMaxCols, density.density) {
+        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 70f
+        ceil((rawMinWDp + 16f) / 80f).toInt().coerceIn(1, safeMaxCols)
     }
-    val minRows = remember(providerInfo, safeMaxRows) {
-        val rawMinH = providerInfo?.minResizeHeight?.takeIf { it > 0 } ?: 70
-        ceil((rawMinH + 24f) / 74f).toInt().coerceIn(1, safeMaxRows)
+    val minRows = remember(providerInfo, safeMaxRows, density.density) {
+        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 70f
+        ceil((rawMinHDp + 16f) / 84f).toInt().coerceIn(1, (safeMaxRows - 1).coerceAtLeast(1))
     }
 
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
     val committedRows = entry.spanRows.coerceIn(minRows, safeMaxRows)
+    val committedWidthFraction = (committedCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
     val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 560)
     val committedHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
 
@@ -616,6 +633,9 @@ fun HostedWidgetCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = outerPad, vertical = outerPad / 2)
+            .onSizeChanged { size ->
+                if (size.width > 0) measuredWidthPx = size.width.toFloat()
+            }
             .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .then(
                 if (providerInfo == null && !isResizing) {
@@ -641,6 +661,7 @@ fun HostedWidgetCard(
                                 if ((change.position - startPos).getDistance() > touchSlop) return@awaitEachGesture
                             }
                             if (!longPressed) return@awaitEachGesture
+                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                             if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             latestOnStartResize()
                         }
@@ -650,11 +671,11 @@ fun HostedWidgetCard(
                 },
             ),
     ) {
-        val availableWidthPx = cardBounds?.width?.takeIf { it > 40f } ?: with(density) { 320.dp.toPx() }
+        val availableWidthPx = measuredWidthPx.takeIf { it > 40f } ?: with(density) { 320.dp.toPx() }
         val cellWidthPx = (availableWidthPx / safeMaxCols).coerceAtLeast(48f)
         val cellHeightPx = with(density) { safeRowHeight.dp.toPx().coerceAtLeast(64f) }
 
-        val committedWidthPx = (availableWidthPx * (committedCols.toFloat() / safeMaxCols.toFloat()))
+        val committedWidthPx = (availableWidthPx * committedWidthFraction)
             .coerceIn(cellWidthPx.coerceAtMost(availableWidthPx), availableWidthPx.coerceAtLeast(cellWidthPx))
         val committedHeightPx = with(density) { committedHeightDp.dp.toPx() }
 
@@ -848,7 +869,7 @@ fun HostedWidgetCard(
             }
 
             // Stationary-coordinate container for both the widget AND the resize drag overlay!
-            val handleHitRadiusPx = with(density) { 36.dp.toPx() }
+            val handleHitRadiusPx = with(density) { 46.dp.toPx() }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -869,7 +890,7 @@ fun HostedWidgetCard(
                                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                     val p = down.position
 
-                                    // Hit-test the 4 edge handles in stationary parent coordinates
+                                    // Hit-test the 4 edge handles in stationary parent coordinates (46dp generous target)
                                     val nearRight = kotlin.math.abs(p.x - committedWidthPx) <= handleHitRadiusPx &&
                                         p.y in -handleHitRadiusPx..(committedHeightPx + handleHitRadiusPx)
                                     val nearLeft = kotlin.math.abs(p.x) <= handleHitRadiusPx &&
@@ -880,11 +901,12 @@ fun HostedWidgetCard(
                                         p.x in -handleHitRadiusPx..(committedWidthPx + handleHitRadiusPx)
 
                                     val hitEdge = when {
-                                        nearRight && kotlin.math.abs(p.y - committedHeightPx * 0.5f) <= kotlin.math.abs(p.x - committedWidthPx * 0.5f) + handleHitRadiusPx -> ResizeEdge.RIGHT
-                                        nearBottom -> ResizeEdge.BOTTOM
+                                        nearBottom && kotlin.math.abs(p.x - committedWidthPx * 0.5f) <= committedWidthPx * 0.35f -> ResizeEdge.BOTTOM
+                                        nearTop && kotlin.math.abs(p.x - committedWidthPx * 0.5f) <= committedWidthPx * 0.35f -> ResizeEdge.TOP
                                         nearRight -> ResizeEdge.RIGHT
-                                        nearTop -> ResizeEdge.TOP
                                         nearLeft -> ResizeEdge.LEFT
+                                        nearBottom -> ResizeEdge.BOTTOM
+                                        nearTop -> ResizeEdge.TOP
                                         else -> null
                                     } ?: return@awaitEachGesture
 
@@ -965,10 +987,10 @@ fun HostedWidgetCard(
                         },
                     ),
             ) {
-                // Actual hosted Android widget (stays rock-solid at committed size while preview frame stretches)
+                // Use fillMaxWidth(committedWidthFraction) so widgets NEVER squish while swiping pages!
                 Box(
                     modifier = Modifier
-                        .width(committedWidthDp)
+                        .fillMaxWidth(committedWidthFraction)
                         .height(committedHeightDp.dp),
                 ) {
                     Surface(
@@ -1018,6 +1040,7 @@ fun HostedWidgetCard(
                                         allowInterceptLongPress = !latestIsResizing
                                         blockChildTouches = latestIsResizing
                                         onLongPressHaptic = {
+                                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                                             if (latestDragHaptics) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             }
@@ -1026,10 +1049,11 @@ fun HostedWidgetCard(
                                             }
                                         }
                                         onDragStart = { startWindowPos ->
+                                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                                             if (latestAllowMove && !latestIsResizing) {
                                                 dragState.startWidgetDrag(
                                                     widgetId = entry.appWidgetId,
-                                                    label = entry.label,
+                                                    label = displayLabel,
                                                     unfolded = latestUnfoldedSplit,
                                                     startPosInRoot = startWindowPos,
                                                 )
@@ -1037,17 +1061,24 @@ fun HostedWidgetCard(
                                         }
                                         onDragMove = null
                                         onDragFinish = { wasDragged ->
+                                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                                             if (!wasDragged) {
-                                                // Lawnchair 16-dev: long-press without drag opens resize frame directly!
                                                 if (dragState.draggingWidgetId == entry.appWidgetId) {
                                                     dragState.clear()
                                                 }
                                                 latestOnStartResize()
                                             } else if (dragState.draggingWidgetId == entry.appWidgetId) {
+                                                val toRemove = dragState.hoveredOverRemove
                                                 val dropPane = dragState.hoveredPaneIndex
                                                 val dropBottom = dragState.hoveredPlaceAtBottom
                                                 dragState.clear()
-                                                latestOnDropWidget(entry.appWidgetId, dropPane, dropBottom)
+                                                if (toRemove) {
+                                                    controller.deleteId(entry.appWidgetId)
+                                                    latestOnRemove()
+                                                    Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    latestOnDropWidget(entry.appWidgetId, dropPane, dropBottom)
+                                                }
                                                 if (latestDragHaptics) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }

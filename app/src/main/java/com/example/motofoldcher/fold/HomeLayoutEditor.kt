@@ -242,6 +242,7 @@ class HomeDragState {
     var draggingWidgetId by mutableStateOf<Int?>(null)
     var draggingWidgetLabel by mutableStateOf<String>("")
     var draggingPickerWidget by mutableStateOf<AvailableWidgetItem?>(null)
+    var lastWidgetLongPressMs: Long = 0L
 
     var pointerInRoot by mutableStateOf(Offset.Zero)
     var hoveredTargetPkg by mutableStateOf<String?>(null)

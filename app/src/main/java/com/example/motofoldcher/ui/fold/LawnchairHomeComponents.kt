@@ -1124,7 +1124,7 @@ fun LawnchairWorkspace(
                 ) {
                     HorizontalPager(
                         state = coverPagerState,
-                        userScrollEnabled = !isDragging,
+                        userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
@@ -1414,7 +1414,7 @@ fun LawnchairWorkspace(
                         ) {
                             HorizontalPager(
                                 state = pagerState,
-                                userScrollEnabled = !isDragging,
+                                userScrollEnabled = !isDragging && resizingWidgetId == null,
                                 beyondViewportPageCount = 1,
                                 modifier = Modifier.fillMaxSize(),
                             ) { pageIdx ->
@@ -1568,7 +1568,7 @@ fun LawnchairWorkspace(
                     Column(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = spreadPagerState,
-                            userScrollEnabled = !isDragging,
+                            userScrollEnabled = !isDragging && resizingWidgetId == null,
                             beyondViewportPageCount = 1,
                             modifier = Modifier.weight(1f),
                         ) { spreadIdx ->

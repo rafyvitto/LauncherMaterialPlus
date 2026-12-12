@@ -917,7 +917,11 @@ fun ExpressiveFoldableHome(
                         if (isOverviewMode) isOverviewMode = false
                     },
                     onLongPress = { tapOffset ->
+                        val recentlyLongPressedWidget =
+                            (SystemClock.uptimeMillis() - dragState.lastWidgetLongPressMs) < 900L
                         if (!dragState.isDraggingAnything &&
+                            !recentlyLongPressedWidget &&
+                            latestResizingWidgetId == null &&
                             !latestDrawerOpen &&
                             !latestSettingsOpen &&
                             !latestWidgetPickerOpen &&

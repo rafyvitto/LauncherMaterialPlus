@@ -756,7 +756,11 @@ object LauncherBackupManager {
                     false
                 }
                 if (bound) {
-                    rebound.add(entry.copy(appWidgetId = newId))
+                    val friendlyLabel = runCatching { info.loadLabel(context.packageManager) }
+                        .getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: entry.label
+                    rebound.add(entry.copy(appWidgetId = newId, label = friendlyLabel))
                     restoredWidgetsCount++
                 } else {
                     widgetController.deleteId(newId)
