@@ -1,13 +1,18 @@
 package com.rafyvitto.MotoFoldcher
 
+import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
+import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -142,5 +147,30 @@ class FoldableLogicTest {
         FoldTransitionStyle.entries.forEach {
             assertEquals(it, FoldTransitionStyle.fromKey(it.key))
         }
+        IconShapeOption.entries.forEach {
+            assertEquals(it, IconShapeOption.fromKey(it.key))
+        }
+        DarkThemeOption.entries.forEach {
+            assertEquals(it, DarkThemeOption.fromKey(it.key))
+        }
+        SwipeDownAction.entries.forEach {
+            assertEquals(it, SwipeDownAction.fromKey(it.key))
+        }
+    }
+
+    @Test
+    fun pinnedWidgetEntry_roundTripsEncoding() {
+        val original = PinnedWidgetEntry(
+            appWidgetId = 42,
+            providerComponent = "com.example/.WidgetProvider",
+            label = "Clock | Weather",
+            heightDp = 220,
+        )
+        val decoded = PinnedWidgetEntry.decode(original.encode())
+        assertNotNull(decoded)
+        assertEquals(42, decoded?.appWidgetId)
+        assertEquals("com.example/.WidgetProvider", decoded?.providerComponent)
+        assertEquals("Clock   Weather", decoded?.label)
+        assertEquals(220, decoded?.heightDp)
     }
 }
