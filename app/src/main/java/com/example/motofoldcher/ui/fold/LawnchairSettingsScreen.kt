@@ -3,6 +3,7 @@ package com.rafyvitto.MotoFoldcher.ui.fold
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,17 +23,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Dock
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Widgets
@@ -60,43 +68,87 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.unit.sp
+import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
+import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
+import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import kotlin.math.roundToInt
 
 enum class SettingsDestination(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
+    val keywords: String,
 ) {
-    GENERAL("General", "Theme, icons, wallpaper dim, and default home", Icons.Default.Palette),
-    HOME_SCREEN("Home screen", "At a Glance, search bar, desktop grid, and lock", Icons.Default.Home),
-    FOLDABLE("Foldable screen", "Large screen layout, dock, drawer, and fold transitions", Icons.Default.DevicesFold),
-    DOCK("Dock", "Visibility, slot count, and dock pill style", Icons.Default.Dock),
-    APP_DRAWER("App drawer", "Suggestions, search position, and hidden apps", Icons.Default.Apps),
-    GESTURES("Gestures & App Pair", "Swipe actions and split-screen pair", Icons.Default.Gesture),
+    THEME(
+        title = "Theme & Design",
+        subtitle = "Liquid Glass, Material 3 Expressive, Material You Lite",
+        icon = Icons.Default.Palette,
+        keywords = "theme liquid glass expressive material you lite dynamic color icon shape size dark light scrim highlight bounce",
+    ),
+    HOME_SCREEN(
+        title = "Home & Movable Layout",
+        subtitle = "Movable icons & widgets, drag-drop, resize, grid & glance",
+        icon = Icons.Default.Home,
+        keywords = "home movable drag drop resize widget grid columns glance search qsb labels page dots lock haptics guides",
+    ),
+    FOLDABLE(
+        title = "Foldable screen",
+        subtitle = "Large screen layout, dock, drawer, transitions",
+        icon = Icons.Default.DevicesFold,
+        keywords = "foldable hinge angle unfold transition window wave book simple dock merge side two pages expand independent",
+    ),
+    DOCK(
+        title = "Dock",
+        subtitle = "Dock visibility, background pill, cover slots",
+        icon = Icons.Default.Dock,
+        keywords = "dock pill background slots merge side",
+    ),
+    APP_DRAWER(
+        title = "App drawer",
+        subtitle = "Suggestions, fast scroller, search bar, hidden apps",
+        icon = Icons.Default.Apps,
+        keywords = "drawer suggestions recent fast scroller alphabet hidden apps search bottom columns",
+    ),
+    GESTURES(
+        title = "Gestures & App Pair",
+        subtitle = "Swipe down, double tap, split-screen pair",
+        icon = Icons.Default.Gesture,
+        keywords = "gestures swipe down double tap notifications app pair split screen",
+    ),
+    BACKUP(
+        title = "Backup & restore",
+        subtitle = "Save or restore settings, layout, icons, widgets & wallpaper",
+        icon = Icons.Default.Backup,
+        keywords = "backup restore export import lawnchair zip layout widgets wallpaper icons settings",
+    ),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LawnchairSettingsOverlay(
     settings: LauncherSettings,
-    allApps: List<AppItem>,
+    allApps: List<AppInfo>,
     screenState: FoldScreenState,
     hingeAngleState: HingeAngleState,
+    widgetController: LauncherWidgetController,
     initialDestination: SettingsDestination? = null,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onResetLayoutOrder: () -> Unit,
     onOpenWidgetPicker: () -> Unit,
     onTryFoldAnimation: () -> Unit,
     onClose: () -> Unit,
@@ -104,9 +156,10 @@ fun LawnchairSettingsOverlay(
     val isTwoPane = screenState.isLargeScreen
     var activeDestination by remember(isTwoPane, initialDestination) {
         mutableStateOf(
-            if (isTwoPane) initialDestination ?: SettingsDestination.FOLDABLE else initialDestination,
+            if (isTwoPane) initialDestination ?: SettingsDestination.THEME else initialDestination,
         )
     }
+    var searchQuery by remember { mutableStateOf("") }
 
     BackHandler {
         if (!isTwoPane && activeDestination != null) {
@@ -144,14 +197,23 @@ fun LawnchairSettingsOverlay(
                         }
                     },
                     title = {
-                        Text(
-                            text = if (!isTwoPane && activeDestination != null) {
-                                activeDestination!!.title
-                            } else {
-                                "Launcher settings"
-                            },
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Column {
+                            Text(
+                                text = if (!isTwoPane && activeDestination != null) {
+                                    activeDestination!!.title
+                                } else {
+                                    "Launcher settings"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (isTwoPane || activeDestination == null) {
+                                Text(
+                                    text = "${settings.launcherStyle.label} • Foldable Edition",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     },
                 )
             },
@@ -166,6 +228,8 @@ fun LawnchairSettingsOverlay(
                 ) {
                     SettingsDashboardList(
                         selected = activeDestination,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
                         settings = settings,
                         onSelect = { activeDestination = it },
                         onOpenWidgetPicker = onOpenWidgetPicker,
@@ -182,11 +246,14 @@ fun LawnchairSettingsOverlay(
                             .padding(bottom = 12.dp),
                     ) {
                         SettingsDetailPane(
-                            destination = activeDestination ?: SettingsDestination.FOLDABLE,
+                            destination = activeDestination ?: SettingsDestination.THEME,
                             settings = settings,
                             allApps = allApps,
+                            screenState = screenState,
                             hingeAngleState = hingeAngleState,
+                            widgetController = widgetController,
                             onUpdate = onUpdate,
+                            onResetLayoutOrder = onResetLayoutOrder,
                             onOpenWidgetPicker = onOpenWidgetPicker,
                             onTryFoldAnimation = onTryFoldAnimation,
                         )
@@ -197,6 +264,8 @@ fun LawnchairSettingsOverlay(
                 if (dest == null) {
                     SettingsDashboardList(
                         selected = null,
+                        searchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
                         settings = settings,
                         onSelect = { activeDestination = it },
                         onOpenWidgetPicker = onOpenWidgetPicker,
@@ -215,8 +284,11 @@ fun LawnchairSettingsOverlay(
                             destination = dest,
                             settings = settings,
                             allApps = allApps,
+                            screenState = screenState,
                             hingeAngleState = hingeAngleState,
+                            widgetController = widgetController,
                             onUpdate = onUpdate,
+                            onResetLayoutOrder = onResetLayoutOrder,
                             onOpenWidgetPicker = onOpenWidgetPicker,
                             onTryFoldAnimation = onTryFoldAnimation,
                         )
@@ -230,22 +302,86 @@ fun LawnchairSettingsOverlay(
 @Composable
 private fun SettingsDashboardList(
     selected: SettingsDestination?,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     settings: LauncherSettings,
     onSelect: (SettingsDestination) -> Unit,
     onOpenWidgetPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val q = searchQuery.trim().lowercase()
+    val filtered = remember(q) {
+        if (q.isEmpty()) SettingsDestination.entries
+        else SettingsDestination.entries.filter {
+            it.title.lowercase().contains(q) ||
+                it.subtitle.lowercase().contains(q) ||
+                it.keywords.contains(q)
+        }
+    }
+
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SettingsDestination.entries.forEach { dest ->
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search settings",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        filtered.forEach { dest ->
             val isSelected = dest == selected
             val dynamicSubtitle = when (dest) {
+                SettingsDestination.THEME ->
+                    "${settings.launcherStyle.label} • ${settings.iconShape.label}"
                 SettingsDestination.FOLDABLE ->
                     "${settings.homeLayout.label} • ${settings.transitionStyle.label}"
                 SettingsDestination.HOME_SCREEN ->
-                    "${settings.coverColumns}×3 cover • ${settings.unfoldedColumns} col unfolded"
+                    "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} cols cover"
                 SettingsDestination.DOCK ->
                     if (settings.showDock) "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots" else "Hidden"
                 SettingsDestination.APP_DRAWER ->
@@ -309,50 +445,52 @@ private fun SettingsDashboardList(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenWidgetPicker),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (q.isEmpty() || "widgets".contains(q)) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenWidgetPicker),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.tertiaryContainer),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.tertiaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Widgets",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "${settings.pinnedWidgets.size} widget${if (settings.pinnedWidgets.size == 1) "" else "s"} on home • Open picker",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Icon(
-                        imageVector = Icons.Default.Widgets,
+                        imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Widgets",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "${settings.pinnedWidgets.size} widget${if (settings.pinnedWidgets.size == 1) "" else "s"} on home • Open picker",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
@@ -363,13 +501,20 @@ private fun SettingsDashboardList(
 private fun SettingsDetailPane(
     destination: SettingsDestination,
     settings: LauncherSettings,
-    allApps: List<AppItem>,
+    allApps: List<AppInfo>,
+    screenState: FoldScreenState,
     hingeAngleState: HingeAngleState,
+    widgetController: LauncherWidgetController,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onResetLayoutOrder: () -> Unit,
     onOpenWidgetPicker: () -> Unit,
     onTryFoldAnimation: () -> Unit,
 ) {
     when (destination) {
+        SettingsDestination.THEME -> {
+            ThemeDesignSettingsContent(settings = settings, onUpdate = onUpdate)
+        }
+
         SettingsDestination.FOLDABLE -> {
             FoldableSettingsSheet(
                 settings = settings,
@@ -380,14 +525,11 @@ private fun SettingsDetailPane(
             )
         }
 
-        SettingsDestination.GENERAL -> {
-            GeneralSettingsContent(settings = settings, onUpdate = onUpdate)
-        }
-
         SettingsDestination.HOME_SCREEN -> {
             HomeScreenSettingsContent(
                 settings = settings,
                 onUpdate = onUpdate,
+                onResetLayoutOrder = onResetLayoutOrder,
                 onOpenWidgetPicker = onOpenWidgetPicker,
             )
         }
@@ -411,11 +553,20 @@ private fun SettingsDetailPane(
                 onUpdate = onUpdate,
             )
         }
+
+        SettingsDestination.BACKUP -> {
+            BackupRestoreContent(
+                settings = settings,
+                screenState = screenState,
+                widgetController = widgetController,
+                onApplyRestoredSettings = { restored -> onUpdate { restored } },
+            )
+        }
     }
 }
 
 @Composable
-private fun GeneralSettingsContent(
+private fun ThemeDesignSettingsContent(
     settings: LauncherSettings,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
@@ -425,9 +576,78 @@ private fun GeneralSettingsContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Launcher design system", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        LauncherStyle.entries.forEach { style ->
+            val selected = settings.launcherStyle == style
+            val styleIcon = when (style) {
+                LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+                LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
+                LauncherStyle.LITE -> Icons.Default.Bolt
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(launcherStyle = style) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = styleIcon,
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(style.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(style.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(launcherStyle = style) } },
+                    )
+                }
+            }
+        }
+
+        if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
+            HorizontalDivider()
+            Text("Liquid Glass options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Glass opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.glassOpacity,
+                onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
+                valueRange = 0.18f..0.75f,
+            )
+            Text("Specular corner highlight: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.glassHighlightStrength,
+                onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
+                valueRange = 0f..1.4f,
+            )
+        } else if (settings.launcherStyle == LauncherStyle.EXPRESSIVE) {
+            HorizontalDivider()
+            Text("Material 3 Expressive options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Spring bounce intensity: ${(settings.expressiveBounce * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.expressiveBounce,
+                onValueChange = { v -> onUpdate { it.copy(expressiveBounce = v) } },
+                valueRange = 0f..1f,
+            )
+        }
+
+        HorizontalDivider()
+        Text("Color mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         DarkThemeOption.entries.forEach { option ->
             RadioOptionRow(
                 label = option.label,
@@ -438,7 +658,7 @@ private fun GeneralSettingsContent(
 
         SwitchPreferenceRow(
             title = "Material You dynamic colors",
-            subtitle = "Tint launcher accents from your wallpaper on Android 12+",
+            subtitle = "Tint launcher surfaces and accents from your wallpaper",
             checked = settings.useDynamicColors,
             onCheckedChange = { checked -> onUpdate { it.copy(useDynamicColors = checked) } },
         )
@@ -456,7 +676,7 @@ private fun GeneralSettingsContent(
         }
 
         HorizontalDivider()
-        Text("Icon appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Icon shape & size", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         IconShapeOption.entries.forEach { shape ->
             RadioOptionRow(
                 label = shape.label,
@@ -481,22 +701,19 @@ private fun GeneralSettingsContent(
         ) {
             FilledTonalButton(
                 onClick = {
-                    val intent = Intent(Settings.ACTION_HOME_SETTINGS)
-                    context.startActivity(intent)
+                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
                 },
                 modifier = Modifier.weight(1f),
             ) {
                 Text("Default launcher")
             }
             FilledTonalButton(
-                onClick = {
-                    onUpdate { LauncherSettings() }
-                },
+                onClick = { onUpdate { LauncherSettings() } },
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Reset")
+                Text("Reset all")
             }
         }
     }
@@ -506,6 +723,7 @@ private fun GeneralSettingsContent(
 private fun HomeScreenSettingsContent(
     settings: LauncherSettings,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onResetLayoutOrder: () -> Unit,
     onOpenWidgetPicker: () -> Unit,
 ) {
     Column(
@@ -513,37 +731,79 @@ private fun HomeScreenSettingsContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Text("Movable icons & widgets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwitchPreferenceRow(
-            title = "At a Glance header",
-            subtitle = "Show date, foldable posture indicator, and quick controls at top",
+            title = "Movable icons & widgets",
+            subtitle = "Long-press & drag icons between home slots and dock, or move widgets",
+            checked = settings.allowMovableItems,
+            onCheckedChange = { checked -> onUpdate { it.copy(allowMovableItems = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Allow widget resizing",
+            subtitle = "Show height +/- and pane swap controls when editing home widgets",
+            checked = settings.allowWidgetResizing,
+            onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Show grid guides in Edit mode",
+            subtitle = "Outline icon drop slots while long-press overview is active",
+            checked = settings.showEditGridGuides,
+            onCheckedChange = { checked -> onUpdate { it.copy(showEditGridGuides = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Drag haptic feedback",
+            subtitle = "Vibrate lightly when picking up and dropping icons",
+            checked = settings.dragHapticsEnabled,
+            onCheckedChange = { checked -> onUpdate { it.copy(dragHapticsEnabled = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Lock desktop layout",
+            subtitle = "Prevent moving, pinning, or removing home & dock items",
+            checked = settings.lockDesktop,
+            onCheckedChange = { checked -> onUpdate { it.copy(lockDesktop = checked) } },
+        )
+        FilledTonalButton(
+            onClick = onResetLayoutOrder,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Reset home & dock icon order")
+        }
+
+        HorizontalDivider()
+        Text("Home elements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwitchPreferenceRow(
+            title = "At a Glance",
+            subtitle = "Minimal date and calendar shortcut at the top of the workspace",
             checked = settings.showAtAGlance,
             onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlance = checked) } },
         )
         SwitchPreferenceRow(
-            title = "Home search bar",
-            subtitle = "Show Lawnchair search pill above the dock",
+            title = "Show posture line in At a Glance",
+            subtitle = "Display Cover / Unfolded layout name beneath the date",
+            checked = settings.showAtAGlancePosture,
+            onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlancePosture = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Search bar (QSB)",
+            subtitle = "Show search pill below the dock",
             checked = settings.showSearchBar,
             onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
         )
         SwitchPreferenceRow(
             title = "Page indicator dots",
-            subtitle = "Show page dots below multi-page grids",
+            subtitle = "Show dots below multi-page home screens",
             checked = settings.showPageIndicator,
             onCheckedChange = { checked -> onUpdate { it.copy(showPageIndicator = checked) } },
         )
         SwitchPreferenceRow(
-            title = "Show app labels",
-            subtitle = "Display app names underneath icons",
+            title = "Show icon labels",
+            subtitle = "Display app titles underneath home screen icons",
             checked = settings.showLabels,
             onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Lock desktop",
-            subtitle = "Prevent accidental pinning or removal on home screen",
-            checked = settings.lockDesktop,
-            onCheckedChange = { checked -> onUpdate { it.copy(lockDesktop = checked) } },
         )
 
         HorizontalDivider()
@@ -569,7 +829,7 @@ private fun HomeScreenSettingsContent(
         ) {
             Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Add home widget (${settings.pinnedWidgets.size} active)")
+            Text("Add widget (${settings.pinnedWidgets.size} active)")
         }
     }
 }
@@ -584,7 +844,7 @@ private fun DockSettingsContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SwitchPreferenceRow(
             title = "Show dock",
@@ -593,8 +853,8 @@ private fun DockSettingsContent(
             onCheckedChange = { checked -> onUpdate { it.copy(showDock = checked) } },
         )
         SwitchPreferenceRow(
-            title = "Dock background pill",
-            subtitle = "Show translucent Material 3 container behind dock icons",
+            title = "Dock background panel",
+            subtitle = "Show Liquid Glass / Expressive pill behind dock icons",
             checked = settings.showDockBackground,
             onCheckedChange = { checked -> onUpdate { it.copy(showDockBackground = checked) } },
         )
@@ -607,7 +867,7 @@ private fun DockSettingsContent(
                 steps = 1,
             )
             Text(
-                text = "Any extra pinned dock icons beyond ${settings.coverDockSlots} are hidden on the cover screen and automatically restored when unfolded.",
+                text = "Extra pinned dock icons beyond ${settings.coverDockSlots} are hidden on the cover screen and restored on unfold.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -618,7 +878,7 @@ private fun DockSettingsContent(
 @Composable
 private fun AppDrawerSettingsContent(
     settings: LauncherSettings,
-    allApps: List<AppItem>,
+    allApps: List<AppInfo>,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
@@ -627,17 +887,23 @@ private fun AppDrawerSettingsContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         SwitchPreferenceRow(
-            title = "App suggestions row",
-            subtitle = "Show recently launched apps at the top of the drawer",
+            title = "App suggestions",
+            subtitle = "Show recent and suggested apps at the top of the drawer",
             checked = settings.drawerShowSuggestions,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerShowSuggestions = checked) } },
         )
         SwitchPreferenceRow(
+            title = "A–Z fast scroller",
+            subtitle = "Show alphabetical scrubber rail along the right edge",
+            checked = settings.drawerShowFastScroller,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerShowFastScroller = checked) } },
+        )
+        SwitchPreferenceRow(
             title = "Search bar at bottom",
-            subtitle = "Place drawer search field closer to your thumb",
+            subtitle = "Place drawer search field within thumb reach",
             checked = settings.drawerSearchAtBottom,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
         )
@@ -659,13 +925,14 @@ private fun AppDrawerSettingsContent(
         )
         if (settings.hiddenPackages.isEmpty()) {
             Text(
-                text = "Long-press any app in the drawer and choose \"Hide app\" to hide it here.",
+                text = "Long-press any app in the drawer and tap \"Hide from drawer\" to hide it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             settings.hiddenPackages.forEach { pkg ->
                 val item = appMap[pkg]
+                val iconBmp = rememberAppIconBitmap(pkg)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -675,11 +942,10 @@ private fun AppDrawerSettingsContent(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (item != null) {
-                            val bmp = remember(pkg) { item.icon.toBitmap(72, 72).asImageBitmap() }
+                        if (iconBmp != null) {
                             Image(
-                                bitmap = bmp,
-                                contentDescription = item.label,
+                                bitmap = iconBmp,
+                                contentDescription = item?.label ?: pkg,
                                 modifier = Modifier.size(32.dp),
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -708,7 +974,7 @@ private fun AppDrawerSettingsContent(
 @Composable
 private fun GesturesAndAppPairContent(
     settings: LauncherSettings,
-    allApps: List<AppItem>,
+    allApps: List<AppInfo>,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
@@ -717,7 +983,7 @@ private fun GesturesAndAppPairContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Swipe down on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwipeDownAction.entries.forEach { action ->
@@ -729,12 +995,22 @@ private fun GesturesAndAppPairContent(
         }
 
         HorizontalDivider()
+        Text("Double tap on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        DoubleTapAction.entries.forEach { action ->
+            RadioOptionRow(
+                label = action.label,
+                selected = settings.doubleTapAction == action,
+                onClick = { onUpdate { it.copy(doubleTapAction = action) } },
+            )
+        }
+
+        HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Default.Splitscreen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("Split-screen App Pair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Text(
-            text = "Choose which two apps launch side-by-side when tapping the App Pair button in At a Glance.",
+            text = "Apps launched side-by-side from the search bar App Pair shortcut or double-tap gesture.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -760,8 +1036,8 @@ private fun GesturesAndAppPairContent(
 private fun AppPickerDropdown(
     label: String,
     selectedPkg: String,
-    allApps: List<AppItem>,
-    appMap: Map<String, AppItem>,
+    allApps: List<AppInfo>,
+    appMap: Map<String, AppInfo>,
     onSelect: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }

@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,12 +37,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -62,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +80,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import kotlin.math.ceil
 
 private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
@@ -106,7 +114,6 @@ class LauncherWidgetController(context: Context) {
         try {
             appWidgetHost.startListening()
         } catch (_: Exception) {
-            // Host startup can fail on restricted profiles; fail gracefully
         }
     }
 
@@ -215,9 +222,6 @@ fun rememberLauncherWidgetController(): LauncherWidgetController {
     return controller
 }
 
-/**
- * Coordinates Android AppWidget bind permission + optional configuration flow in Compose.
- */
 @Composable
 fun rememberWidgetAdder(
     controller: LauncherWidgetController,
@@ -227,7 +231,7 @@ fun rememberWidgetAdder(
     var pendingItem by remember { mutableStateOf<AvailableWidgetItem?>(null) }
     var pendingWidgetId by remember { mutableStateOf(-1) }
 
-    fun finalizeOrConfigure(item: AvailableWidgetItem, widgetId: Int) {
+    fun finalize(item: AvailableWidgetItem, widgetId: Int) {
         onWidgetPinned(
             PinnedWidgetEntry(
                 appWidgetId = widgetId,
@@ -248,7 +252,7 @@ fun rememberWidgetAdder(
         if (item == null || id == -1) return@rememberLauncherForActivityResult
 
         if (result.resultCode == Activity.RESULT_OK) {
-            finalizeOrConfigure(item, id)
+            finalize(item, id)
         } else {
             controller.deleteId(id)
             Toast.makeText(context, "Widget permission denied", Toast.LENGTH_SHORT).show()
@@ -268,7 +272,7 @@ fun rememberWidgetAdder(
             }
 
             if (bound) {
-                finalizeOrConfigure(item, widgetId)
+                finalize(item, widgetId)
             } else {
                 pendingItem = item
                 pendingWidgetId = widgetId
@@ -291,19 +295,26 @@ fun rememberWidgetAdder(
 }
 
 /**
- * Renders a pinned Android AppWidget on the home screen with a long-press context menu
- * for resizing or removing it.
+ * Renders a movable & resizable Android AppWidget on the home screen.
+ * In Overview / Edit Mode (when movable/resizable), shows inline Move & Resize controls.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HostedWidgetCard(
     entry: PinnedWidgetEntry,
     controller: LauncherWidgetController,
+    isEditMode: Boolean,
+    allowMove: Boolean,
+    allowResize: Boolean,
+    isUnfoldedSplit: Boolean,
+    onMoveOrder: (Int) -> Unit,
+    onSwapPane: () -> Unit,
     onResize: (Int) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val spec = LocalThemeSpec.current
     var showMenu by remember { mutableStateOf(false) }
 
     val providerInfo = remember(entry.appWidgetId, entry.providerComponent) {
@@ -313,79 +324,188 @@ fun HostedWidgetCard(
             }
     }
 
+    val shape = RoundedCornerShape(spec.cardRadius)
+
     Box(modifier = modifier.fillMaxWidth()) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(entry.heightDp.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .combinedClickable(
-                    onClick = {},
-                    onLongClick = { showMenu = true },
-                ),
-        ) {
-            if (providerInfo != null) {
-                AndroidView(
-                    factory = { ctx ->
-                        controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
-                            setAppWidget(entry.appWidgetId, providerInfo)
-                            setOnLongClickListener {
-                                showMenu = true
-                                true
+        Column {
+            Surface(
+                shape = shape,
+                color = if (spec.glass) {
+                    Color.White.copy(alpha = 0.14f)
+                } else {
+                    Color.Transparent
+                },
+                border = if (isEditMode) {
+                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                } else {
+                    null
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(entry.heightDp.dp)
+                    .clip(shape)
+                    .glassEdge(shape = shape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.2f)
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = { showMenu = true },
+                    ),
+            ) {
+                if (providerInfo != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
+                                setAppWidget(entry.appWidgetId, providerInfo)
+                                setOnLongClickListener {
+                                    showMenu = true
+                                    true
+                                }
+                            }
+                        },
+                        update = { hostView: AppWidgetHostView ->
+                            val opts = Bundle().apply {
+                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
+                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
+                            }
+                            hostView.updateAppWidgetOptions(opts)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),
+                        shape = shape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Widgets,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "${entry.label} unavailable",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Inline Expressive / Liquid Glass edit controls when editing home layout
+            if (isEditMode && (allowMove || allowResize)) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (allowMove) {
+                            IconButton(onClick = { onMoveOrder(-1) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.ArrowUpward, contentDescription = "Move widget up", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(onClick = { onMoveOrder(1) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.ArrowDownward, contentDescription = "Move widget down", modifier = Modifier.size(16.dp))
+                            }
+                            if (isUnfoldedSplit) {
+                                IconButton(onClick = onSwapPane, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Default.SwapHoriz, contentDescription = "Move to other half", modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
-                    },
-                    update = { hostView: AppWidgetHostView ->
-                        val opts = Bundle().apply {
-                            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
-                            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
+                        if (allowResize) {
+                            IconButton(
+                                onClick = { onResize((entry.heightDp - 36).coerceAtLeast(100)) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = "Shorter", modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = { onResize((entry.heightDp + 36).coerceAtMost(340)) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = "Taller", modifier = Modifier.size(16.dp))
+                            }
                         }
-                        hostView.updateAppWidgetOptions(opts)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Widgets,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "${entry.label} unavailable",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        IconButton(
+                            onClick = {
+                                controller.deleteId(entry.appWidgetId)
+                                onRemove()
+                            },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Remove widget",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
 
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-            DropdownMenuItem(
-                leadingIcon = { Icon(Icons.Default.Height, contentDescription = null) },
-                text = { Text("Taller (+40dp)") },
-                onClick = {
-                    showMenu = false
-                    onResize((entry.heightDp + 40).coerceAtMost(340))
-                },
-            )
-            DropdownMenuItem(
-                leadingIcon = { Icon(Icons.Default.Height, contentDescription = null) },
-                text = { Text("Shorter (-40dp)") },
-                onClick = {
-                    showMenu = false
-                    onResize((entry.heightDp - 40).coerceAtLeast(100))
-                },
-            )
+            if (allowMove) {
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                    text = { Text("Move up") },
+                    onClick = {
+                        showMenu = false
+                        onMoveOrder(-1)
+                    },
+                )
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                    text = { Text("Move down") },
+                    onClick = {
+                        showMenu = false
+                        onMoveOrder(1)
+                    },
+                )
+                if (isUnfoldedSplit) {
+                    DropdownMenuItem(
+                        leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                        text = { Text("Move to other screen half") },
+                        onClick = {
+                            showMenu = false
+                            onSwapPane()
+                        },
+                    )
+                }
+            }
+            if (allowResize) {
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.Height, contentDescription = null) },
+                    text = { Text("Taller (+40dp)") },
+                    onClick = {
+                        showMenu = false
+                        onResize((entry.heightDp + 40).coerceAtMost(340))
+                    },
+                )
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Default.Height, contentDescription = null) },
+                    text = { Text("Shorter (-40dp)") },
+                    onClick = {
+                        showMenu = false
+                        onResize((entry.heightDp - 40).coerceAtLeast(100))
+                    },
+                )
+            }
             DropdownMenuItem(
                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                 text = { Text("Remove widget") },
@@ -401,7 +521,7 @@ fun HostedWidgetCard(
 }
 
 /**
- * Lawnchair-style Widget Picker grouped by application, with search and live previews.
+ * Expressive / Liquid Glass Widget Picker grouped by app with search and previews.
  */
 @Composable
 fun WidgetPickerSheet(
@@ -509,9 +629,7 @@ fun WidgetPickerSheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        expandedMap[group.packageName] = !isExpanded
-                                    }
+                                    .clickable { expandedMap[group.packageName] = !isExpanded }
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
