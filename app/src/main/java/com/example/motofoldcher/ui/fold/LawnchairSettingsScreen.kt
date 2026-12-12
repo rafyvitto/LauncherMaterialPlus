@@ -6,10 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DevicesFold
@@ -43,6 +48,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -69,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -77,8 +84,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
@@ -93,6 +102,7 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
+import com.rafyvitto.MotoFoldcher.ui.theme.previewColorStyleSwatches
 import kotlin.math.roundToInt
 
 enum class SettingsDestination(
@@ -103,9 +113,9 @@ enum class SettingsDestination(
 ) {
     THEME(
         title = "Theme & Icon Pack",
-        subtitle = "Liquid Glass, Material 3 Expressive, Material You & Icon Pack",
+        subtitle = "Accent color, color style, Liquid Glass, Material You & Icon Pack",
         icon = Icons.Default.Palette,
-        keywords = "theme liquid glass expressive material you lite dynamic color icon pack shape size dark light scrim highlight bounce welcome setup",
+        keywords = "theme accent color palette style vibrant pastel monochrome amoled liquid glass expressive material you lite dynamic color icon pack shape size dark light scrim highlight bounce welcome setup",
     ),
     HOME_SCREEN(
         title = "Home & Search Bar",
@@ -572,12 +582,19 @@ private fun SettingsDetailPane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeDesignSettingsContent(
     settings: LauncherSettings,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val useDarkPreview = when (settings.darkTheme) {
+        DarkThemeOption.SYSTEM -> systemDark
+        DarkThemeOption.DARK -> true
+        DarkThemeOption.LIGHT -> false
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -665,10 +682,124 @@ private fun ThemeDesignSettingsContent(
 
         SwitchPreferenceRow(
             title = "Material You dynamic colors",
-            subtitle = "Tint launcher surfaces and accents from your wallpaper",
+            subtitle = "Extract base accent automatically from your wallpaper",
             checked = settings.useDynamicColors,
-            onCheckedChange = { checked -> onUpdate { it.copy(useDynamicColors = checked) } },
+            onCheckedChange = { checked ->
+                onUpdate {
+                    it.copy(
+                        useDynamicColors = checked,
+                        accentColor = if (checked) AccentColorOption.WALLPAPER else it.accentColor,
+                    )
+                }
+            },
         )
+
+        HorizontalDivider()
+        Text("Accent color", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Active: ${settings.accentColor.label}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            AccentColorOption.entries.forEach { option ->
+                val isSelected = settings.accentColor == option
+                val swatchColor = if (option == AccentColorOption.WALLPAPER) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color(option.seedColorArgb)
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                        .border(
+                            width = if (isSelected) 3.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape,
+                        )
+                        .clickable {
+                            onUpdate { cur ->
+                                cur.copy(
+                                    accentColor = option,
+                                    useDynamicColors = option == AccentColorOption.WALLPAPER,
+                                )
+                            }
+                        },
+                ) {
+                    when {
+                        isSelected -> Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = option.label,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        option == AccentColorOption.WALLPAPER -> Icon(
+                            imageVector = Icons.Default.Wallpaper,
+                            contentDescription = option.label,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Color style", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        val previewSeed = if (settings.accentColor == AccentColorOption.WALLPAPER) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            Color(settings.accentColor.seedColorArgb)
+        }
+        ColorStyleOption.entries.forEach { style ->
+            val selected = settings.colorStyle == style
+            val (c1, c2, c3) = remember(previewSeed, style, useDarkPreview) {
+                previewColorStyleSwatches(previewSeed, style, useDarkPreview)
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(colorStyle = style) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c1))
+                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c2))
+                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c3))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(style.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            style.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(colorStyle = style) } },
+                    )
+                }
+            }
+        }
 
         Column {
             Text(

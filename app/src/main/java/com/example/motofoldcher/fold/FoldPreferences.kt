@@ -332,6 +332,48 @@ enum class IconPackOption(
     }
 }
 
+/** Accent seed color used for launcher chrome, Material You tiles, buttons, and highlights. */
+enum class AccentColorOption(
+    val key: String,
+    val label: String,
+    val seedColorArgb: Long,
+) {
+    WALLPAPER("wallpaper", "Wallpaper (Dynamic)", 0x00000000L),
+    TERRACOTTA("terracotta", "Warm Terracotta", 0xFFB86B4BL),
+    SAGE("sage", "Forest Sage", 0xFF4F7A5AL),
+    PERIWINKLE("periwinkle", "Soft Periwinkle", 0xFF5B73B8L),
+    OCEAN("ocean", "Ocean Teal", 0xFF006A6AL),
+    INDIGO("indigo", "Deep Indigo", 0xFF4758B8L),
+    VIOLET("violet", "Royal Violet", 0xFF7B4DA8L),
+    ROSE("rose", "Crimson Rose", 0xFFB43F5FL),
+    AMBER("amber", "Golden Amber", 0xFFB06D14L),
+    SLATE("slate", "Monochrome Slate", 0xFF535D68L),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): AccentColorOption = entries.find { it.key == key } ?: WALLPAPER
+    }
+}
+
+/** Material 3 color palette style controlling chroma, hue shifts, and surface tone. */
+enum class ColorStyleOption(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    TONAL_SPOT("tonal_spot", "Tonal Spot", "Balanced Material You tones with calm surfaces"),
+    VIBRANT("vibrant", "Vibrant", "Higher saturation accents and energetic controls"),
+    EXPRESSIVE("expressive", "Expressive", "Bold contrasting secondary and tertiary hue shifts"),
+    PASTEL("pastel", "Soft Pastel", "Gentle low-saturation creamy containers and muted accents"),
+    MONOCHROME("monochrome", "Monochrome", "Pure neutral grayscale palette with crisp ink contrast"),
+    AMOLED("amoled", "Pitch Black (AMOLED)", "True black surfaces in dark mode with sharp accents"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): ColorStyleOption = entries.find { it.key == key } ?: TONAL_SPOT
+    }
+}
+
 /** Persisted Android AppWidget instance pinned to the launcher home screen. */
 data class PinnedWidgetEntry(
     val appWidgetId: Int,
@@ -407,6 +449,8 @@ object PrefKeys {
     val ICON_SHAPE = stringPreferencesKey("lc_icon_shape")
     val DARK_THEME = stringPreferencesKey("lc_dark_theme")
     val USE_DYNAMIC_COLORS = booleanPreferencesKey("lc_dynamic_colors")
+    val ACCENT_COLOR = stringPreferencesKey("lc_accent_color")
+    val COLOR_STYLE = stringPreferencesKey("lc_color_style")
     val WALLPAPER_SCRIM = floatPreferencesKey("lc_wallpaper_scrim")
 
     val SHOW_AT_A_GLANCE = booleanPreferencesKey("lc_show_at_a_glance")
@@ -476,6 +520,8 @@ data class LauncherSettings(
     val customIconPackPackage: String = "",
     val darkTheme: DarkThemeOption = DarkThemeOption.SYSTEM,
     val useDynamicColors: Boolean = true,
+    val accentColor: AccentColorOption = AccentColorOption.WALLPAPER,
+    val colorStyle: ColorStyleOption = ColorStyleOption.TONAL_SPOT,
     val wallpaperScrimAlpha: Float = 0.08f,
     val showAtAGlance: Boolean = true,
     val showAtAGlancePosture: Boolean = false,
@@ -605,6 +651,8 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             customIconPackPackage = prefs[PrefKeys.ICON_PACK_PACKAGE].orEmpty(),
             darkTheme = DarkThemeOption.fromKey(prefs[PrefKeys.DARK_THEME]),
             useDynamicColors = prefs[PrefKeys.USE_DYNAMIC_COLORS] ?: true,
+            accentColor = AccentColorOption.fromKey(prefs[PrefKeys.ACCENT_COLOR]),
+            colorStyle = ColorStyleOption.fromKey(prefs[PrefKeys.COLOR_STYLE]),
             wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.08f,
             showAtAGlance = prefs[PrefKeys.SHOW_AT_A_GLANCE] ?: true,
             showAtAGlancePosture = prefs[PrefKeys.AT_A_GLANCE_POSTURE] ?: false,
@@ -675,6 +723,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.ICON_PACK_PACKAGE] = updated.customIconPackPackage
         prefs[PrefKeys.DARK_THEME] = updated.darkTheme.key
         prefs[PrefKeys.USE_DYNAMIC_COLORS] = updated.useDynamicColors
+        prefs[PrefKeys.ACCENT_COLOR] = updated.accentColor.key
+        prefs[PrefKeys.COLOR_STYLE] = updated.colorStyle.key
         prefs[PrefKeys.WALLPAPER_SCRIM] = updated.wallpaperScrimAlpha
         prefs[PrefKeys.SHOW_AT_A_GLANCE] = updated.showAtAGlance
         prefs[PrefKeys.AT_A_GLANCE_POSTURE] = updated.showAtAGlancePosture

@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -90,6 +91,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberLauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -137,12 +139,12 @@ class MainActivity : ComponentActivity() {
                 DarkThemeOption.LIGHT -> false
             }
 
-            val colorScheme = when {
-                settings.useDynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                    if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                }
-                useDark -> darkColorScheme()
-                else -> lightColorScheme()
+            val colorScheme = remember(context, settings.accentColor, settings.colorStyle, settings.useDynamicColors, useDark) {
+                buildLauncherColorScheme(
+                    context = context,
+                    settings = settings,
+                    useDark = useDark,
+                )
             }
 
             MaterialTheme(colorScheme = colorScheme) {
@@ -195,6 +197,9 @@ fun ExpressiveFoldableHome(
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
+    val latestSettings by rememberUpdatedState(settings)
+    val latestActiveHomePage by rememberUpdatedState(activeHomePage)
+
     LaunchedEffect(homeReturnSignal) {
         if (homeReturnSignal > 0) {
             isDrawerOpen = false
@@ -209,9 +214,9 @@ fun ExpressiveFoldableHome(
         isOverviewMode = false
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
-                    cur.copy(pinnedWidgets = cur.pinnedWidgets + newEntry.copy(pageIndex = activeHomePage))
+                    cur.copy(pinnedWidgets = cur.pinnedWidgets + newEntry.copy(pageIndex = latestActiveHomePage))
                 },
             )
         }
@@ -463,13 +468,19 @@ fun ExpressiveFoldableHome(
         }
 
     val swipeThresholdPx = with(density) { 32.dp.toPx() }
+    val latestDrawerOpen by rememberUpdatedState(isDrawerOpen)
+    val latestSettingsOpen by rememberUpdatedState(isSettingsOpen)
+    val latestOverviewMode by rememberUpdatedState(isOverviewMode)
+    val latestScreenState by rememberUpdatedState(screenState)
+    val latestHandleDropAppMove by rememberUpdatedState(handleDropAppMove)
+    val latestDropWidget by rememberUpdatedState(dropWidget)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
-            // Full-screen swipe detector + seamless Drawer-to-Home drag continuation
-            .pointerInput(isDrawerOpen, isSettingsOpen, isOverviewMode, settings.swipeDownAction) {
+            // Persistent root gesture handler (keyed on Unit so closing drawer or flipping pages never cancels an active drag!)
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val startPos = down.position
@@ -477,17 +488,28 @@ fun ExpressiveFoldableHome(
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
 
-                        // Continue tracking a drag that started in the App Drawer after drawer closes!
-                        if (dragState.draggingFromDrawer && dragState.draggingPkg != null) {
+                        // 1. Track & finalize any active app icon drag (from App Drawer, Home, or Dock)
+                        if (dragState.draggingPkg != null) {
                             if (!change.pressed) {
                                 change.consume()
                                 val dragged = dragState.draggingPkg!!
+                                val fromDock = dragState.draggingFromDock
                                 val target = dragState.hoveredTargetPkg
                                 val toDock = dragState.hoveredOverDock
                                 val unfolded = dragState.draggingInUnfolded
+                                val paneIdx = dragState.hoveredPaneIndex
                                 dragState.clear()
-                                handleDropAppMove(dragged, target, activeHomePage, false, toDock, unfolded)
-                                if (settings.dragHapticsEnabled) {
+
+                                val isSplitPages = latestScreenState.isLargeScreen &&
+                                    (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
+                                        latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
+                                val resolvedPage = if (isSplitPages && !toDock) {
+                                    latestActiveHomePage + paneIdx
+                                } else {
+                                    latestActiveHomePage
+                                }
+                                latestHandleDropAppMove(dragged, target, resolvedPage, fromDock, toDock, unfolded)
+                                if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                                 break
@@ -497,7 +519,33 @@ fun ExpressiveFoldableHome(
                             continue
                         }
 
-                        if (isDrawerOpen || isSettingsOpen || isOverviewMode || dragState.isDraggingAnything) {
+                        // 2. Track & finalize any active widget drag (survives page flips to New Page!)
+                        if (dragState.draggingWidgetId != null) {
+                            if (!change.pressed) {
+                                val widgetId = dragState.draggingWidgetId!!
+                                val paneIdx = dragState.hoveredPaneIndex
+                                val placeBottom = dragState.hoveredPlaceAtBottom
+                                dragState.clear()
+
+                                val isSplitPages = latestScreenState.isLargeScreen &&
+                                    (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
+                                        latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
+                                val resolvedPage = if (isSplitPages) {
+                                    latestActiveHomePage + paneIdx
+                                } else {
+                                    latestActiveHomePage
+                                }
+                                latestDropWidget(widgetId, resolvedPage, paneIdx, placeBottom)
+                                if (latestSettings.dragHapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                break
+                            }
+                            dragState.updatePointer(change.position)
+                            continue
+                        }
+
+                        if (latestDrawerOpen || latestSettingsOpen || latestOverviewMode || !latestSettings.hasCompletedOnboarding) {
                             if (!change.pressed) break
                             continue
                         }
@@ -510,7 +558,7 @@ fun ExpressiveFoldableHome(
                                 isOverviewMode = false
                                 isDrawerOpen = true
                             } else {
-                                when (settings.swipeDownAction) {
+                                when (latestSettings.swipeDownAction) {
                                     SwipeDownAction.NOTIFICATIONS -> expandNotificationShade(context)
                                     SwipeDownAction.SEARCH -> isDrawerOpen = true
                                     SwipeDownAction.SETTINGS -> {

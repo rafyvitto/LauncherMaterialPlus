@@ -1,7 +1,9 @@
 package com.rafyvitto.MotoFoldcher
 
+import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.BackupManifest
 import com.rafyvitto.MotoFoldcher.fold.BackupPayload
+import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
@@ -224,6 +226,8 @@ class FoldableLogicTest {
             launcherStyle = LauncherStyle.LIQUID_GLASS,
             darkTheme = DarkThemeOption.DARK,
             useDynamicColors = false,
+            accentColor = AccentColorOption.TERRACOTTA,
+            colorStyle = ColorStyleOption.EXPRESSIVE,
             wallpaperScrimAlpha = 0.42f,
             showAtAGlance = false,
             showAtAGlancePosture = true,
@@ -307,6 +311,8 @@ class FoldableLogicTest {
         assertEquals(IconPackOption.MONOCHROME_INK, restored.iconPackMode)
         assertEquals("com.example.iconpack", restored.customIconPackPackage)
         assertEquals(LauncherStyle.LIQUID_GLASS, restored.launcherStyle)
+        assertEquals(AccentColorOption.TERRACOTTA, restored.accentColor)
+        assertEquals(ColorStyleOption.EXPRESSIVE, restored.colorStyle)
         assertFalse(restored.showHeroCards)
         assertEquals(SearchBarProvider.DUCKDUCKGO, restored.searchBarProvider)
         assertEquals(SearchBarPlacement.BELOW_DOCK, restored.searchBarPlacement)
@@ -408,6 +414,12 @@ class FoldableLogicTest {
         }
         IconPackOption.entries.forEach {
             assertEquals(it, IconPackOption.fromKey(it.key))
+        }
+        AccentColorOption.entries.forEach {
+            assertEquals(it, AccentColorOption.fromKey(it.key))
+        }
+        ColorStyleOption.entries.forEach {
+            assertEquals(it, ColorStyleOption.fromKey(it.key))
         }
     }
 }

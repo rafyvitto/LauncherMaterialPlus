@@ -84,6 +84,8 @@ object LauncherBackupManager {
         put("launcherStyle", settings.launcherStyle.key)
         put("darkTheme", settings.darkTheme.key)
         put("useDynamicColors", settings.useDynamicColors)
+        put("accentColor", settings.accentColor.key)
+        put("colorStyle", settings.colorStyle.key)
         put("wallpaperScrimAlpha", settings.wallpaperScrimAlpha.toDouble())
         put("showAtAGlance", settings.showAtAGlance)
         put("showAtAGlancePosture", settings.showAtAGlancePosture)
@@ -123,6 +125,8 @@ object LauncherBackupManager {
         launcherStyle = LauncherStyle.fromKey(json.optString("launcherStyle", base.launcherStyle.key)),
         darkTheme = DarkThemeOption.fromKey(json.optString("darkTheme", base.darkTheme.key)),
         useDynamicColors = json.optBoolean("useDynamicColors", base.useDynamicColors),
+        accentColor = AccentColorOption.fromKey(json.optString("accentColor", base.accentColor.key)),
+        colorStyle = ColorStyleOption.fromKey(json.optString("colorStyle", base.colorStyle.key)),
         wallpaperScrimAlpha = json.optDouble("wallpaperScrimAlpha", base.wallpaperScrimAlpha.toDouble()).toFloat().coerceIn(0f, 0.85f),
         showAtAGlance = json.optBoolean("showAtAGlance", base.showAtAGlance),
         showAtAGlancePosture = json.optBoolean("showAtAGlancePosture", base.showAtAGlancePosture),
