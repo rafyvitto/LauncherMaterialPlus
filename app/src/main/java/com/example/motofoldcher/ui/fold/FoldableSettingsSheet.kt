@@ -50,6 +50,7 @@ fun FoldableSettingsSheet(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onTryAnimation: () -> Unit,
     modifier: Modifier = Modifier,
+    includeGridSliders: Boolean = true,
 ) {
     val previewTime = rememberFoldPreviewTime()
     val scrollState = rememberScrollState()
@@ -206,43 +207,45 @@ fun FoldableSettingsSheet(
             }
         }
 
-        HorizontalDivider()
-        SectionHeading("Grid & icons")
+        if (includeGridSliders) {
+            HorizontalDivider()
+            SectionHeading("Grid & icons")
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Icon size: ${settings.iconSizeDp.roundToInt()}dp", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.iconSizeDp,
-                onValueChange = { value -> onUpdate { it.copy(iconSizeDp = value) } },
-                valueRange = 40f..68f,
-            )
-
-            Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.coverColumns.toFloat(),
-                onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
-                valueRange = 3f..5f,
-                steps = 1,
-            )
-
-            Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.unfoldedColumns.toFloat(),
-                onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
-                valueRange = 3f..5f,
-                steps = 1,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Show app labels", style = MaterialTheme.typography.bodyMedium)
-                Switch(
-                    checked = settings.showLabels,
-                    onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Icon size: ${settings.iconSizeDp.roundToInt()}dp", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.iconSizeDp,
+                    onValueChange = { value -> onUpdate { it.copy(iconSizeDp = value) } },
+                    valueRange = 40f..68f,
                 )
+
+                Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.coverColumns.toFloat(),
+                    onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
+                    valueRange = 3f..5f,
+                    steps = 1,
+                )
+
+                Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.unfoldedColumns.toFloat(),
+                    onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
+                    valueRange = 3f..5f,
+                    steps = 1,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Show app labels", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = settings.showLabels,
+                        onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
+                    )
+                }
             }
         }
 

@@ -1,0 +1,852 @@
+package com.rafyvitto.MotoFoldcher.ui.fold
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DevicesFold
+import androidx.compose.material.icons.filled.Dock
+import androidx.compose.material.icons.filled.Gesture
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Splitscreen
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
+import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
+import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
+import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
+import kotlin.math.roundToInt
+
+enum class SettingsDestination(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+) {
+    GENERAL("General", "Theme, icons, wallpaper dim, and default home", Icons.Default.Palette),
+    HOME_SCREEN("Home screen", "At a Glance, search bar, desktop grid, and lock", Icons.Default.Home),
+    FOLDABLE("Foldable screen", "Large screen layout, dock, drawer, and fold transitions", Icons.Default.DevicesFold),
+    DOCK("Dock", "Visibility, slot count, and dock pill style", Icons.Default.Dock),
+    APP_DRAWER("App drawer", "Suggestions, search position, and hidden apps", Icons.Default.Apps),
+    GESTURES("Gestures & App Pair", "Swipe actions and split-screen pair", Icons.Default.Gesture),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LawnchairSettingsOverlay(
+    settings: LauncherSettings,
+    allApps: List<AppItem>,
+    screenState: FoldScreenState,
+    hingeAngleState: HingeAngleState,
+    initialDestination: SettingsDestination? = null,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onOpenWidgetPicker: () -> Unit,
+    onTryFoldAnimation: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val isTwoPane = screenState.isLargeScreen
+    var activeDestination by remember(isTwoPane, initialDestination) {
+        mutableStateOf(
+            if (isTwoPane) initialDestination ?: SettingsDestination.FOLDABLE else initialDestination,
+        )
+    }
+
+    BackHandler {
+        if (!isTwoPane && activeDestination != null) {
+            activeDestination = null
+        } else {
+            onClose()
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                    navigationIcon = {
+                        IconButton(
+                            onClick = {
+                                if (!isTwoPane && activeDestination != null) {
+                                    activeDestination = null
+                                } else {
+                                    onClose()
+                                }
+                            },
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = if (!isTwoPane && activeDestination != null) {
+                                activeDestination!!.title
+                            } else {
+                                "Launcher settings"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                )
+            },
+        ) { innerPadding ->
+            if (isTwoPane) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    SettingsDashboardList(
+                        selected = activeDestination,
+                        settings = settings,
+                        onSelect = { activeDestination = it },
+                        onOpenWidgetPicker = onOpenWidgetPicker,
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight(),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .padding(bottom = 12.dp),
+                    ) {
+                        SettingsDetailPane(
+                            destination = activeDestination ?: SettingsDestination.FOLDABLE,
+                            settings = settings,
+                            allApps = allApps,
+                            hingeAngleState = hingeAngleState,
+                            onUpdate = onUpdate,
+                            onOpenWidgetPicker = onOpenWidgetPicker,
+                            onTryFoldAnimation = onTryFoldAnimation,
+                        )
+                    }
+                }
+            } else {
+                val dest = activeDestination
+                if (dest == null) {
+                    SettingsDashboardList(
+                        selected = null,
+                        settings = settings,
+                        onSelect = { activeDestination = it },
+                        onOpenWidgetPicker = onOpenWidgetPicker,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .padding(horizontal = 16.dp),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        SettingsDetailPane(
+                            destination = dest,
+                            settings = settings,
+                            allApps = allApps,
+                            hingeAngleState = hingeAngleState,
+                            onUpdate = onUpdate,
+                            onOpenWidgetPicker = onOpenWidgetPicker,
+                            onTryFoldAnimation = onTryFoldAnimation,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDashboardList(
+    selected: SettingsDestination?,
+    settings: LauncherSettings,
+    onSelect: (SettingsDestination) -> Unit,
+    onOpenWidgetPicker: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SettingsDestination.entries.forEach { dest ->
+            val isSelected = dest == selected
+            val dynamicSubtitle = when (dest) {
+                SettingsDestination.FOLDABLE ->
+                    "${settings.homeLayout.label} • ${settings.transitionStyle.label}"
+                SettingsDestination.HOME_SCREEN ->
+                    "${settings.coverColumns}×3 cover • ${settings.unfoldedColumns} col unfolded"
+                SettingsDestination.DOCK ->
+                    if (settings.showDock) "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots" else "Hidden"
+                SettingsDestination.APP_DRAWER ->
+                    "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
+                else -> dest.subtitle
+            }
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(dest) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = dest.icon,
+                            contentDescription = null,
+                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                            else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = dest.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = dynamicSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenWidgetPicker),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.tertiaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Widgets,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Widgets",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "${settings.pinnedWidgets.size} widget${if (settings.pinnedWidgets.size == 1) "" else "s"} on home • Open picker",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SettingsDetailPane(
+    destination: SettingsDestination,
+    settings: LauncherSettings,
+    allApps: List<AppItem>,
+    hingeAngleState: HingeAngleState,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onOpenWidgetPicker: () -> Unit,
+    onTryFoldAnimation: () -> Unit,
+) {
+    when (destination) {
+        SettingsDestination.FOLDABLE -> {
+            FoldableSettingsSheet(
+                settings = settings,
+                hingeAngleState = hingeAngleState,
+                onUpdate = onUpdate,
+                onTryAnimation = onTryFoldAnimation,
+                includeGridSliders = false,
+            )
+        }
+
+        SettingsDestination.GENERAL -> {
+            GeneralSettingsContent(settings = settings, onUpdate = onUpdate)
+        }
+
+        SettingsDestination.HOME_SCREEN -> {
+            HomeScreenSettingsContent(
+                settings = settings,
+                onUpdate = onUpdate,
+                onOpenWidgetPicker = onOpenWidgetPicker,
+            )
+        }
+
+        SettingsDestination.DOCK -> {
+            DockSettingsContent(settings = settings, onUpdate = onUpdate)
+        }
+
+        SettingsDestination.APP_DRAWER -> {
+            AppDrawerSettingsContent(
+                settings = settings,
+                allApps = allApps,
+                onUpdate = onUpdate,
+            )
+        }
+
+        SettingsDestination.GESTURES -> {
+            GesturesAndAppPairContent(
+                settings = settings,
+                allApps = allApps,
+                onUpdate = onUpdate,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GeneralSettingsContent(
+    settings: LauncherSettings,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        DarkThemeOption.entries.forEach { option ->
+            RadioOptionRow(
+                label = option.label,
+                selected = settings.darkTheme == option,
+                onClick = { onUpdate { it.copy(darkTheme = option) } },
+            )
+        }
+
+        SwitchPreferenceRow(
+            title = "Material You dynamic colors",
+            subtitle = "Tint launcher accents from your wallpaper on Android 12+",
+            checked = settings.useDynamicColors,
+            onCheckedChange = { checked -> onUpdate { it.copy(useDynamicColors = checked) } },
+        )
+
+        Column {
+            Text(
+                text = "Wallpaper dim scrim: ${(settings.wallpaperScrimAlpha * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = settings.wallpaperScrimAlpha,
+                onValueChange = { value -> onUpdate { it.copy(wallpaperScrimAlpha = value) } },
+                valueRange = 0f..0.75f,
+            )
+        }
+
+        HorizontalDivider()
+        Text("Icon appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        IconShapeOption.entries.forEach { shape ->
+            RadioOptionRow(
+                label = shape.label,
+                selected = settings.iconShape == shape,
+                onClick = { onUpdate { it.copy(iconShape = shape) } },
+            )
+        }
+
+        Column {
+            Text("Icon size: ${settings.iconSizeDp.roundToInt()}dp", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.iconSizeDp,
+                onValueChange = { value -> onUpdate { it.copy(iconSizeDp = value) } },
+                valueRange = 40f..68f,
+            )
+        }
+
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FilledTonalButton(
+                onClick = {
+                    val intent = Intent(Settings.ACTION_HOME_SETTINGS)
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Default launcher")
+            }
+            FilledTonalButton(
+                onClick = {
+                    onUpdate { LauncherSettings() }
+                },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Reset")
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreenSettingsContent(
+    settings: LauncherSettings,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onOpenWidgetPicker: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SwitchPreferenceRow(
+            title = "At a Glance header",
+            subtitle = "Show date, foldable posture indicator, and quick controls at top",
+            checked = settings.showAtAGlance,
+            onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlance = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Home search bar",
+            subtitle = "Show Lawnchair search pill above the dock",
+            checked = settings.showSearchBar,
+            onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Page indicator dots",
+            subtitle = "Show page dots below multi-page grids",
+            checked = settings.showPageIndicator,
+            onCheckedChange = { checked -> onUpdate { it.copy(showPageIndicator = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Show app labels",
+            subtitle = "Display app names underneath icons",
+            checked = settings.showLabels,
+            onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Lock desktop",
+            subtitle = "Prevent accidental pinning or removal on home screen",
+            checked = settings.lockDesktop,
+            onCheckedChange = { checked -> onUpdate { it.copy(lockDesktop = checked) } },
+        )
+
+        HorizontalDivider()
+        Text("Desktop grid", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = settings.coverColumns.toFloat(),
+            onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
+            valueRange = 3f..5f,
+            steps = 1,
+        )
+        Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = settings.unfoldedColumns.toFloat(),
+            onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
+            valueRange = 3f..5f,
+            steps = 1,
+        )
+
+        FilledTonalButton(
+            onClick = onOpenWidgetPicker,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Add home widget (${settings.pinnedWidgets.size} active)")
+        }
+    }
+}
+
+@Composable
+private fun DockSettingsContent(
+    settings: LauncherSettings,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SwitchPreferenceRow(
+            title = "Show dock",
+            subtitle = "Keep favorite apps anchored at the bottom (or side when unfolded)",
+            checked = settings.showDock,
+            onCheckedChange = { checked -> onUpdate { it.copy(showDock = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Dock background pill",
+            subtitle = "Show translucent Material 3 container behind dock icons",
+            checked = settings.showDockBackground,
+            onCheckedChange = { checked -> onUpdate { it.copy(showDockBackground = checked) } },
+        )
+        Column {
+            Text("Cover dock icon slots: ${settings.coverDockSlots}", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.coverDockSlots.toFloat(),
+                onValueChange = { value -> onUpdate { it.copy(coverDockSlots = value.roundToInt()) } },
+                valueRange = 3f..5f,
+                steps = 1,
+            )
+            Text(
+                text = "Any extra pinned dock icons beyond ${settings.coverDockSlots} are hidden on the cover screen and automatically restored when unfolded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppDrawerSettingsContent(
+    settings: LauncherSettings,
+    allApps: List<AppItem>,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SwitchPreferenceRow(
+            title = "App suggestions row",
+            subtitle = "Show recently launched apps at the top of the drawer",
+            checked = settings.drawerShowSuggestions,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerShowSuggestions = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Search bar at bottom",
+            subtitle = "Place drawer search field closer to your thumb",
+            checked = settings.drawerSearchAtBottom,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
+        )
+        Column {
+            Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.drawerExpandedColumns.toFloat(),
+                onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt()) } },
+                valueRange = 5f..8f,
+                steps = 2,
+            )
+        }
+
+        HorizontalDivider()
+        Text(
+            text = "Hidden apps (${settings.hiddenPackages.size})",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        if (settings.hiddenPackages.isEmpty()) {
+            Text(
+                text = "Long-press any app in the drawer and choose \"Hide app\" to hide it here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            settings.hiddenPackages.forEach { pkg ->
+                val item = appMap[pkg]
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item != null) {
+                            val bmp = remember(pkg) { item.icon.toBitmap(72, 72).asImageBitmap() }
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = item.label,
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                        }
+                        Text(
+                            text = item?.label ?: pkg,
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                onUpdate { cur -> cur.copy(hiddenPackages = cur.hiddenPackages - pkg) }
+                            },
+                        ) {
+                            Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Show")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GesturesAndAppPairContent(
+    settings: LauncherSettings,
+    allApps: List<AppItem>,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("Swipe down on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwipeDownAction.entries.forEach { action ->
+            RadioOptionRow(
+                label = action.label,
+                selected = settings.swipeDownAction == action,
+                onClick = { onUpdate { it.copy(swipeDownAction = action) } },
+            )
+        }
+
+        HorizontalDivider()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.Splitscreen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("Split-screen App Pair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            text = "Choose which two apps launch side-by-side when tapping the App Pair button in At a Glance.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        AppPickerDropdown(
+            label = "First app (primary)",
+            selectedPkg = settings.appPairFirstPkg,
+            allApps = allApps,
+            appMap = appMap,
+            onSelect = { pkg -> onUpdate { it.copy(appPairFirstPkg = pkg) } },
+        )
+        AppPickerDropdown(
+            label = "Second app (adjacent)",
+            selectedPkg = settings.appPairSecondPkg,
+            allApps = allApps,
+            appMap = appMap,
+            onSelect = { pkg -> onUpdate { it.copy(appPairSecondPkg = pkg) } },
+        )
+    }
+}
+
+@Composable
+private fun AppPickerDropdown(
+    label: String,
+    selectedPkg: String,
+    allApps: List<AppItem>,
+    appMap: Map<String, AppItem>,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedApp = appMap[selectedPkg]
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = true },
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = selectedApp?.label ?: selectedPkg.ifEmpty { "Not set" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.height(340.dp),
+        ) {
+            allApps.forEach { app ->
+                DropdownMenuItem(
+                    text = { Text(app.label) },
+                    onClick = {
+                        expanded = false
+                        onSelect(app.packageName)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwitchPreferenceRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun RadioOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+        else MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selected, onClick = onClick)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+    }
+}
