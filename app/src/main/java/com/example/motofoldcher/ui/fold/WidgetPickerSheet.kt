@@ -566,11 +566,9 @@ fun HostedWidgetCard(
                                         )
                                     }
                                 }
-                                onDragMove = { windowPos ->
-                                    if (dragState.draggingWidgetId == entry.appWidgetId) {
-                                        dragState.updatePointer(windowPos)
-                                    }
-                                }
+                                // Root pointerInput(Unit) in MainActivity provides single smooth 120Hz tracking
+                                // without AndroidView layout-shift jitter.
+                                onDragMove = null
                                 onDragFinish = { wasDragged ->
                                     if (!wasDragged) {
                                         if (dragState.draggingWidgetId == entry.appWidgetId) {

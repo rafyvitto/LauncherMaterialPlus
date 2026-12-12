@@ -319,11 +319,11 @@ fun ExpressiveFoldableHome(
     val dropWidget: (Int, Int, Int, Boolean) -> Unit = { widgetId, targetPage, targetPane, placeAtBottom ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(
                         pinnedWidgets = HomeReorderLogic.placeWidget(
-                            widgets = cur.pinnedWidgets,
+                            widgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
                             widgetId = widgetId,
                             targetPage = targetPage,
                             targetPane = targetPane,
@@ -338,7 +338,7 @@ fun ExpressiveFoldableHome(
     val moveWidgetOrder: (Int, Int) -> Unit = { widgetId, delta ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(pinnedWidgets = HomeReorderLogic.moveWidgetOrder(cur.pinnedWidgets, widgetId, delta))
                 },
@@ -349,7 +349,7 @@ fun ExpressiveFoldableHome(
     val toggleWidgetTopBottom: (Int) -> Unit = { widgetId ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(
                         pinnedWidgets = cur.pinnedWidgets.map {
@@ -364,12 +364,13 @@ fun ExpressiveFoldableHome(
     val moveWidgetPage: (Int, Int) -> Unit = { widgetId, delta ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(
                         pinnedWidgets = cur.pinnedWidgets.map {
                             if (it.appWidgetId == widgetId) {
-                                it.copy(pageIndex = (it.pageIndex + delta).coerceAtLeast(0))
+                                val nextPage = (it.pageIndex + delta).coerceAtLeast(0)
+                                it.copy(pageIndex = nextPage, paneIndex = nextPage % 2)
                             } else {
                                 it
                             }
@@ -383,11 +384,16 @@ fun ExpressiveFoldableHome(
     val swapWidgetPane: (Int) -> Unit = { widgetId ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(
                         pinnedWidgets = cur.pinnedWidgets.map {
-                            if (it.appWidgetId == widgetId) it.copy(paneIndex = if (it.paneIndex == 0) 1 else 0) else it
+                            if (it.appWidgetId == widgetId) {
+                                val nextPage = if (it.pageIndex % 2 == 0) it.pageIndex + 1 else (it.pageIndex - 1).coerceAtLeast(0)
+                                it.copy(pageIndex = nextPage, paneIndex = nextPage % 2)
+                            } else {
+                                it
+                            }
                         },
                     )
                 },
@@ -398,7 +404,7 @@ fun ExpressiveFoldableHome(
     val resizeWidget: (Int, Int) -> Unit = { widgetId, newHeight ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(
                         pinnedWidgets = cur.pinnedWidgets.map {
@@ -413,7 +419,7 @@ fun ExpressiveFoldableHome(
     val removeWidget: (Int) -> Unit = { widgetId ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(pinnedWidgets = cur.pinnedWidgets.filterNot { it.appWidgetId == widgetId })
                 },
@@ -425,7 +431,7 @@ fun ExpressiveFoldableHome(
         { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
             scope.launch {
                 context.updateLauncherSettings(
-                    current = settings,
+                    current = latestSettings,
                     transform = { cur ->
                         val useUnfoldedList = inUnfolded && cur.homeLayout == FoldHomeLayout.INDEPENDENT
                         val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
@@ -498,16 +504,16 @@ fun ExpressiveFoldableHome(
                                 val toDock = dragState.hoveredOverDock
                                 val unfolded = dragState.draggingInUnfolded
                                 val paneIdx = dragState.hoveredPaneIndex
-                                dragState.clear()
-
                                 val isSplitPages = latestScreenState.isLargeScreen &&
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
                                         latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
-                                val resolvedPage = if (isSplitPages && !toDock) {
-                                    latestActiveHomePage + paneIdx
+                                val resolvedPage = if (!toDock) {
+                                    dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
                                 } else {
                                     latestActiveHomePage
                                 }
+                                dragState.clear()
+
                                 latestHandleDropAppMove(dragged, target, resolvedPage, fromDock, toDock, unfolded)
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -525,16 +531,12 @@ fun ExpressiveFoldableHome(
                                 val widgetId = dragState.draggingWidgetId!!
                                 val paneIdx = dragState.hoveredPaneIndex
                                 val placeBottom = dragState.hoveredPlaceAtBottom
-                                dragState.clear()
-
                                 val isSplitPages = latestScreenState.isLargeScreen &&
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
                                         latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
-                                val resolvedPage = if (isSplitPages) {
-                                    latestActiveHomePage + paneIdx
-                                } else {
-                                    latestActiveHomePage
-                                }
+                                val resolvedPage = dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
+                                dragState.clear()
+
                                 latestDropWidget(widgetId, resolvedPage, paneIdx, placeBottom)
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -664,6 +666,7 @@ fun ExpressiveFoldableHome(
                             screenState = screenState,
                             settings = settings,
                             transition = transitionState,
+                            dragState = dragState,
                             onAppClick = recordAndLaunchApp,
                             onToggleDockPin = toggleDockPin,
                         )
@@ -673,6 +676,7 @@ fun ExpressiveFoldableHome(
                             screenState = screenState,
                             settings = settings,
                             transition = transitionState,
+                            dragState = dragState,
                             onAppClick = recordAndLaunchApp,
                             onToggleDockPin = toggleDockPin,
                         )

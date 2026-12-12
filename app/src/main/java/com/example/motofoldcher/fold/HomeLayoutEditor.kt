@@ -130,6 +130,11 @@ class HomeDragState {
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
 
+    // Exact visible page indices currently shown on screen (updated by LawnchairWorkspace)
+    var activeLeftPageIndex by mutableStateOf(0)
+    var activeRightPageIndex by mutableStateOf(1)
+    var isOnTrailingNewSpread by mutableStateOf(false)
+
     val homeItemBounds = mutableStateMapOf<String, Rect>()
     val dockItemBounds = mutableStateMapOf<String, Rect>()
     var dockContainerBounds by mutableStateOf<Rect?>(null)
@@ -171,7 +176,7 @@ class HomeDragState {
 
     fun updatePointer(posInRoot: Offset) {
         pointerInRoot = posInRoot
-        val overDock = dockContainerBounds?.inflate(24f)?.contains(posInRoot) == true
+        val overDock = dockContainerBounds?.inflate(36f)?.contains(posInRoot) == true
         hoveredOverDock = overDock
 
         val ws = workspaceBounds
@@ -182,8 +187,14 @@ class HomeDragState {
 
         val map = if (overDock) dockItemBounds else homeItemBounds
         hoveredTargetPkg = map.entries
-            .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.inflate(14f).contains(posInRoot) }
+            .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.inflate(16f).contains(posInRoot) }
             ?.key
+    }
+
+    fun resolveDropPage(isSplitPages: Boolean, paneIdx: Int = hoveredPaneIndex): Int = when {
+        isOnTrailingNewSpread -> activeLeftPageIndex
+        isSplitPages -> if (paneIdx == 0) activeLeftPageIndex else activeRightPageIndex
+        else -> activeLeftPageIndex
     }
 
     fun clear() {
