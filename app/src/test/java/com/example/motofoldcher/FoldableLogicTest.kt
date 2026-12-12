@@ -1,20 +1,32 @@
 package com.rafyvitto.MotoFoldcher
 
+import com.rafyvitto.MotoFoldcher.fold.BackupManifest
+import com.rafyvitto.MotoFoldcher.fold.BackupPayload
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
+import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
+import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
+import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
+import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
+import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 class FoldableLogicTest {
 
@@ -156,6 +168,9 @@ class FoldableLogicTest {
         SwipeDownAction.entries.forEach {
             assertEquals(it, SwipeDownAction.fromKey(it.key))
         }
+        DoubleTapAction.entries.forEach {
+            assertEquals(it, DoubleTapAction.fromKey(it.key))
+        }
     }
 
     @Test
@@ -172,5 +187,127 @@ class FoldableLogicTest {
         assertEquals("com.example/.WidgetProvider", decoded?.providerComponent)
         assertEquals("Clock   Weather", decoded?.label)
         assertEquals(220, decoded?.heightDp)
+    }
+
+    @Test
+    fun backupArchive_roundTripsSettingsLayoutIconsWidgetsAndWallpaper() {
+        val original = LauncherSettings(
+            coverColumns = 5,
+            unfoldedColumns = 3,
+            iconSizeDp = 60f,
+            showLabels = false,
+            dockPackages = listOf("com.app.a", "com.app.b", "com.app.c"),
+            homeLayout = FoldHomeLayout.INDEPENDENT,
+            pageOrder = FoldPageOrder.READING,
+            dockMode = FoldDockMode.SIDE,
+            drawerLayout = FoldDrawerLayout.PAGES,
+            transitionStyle = FoldTransitionStyle.WAVE,
+            afterFold = FoldAfterFold.FIRST_PAGE,
+            trackHingeAngle = false,
+            coverHomePackages = listOf("com.cover.one", "com.cover.two"),
+            unfoldedHomePackages = listOf("com.inner.one"),
+            iconShape = IconShapeOption.SQUIRCLE,
+            darkTheme = DarkThemeOption.DARK,
+            useDynamicColors = false,
+            wallpaperScrimAlpha = 0.42f,
+            showAtAGlance = false,
+            showAtAGlancePosture = true,
+            showSearchBar = false,
+            showPageIndicator = false,
+            lockDesktop = true,
+            showDock = true,
+            showDockBackground = true,
+            coverDockSlots = 5,
+            drawerShowSuggestions = false,
+            drawerSearchAtBottom = true,
+            drawerShowFastScroller = false,
+            drawerExpandedColumns = 7,
+            hiddenPackages = setOf("com.hidden.app"),
+            swipeDownAction = SwipeDownAction.SETTINGS,
+            doubleTapAction = DoubleTapAction.APP_PAIR,
+            appPairFirstPkg = "com.pair.one",
+            appPairSecondPkg = "com.pair.two",
+            pinnedWidgets = listOf(
+                PinnedWidgetEntry(
+                    appWidgetId = 99,
+                    providerComponent = "com.example/.ClockWidget",
+                    label = "Clock",
+                    heightDp = 200,
+                ),
+            ),
+        )
+        val fakeWallpaper = byteArrayOf(1, 2, 3, 4, 5, 6)
+        val payload = BackupPayload(
+            manifest = BackupManifest(
+                version = 1,
+                createdAtMillis = 1700000000000L,
+                deviceModel = "Motorola Razr",
+                isFoldable = true,
+                hasSettings = true,
+                hasLayoutAndIcons = true,
+                hasWidgets = true,
+                hasWallpaper = true,
+                widgetCount = 1,
+            ),
+            settingsJson = LauncherBackupManager.encodeSettingsJson(original),
+            layoutAndIconsJson = LauncherBackupManager.encodeLayoutAndIconsJson(original),
+            widgetsJson = LauncherBackupManager.encodeWidgetsJson(original.pinnedWidgets),
+            wallpaperBytes = fakeWallpaper,
+        )
+
+        val baos = ByteArrayOutputStream()
+        LauncherBackupManager.writeBackupArchive(baos, payload)
+
+        val restoredPayload = LauncherBackupManager.readBackupArchive(ByteArrayInputStream(baos.toByteArray()))
+        assertNotNull(restoredPayload)
+        restoredPayload!!
+
+        assertEquals("Motorola Razr", restoredPayload.manifest.deviceModel)
+        assertTrue(restoredPayload.manifest.isFoldable)
+        assertTrue(restoredPayload.manifest.hasSettings)
+        assertTrue(restoredPayload.manifest.hasLayoutAndIcons)
+        assertTrue(restoredPayload.manifest.hasWidgets)
+        assertTrue(restoredPayload.manifest.hasWallpaper)
+        assertArrayEquals(fakeWallpaper, restoredPayload.wallpaperBytes)
+
+        var restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), restoredPayload.settingsJson!!)
+        restored = LauncherBackupManager.applyLayoutAndIconsJson(restored, restoredPayload.layoutAndIconsJson!!)
+        val restoredWidgets = LauncherBackupManager.decodeWidgetsJson(restoredPayload.widgetsJson!!)
+
+        assertEquals(5, restored.coverColumns)
+        assertEquals(3, restored.unfoldedColumns)
+        assertEquals(60f, restored.iconSizeDp, 0.01f)
+        assertFalse(restored.showLabels)
+        assertEquals(FoldHomeLayout.INDEPENDENT, restored.homeLayout)
+        assertEquals(FoldDockMode.SIDE, restored.dockMode)
+        assertEquals(FoldTransitionStyle.WAVE, restored.transitionStyle)
+        assertEquals(IconShapeOption.SQUIRCLE, restored.iconShape)
+        assertEquals(listOf("com.cover.one", "com.cover.two"), restored.coverHomePackages)
+        assertEquals(listOf("com.inner.one"), restored.unfoldedHomePackages)
+        assertEquals(listOf("com.app.a", "com.app.b", "com.app.c"), restored.dockPackages)
+        assertEquals(setOf("com.hidden.app"), restored.hiddenPackages)
+        assertEquals(DoubleTapAction.APP_PAIR, restored.doubleTapAction)
+        assertEquals(1, restoredWidgets.size)
+        assertEquals("com.example/.ClockWidget", restoredWidgets[0].providerComponent)
+        assertEquals(200, restoredWidgets[0].heightDp)
+    }
+
+    @Test
+    fun homeReorderLogic_movesIconsAndWidgetsCleanly() {
+        val pkgs = listOf("a", "b", "c", "d")
+        assertEquals(listOf("b", "c", "a", "d"), HomeReorderLogic.reorderPackage(pkgs, "a", "c"))
+        assertEquals(pkgs, HomeReorderLogic.reorderPackage(pkgs, "a", "missing"))
+
+        val w1 = PinnedWidgetEntry(1, "p1", "W1", 150, paneIndex = 0)
+        val w2 = PinnedWidgetEntry(2, "p2", "W2", 180, paneIndex = 1)
+        val reordered = HomeReorderLogic.moveWidgetOrder(listOf(w1, w2), widgetId = 2, delta = -1)
+        assertEquals(listOf(2, 1), reordered.map { it.appWidgetId })
+    }
+
+    @Test
+    fun launcherStyle_roundTripsKeys() {
+        LauncherStyle.entries.forEach {
+            assertEquals(it, LauncherStyle.fromKey(it.key))
+        }
     }
 }

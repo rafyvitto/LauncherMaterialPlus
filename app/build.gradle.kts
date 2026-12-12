@@ -41,4 +41,5 @@ dependencies {
     implementation("androidx.window:window:1.3.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }
