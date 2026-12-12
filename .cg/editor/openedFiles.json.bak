@@ -1,0 +1,21 @@
+{
+  "allFiles": [
+    {
+      "file": "/storage/emulated/0/CodeOnTheGoProjects/MotoFoldcher/build.gradle.kts",
+      "selection": {
+        "end": {
+          "column": 4,
+          "index": 397,
+          "line": 10
+        },
+        "start": {
+          "column": 4,
+          "index": 397,
+          "line": 10
+        }
+      }
+    }
+  ],
+  "projectPath": "/storage/emulated/0/CodeOnTheGoProjects/MotoFoldcher",
+  "selectedFile": "/storage/emulated/0/CodeOnTheGoProjects/MotoFoldcher/build.gradle.kts"
+}
