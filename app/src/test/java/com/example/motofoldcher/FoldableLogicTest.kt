@@ -22,6 +22,7 @@ import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
@@ -235,6 +236,7 @@ class FoldableLogicTest {
             searchBarProvider = SearchBarProvider.DUCKDUCKGO,
             searchBarPlacement = SearchBarPlacement.BELOW_DOCK,
             searchBarCornerStyle = SearchBarCornerStyle.GLASS,
+            searchBarLook = SearchBarLook.DEFAULT_GOOGLE,
             showSearchVoice = false,
             showSearchLens = false,
             showSearchAppPair = true,
@@ -315,6 +317,7 @@ class FoldableLogicTest {
         assertEquals(SearchBarProvider.DUCKDUCKGO, restored.searchBarProvider)
         assertEquals(SearchBarPlacement.BELOW_DOCK, restored.searchBarPlacement)
         assertEquals(SearchBarCornerStyle.GLASS, restored.searchBarCornerStyle)
+        assertEquals(SearchBarLook.DEFAULT_GOOGLE, restored.searchBarLook)
         assertFalse(restored.showSearchVoice)
         assertFalse(restored.showSearchLens)
         assertTrue(restored.showSearchAppPair)
@@ -418,6 +421,9 @@ class FoldableLogicTest {
         }
         ColorStyleOption.entries.forEach {
             assertEquals(it, ColorStyleOption.fromKey(it.key))
+        }
+        SearchBarLook.entries.forEach {
+            assertEquals(it, SearchBarLook.fromKey(it.key))
         }
     }
 }

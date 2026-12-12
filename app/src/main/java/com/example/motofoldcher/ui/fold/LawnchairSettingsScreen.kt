@@ -98,6 +98,7 @@ import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
@@ -969,6 +970,64 @@ private fun HomeScreenSettingsContent(
             onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
         )
         if (settings.showSearchBar) {
+            // Live interactive preview of the active Search Bar look
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Live search bar preview",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LawnchairQsbBar(
+                        settings = settings,
+                        onOpenSearch = {},
+                        onLaunchAppPair = {},
+                    )
+                }
+            }
+
+            Text("Google Search widget look", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SearchBarLook.entries.forEach { look ->
+                val selected = settings.searchBarLook == look
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(searchBarLook = look) } },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(look.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                look.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onUpdate { it.copy(searchBarLook = look) } },
+                        )
+                    }
+                }
+            }
+
             Text("Search provider", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             SearchBarProvider.entries.forEach { provider ->
                 RadioOptionRow(

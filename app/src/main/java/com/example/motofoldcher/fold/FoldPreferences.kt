@@ -315,6 +315,29 @@ enum class SearchBarCornerStyle(val key: String, val label: String) {
     }
 }
 
+/** Visual look & feel for the Google Search widget on the home screen. */
+enum class SearchBarLook(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    MATERIAL_YOU(
+        key = "material_you",
+        label = "Material You",
+        description = "Dynamic tonal surface with monochrome theme-tinted G, mic & Lens",
+    ),
+    DEFAULT_GOOGLE(
+        key = "default_google",
+        label = "Default Google Search",
+        description = "Classic crisp search pill with official 4-color Google G, mic & Lens",
+    ),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SearchBarLook = entries.find { it.key == key } ?: MATERIAL_YOU
+    }
+}
+
 /** Icon pack theme mode applied across home, dock, and app drawer. */
 enum class IconPackOption(
     val key: String,
@@ -459,6 +482,7 @@ object PrefKeys {
     val SEARCH_BAR_PROVIDER = stringPreferencesKey("lc_search_provider")
     val SEARCH_BAR_PLACEMENT = stringPreferencesKey("lc_search_placement")
     val SEARCH_BAR_STYLE = stringPreferencesKey("lc_search_style")
+    val SEARCH_BAR_LOOK = stringPreferencesKey("lc_search_look")
     val SEARCH_BAR_VOICE = booleanPreferencesKey("lc_search_voice")
     val SEARCH_BAR_LENS = booleanPreferencesKey("lc_search_lens")
     val SEARCH_BAR_APP_PAIR = booleanPreferencesKey("lc_search_app_pair")
@@ -528,6 +552,7 @@ data class LauncherSettings(
     val searchBarProvider: SearchBarProvider = SearchBarProvider.GOOGLE,
     val searchBarPlacement: SearchBarPlacement = SearchBarPlacement.ABOVE_DOCK,
     val searchBarCornerStyle: SearchBarCornerStyle = SearchBarCornerStyle.PILL,
+    val searchBarLook: SearchBarLook = SearchBarLook.MATERIAL_YOU,
     val showSearchVoice: Boolean = true,
     val showSearchLens: Boolean = true,
     val showSearchAppPair: Boolean = false,
@@ -658,6 +683,7 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             searchBarProvider = SearchBarProvider.fromKey(prefs[PrefKeys.SEARCH_BAR_PROVIDER]),
             searchBarPlacement = SearchBarPlacement.fromKey(prefs[PrefKeys.SEARCH_BAR_PLACEMENT]),
             searchBarCornerStyle = SearchBarCornerStyle.fromKey(prefs[PrefKeys.SEARCH_BAR_STYLE]),
+            searchBarLook = SearchBarLook.fromKey(prefs[PrefKeys.SEARCH_BAR_LOOK]),
             showSearchVoice = prefs[PrefKeys.SEARCH_BAR_VOICE] ?: true,
             showSearchLens = prefs[PrefKeys.SEARCH_BAR_LENS] ?: true,
             showSearchAppPair = prefs[PrefKeys.SEARCH_BAR_APP_PAIR] ?: false,
@@ -729,6 +755,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.SEARCH_BAR_PROVIDER] = updated.searchBarProvider.key
         prefs[PrefKeys.SEARCH_BAR_PLACEMENT] = updated.searchBarPlacement.key
         prefs[PrefKeys.SEARCH_BAR_STYLE] = updated.searchBarCornerStyle.key
+        prefs[PrefKeys.SEARCH_BAR_LOOK] = updated.searchBarLook.key
         prefs[PrefKeys.SEARCH_BAR_VOICE] = updated.showSearchVoice
         prefs[PrefKeys.SEARCH_BAR_LENS] = updated.showSearchLens
         prefs[PrefKeys.SEARCH_BAR_APP_PAIR] = updated.showSearchAppPair

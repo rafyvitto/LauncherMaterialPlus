@@ -93,6 +93,7 @@ object LauncherBackupManager {
         put("searchBarProvider", settings.searchBarProvider.key)
         put("searchBarPlacement", settings.searchBarPlacement.key)
         put("searchBarCornerStyle", settings.searchBarCornerStyle.key)
+        put("searchBarLook", settings.searchBarLook.key)
         put("showSearchVoice", settings.showSearchVoice)
         put("showSearchLens", settings.showSearchLens)
         put("showSearchAppPair", settings.showSearchAppPair)
@@ -133,6 +134,7 @@ object LauncherBackupManager {
         searchBarProvider = SearchBarProvider.fromKey(json.optString("searchBarProvider", base.searchBarProvider.key)),
         searchBarPlacement = SearchBarPlacement.fromKey(json.optString("searchBarPlacement", base.searchBarPlacement.key)),
         searchBarCornerStyle = SearchBarCornerStyle.fromKey(json.optString("searchBarCornerStyle", base.searchBarCornerStyle.key)),
+        searchBarLook = SearchBarLook.fromKey(json.optString("searchBarLook", base.searchBarLook.key)),
         showSearchVoice = json.optBoolean("showSearchVoice", base.showSearchVoice),
         showSearchLens = json.optBoolean("showSearchLens", base.showSearchLens),
         showSearchAppPair = json.optBoolean("showSearchAppPair", base.showSearchAppPair),
