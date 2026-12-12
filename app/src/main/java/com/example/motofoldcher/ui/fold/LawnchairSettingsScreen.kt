@@ -1,7 +1,10 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -31,6 +34,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
@@ -39,17 +43,18 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Dock
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,14 +75,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -111,6 +120,10 @@ import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.previewColorStyleSwatches
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.roundToInt
 
 enum class SettingsDestination(
@@ -161,6 +174,12 @@ enum class SettingsDestination(
         icon = Icons.Default.Backup,
         keywords = "backup restore export import lawnchair zip layout widgets wallpaper icons settings",
     ),
+    ABOUT(
+        title = "About",
+        subtitle = "GitHub repository, developer & credits",
+        icon = Icons.Default.Info,
+        keywords = "about github rafyvitto credits lawnchair joc kotlolipapos expressive repo source version",
+    ),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,7 +193,6 @@ fun LawnchairSettingsOverlay(
     initialDestination: SettingsDestination? = null,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
-    onOpenWidgetPicker: () -> Unit,
     onTryFoldAnimation: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -257,7 +275,6 @@ fun LawnchairSettingsOverlay(
                         onSearchQueryChange = { searchQuery = it },
                         settings = settings,
                         onSelect = { activeDestination = it },
-                        onOpenWidgetPicker = onOpenWidgetPicker,
                         modifier = Modifier
                             .weight(0.42f)
                             .fillMaxHeight(),
@@ -279,7 +296,6 @@ fun LawnchairSettingsOverlay(
                             widgetController = widgetController,
                             onUpdate = onUpdate,
                             onResetLayoutOrder = onResetLayoutOrder,
-                            onOpenWidgetPicker = onOpenWidgetPicker,
                             onTryFoldAnimation = onTryFoldAnimation,
                         )
                     }
@@ -293,7 +309,6 @@ fun LawnchairSettingsOverlay(
                         onSearchQueryChange = { searchQuery = it },
                         settings = settings,
                         onSelect = { activeDestination = it },
-                        onOpenWidgetPicker = onOpenWidgetPicker,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
@@ -314,7 +329,6 @@ fun LawnchairSettingsOverlay(
                             widgetController = widgetController,
                             onUpdate = onUpdate,
                             onResetLayoutOrder = onResetLayoutOrder,
-                            onOpenWidgetPicker = onOpenWidgetPicker,
                             onTryFoldAnimation = onTryFoldAnimation,
                         )
                     }
@@ -331,7 +345,6 @@ private fun SettingsDashboardList(
     onSearchQueryChange: (String) -> Unit,
     settings: LauncherSettings,
     onSelect: (SettingsDestination) -> Unit,
-    onOpenWidgetPicker: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val q = searchQuery.trim().lowercase()
@@ -469,55 +482,6 @@ private fun SettingsDashboardList(
                 }
             }
         }
-
-        if (q.isEmpty() || "widgets".contains(q)) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenWidgetPicker),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.tertiaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Widgets,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Widgets",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "${settings.pinnedWidgets.size} widget${if (settings.pinnedWidgets.size == 1) "" else "s"} on home • Open picker",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
@@ -532,7 +496,6 @@ private fun SettingsDetailPane(
     widgetController: LauncherWidgetController,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
-    onOpenWidgetPicker: () -> Unit,
     onTryFoldAnimation: () -> Unit,
 ) {
     when (destination) {
@@ -555,7 +518,6 @@ private fun SettingsDetailPane(
                 settings = settings,
                 onUpdate = onUpdate,
                 onResetLayoutOrder = onResetLayoutOrder,
-                onOpenWidgetPicker = onOpenWidgetPicker,
             )
         }
 
@@ -586,6 +548,10 @@ private fun SettingsDetailPane(
                 widgetController = widgetController,
                 onApplyRestoredSettings = { restored -> onUpdate { restored } },
             )
+        }
+
+        SettingsDestination.ABOUT -> {
+            AboutSettingsContent()
         }
     }
 }
@@ -919,7 +885,6 @@ private fun HomeScreenSettingsContent(
     settings: LauncherSettings,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
-    onOpenWidgetPicker: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -1267,15 +1232,6 @@ private fun HomeScreenSettingsContent(
             valueRange = 3f..5f,
             steps = 1,
         )
-
-        FilledTonalButton(
-            onClick = onOpenWidgetPicker,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Open Widget Drawer (${settings.pinnedWidgets.size} active)")
-        }
     }
 }
 
@@ -1791,6 +1747,229 @@ private fun SurfaceAppearanceSection(
                     valueRange = alphaRange,
                 )
             }
+        }
+    }
+}
+
+private var cachedGitHubAvatarBitmap: ImageBitmap? = null
+
+private const val GITHUB_REPO_URL = "https://github.com/rafyvitto/MotoFoldCher"
+private const val GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/rafyvitto"
+private const val CREDIT_LAWNCHAIR_URL = "https://github.com/LawnchairLauncher/lawnchair/discussions/7400"
+private const val CREDIT_EXPRESSIVE_URL = "https://github.com/kotlalipopus/expressive-launcher"
+
+@Composable
+private fun AboutSettingsContent() {
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.0" }
+    }
+
+    val githubAvatar by produceState<ImageBitmap?>(initialValue = cachedGitHubAvatarBitmap) {
+        if (value != null) return@produceState
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = (URL(GITHUB_AVATAR_URL).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        conn.inputStream.use { stream ->
+                            BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                        }
+                    } else {
+                        null
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            cachedGitHubAvatarBitmap = loaded
+            value = loaded
+        }
+    }
+
+    fun openExternalUrl(url: String) {
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+            )
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Developer & GitHub Profile Card with medium circular avatar
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                            .clickable { openExternalUrl(GITHUB_REPO_URL) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (githubAvatar != null) {
+                            Image(
+                                bitmap = githubAvatar!!,
+                                contentDescription = "rafyvitto GitHub avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Code,
+                                contentDescription = "rafyvitto",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "MotoFoldcher",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "by rafyvitto • v$versionName",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "First-class foldable home experience with Material 3 Expressive & Liquid Glass.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = { openExternalUrl(GITHUB_REPO_URL) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Code,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("GitHub Repository (rafyvitto/MotoFoldCher)")
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text(
+            text = "Credits",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+
+        AboutCreditCard(
+            title = "Lawnchair (JOC)",
+            subtitle = "For the foldable adaptations",
+            urlLabel = "LawnchairLauncher/lawnchair • Discussion #7400",
+            onClick = { openExternalUrl(CREDIT_LAWNCHAIR_URL) },
+        )
+
+        AboutCreditCard(
+            title = "Kotlolipapos",
+            subtitle = "For the Liquid Glass, Material 3 Expressive and Material You Lite UI",
+            urlLabel = "kotlalipopus/expressive-launcher",
+            onClick = { openExternalUrl(CREDIT_EXPRESSIVE_URL) },
+        )
+    }
+}
+
+@Composable
+private fun AboutCreditCard(
+    title: String,
+    subtitle: String,
+    urlLabel: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = urlLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = "Open link",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

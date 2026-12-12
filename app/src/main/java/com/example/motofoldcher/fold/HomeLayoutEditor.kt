@@ -108,12 +108,16 @@ object HomeReorderLogic {
         targetPage: Int,
         targetPane: Int,
         placeAtBottom: Boolean,
+        offsetXFraction: Float = 0f,
+        offsetYFraction: Float = -1f,
     ): List<PinnedWidgetEntry> = widgets.map { entry ->
         if (entry.appWidgetId == widgetId) {
             entry.copy(
                 pageIndex = targetPage.coerceAtLeast(0),
                 paneIndex = targetPane.coerceIn(0, 1),
                 placeAtBottom = placeAtBottom,
+                offsetXFraction = offsetXFraction.coerceIn(0f, 1f),
+                offsetYFraction = if (offsetYFraction < 0f) -1f else offsetYFraction.coerceIn(0f, 1f),
             )
         } else {
             entry
@@ -251,6 +255,8 @@ class HomeDragState {
     var hoveredOverRemove by mutableStateOf(false)
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
+    var hoveredWidgetXFraction by mutableStateOf(0f)
+    var hoveredWidgetYFraction by mutableStateOf(0f)
 
     // Exact visible page indices currently shown on screen (updated by LawnchairWorkspace)
     var activeLeftPageIndex by mutableStateOf(0)
@@ -358,9 +364,20 @@ class HomeDragState {
         }
 
         val ws = workspaceBounds
-        if (ws != null) {
+        if (ws != null && ws.width > 1f && ws.height > 1f) {
             hoveredPlaceAtBottom = posInRoot.y > (ws.top + ws.height * 0.5f)
             hoveredPaneIndex = if (posInRoot.x >= (ws.left + ws.width * 0.5f)) 1 else 0
+
+            val relY = ((posInRoot.y - ws.top) / ws.height).coerceIn(0f, 1f)
+            val relX = if (draggingInUnfolded) {
+                val halfW = (ws.width * 0.5f).coerceAtLeast(1f)
+                val paneLeft = if (hoveredPaneIndex == 0) ws.left else ws.left + halfW
+                ((posInRoot.x - paneLeft) / halfW).coerceIn(0f, 1f)
+            } else {
+                ((posInRoot.x - ws.left) / ws.width).coerceIn(0f, 1f)
+            }
+            hoveredWidgetXFraction = relX
+            hoveredWidgetYFraction = relY
         }
 
         val map = if (overDock) dockItemBounds else homeItemBounds

@@ -503,9 +503,11 @@ data class PinnedWidgetEntry(
     val placeAtBottom: Boolean = false,
     val spanCols: Int = 4,
     val spanRows: Int = 2,
+    val offsetXFraction: Float = 0f,
+    val offsetYFraction: Float = -1f,
 ) {
     fun encode(): String =
-        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows"
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -519,6 +521,8 @@ data class PinnedWidgetEntry(
             val bottom = parts.getOrNull(7)?.toBooleanStrictOrNull() ?: false
             val cols = parts.getOrNull(8)?.toIntOrNull() ?: if (full) 4 else 4
             val rows = parts.getOrNull(9)?.toIntOrNull() ?: ((h + 40) / 88).coerceIn(1, 5)
+            val offX = parts.getOrNull(10)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
+            val offY = parts.getOrNull(11)?.toFloatOrNull()?.let { if (it < 0f) -1f else it.coerceIn(0f, 1f) } ?: -1f
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
@@ -530,7 +534,38 @@ data class PinnedWidgetEntry(
                 placeAtBottom = bottom,
                 spanCols = cols.coerceIn(1, 8),
                 spanRows = rows.coerceIn(1, 5),
+                offsetXFraction = offX,
+                offsetYFraction = offY,
             )
+        }
+    }
+}
+
+/** Persisted Home Screen folder containing grouped app icons (supported in Lawnchair backup restore). */
+@Immutable
+data class HomeFolderEntry(
+    val id: String,
+    val title: String,
+    val pageIndex: Int = 0,
+    val packages: List<String> = emptyList(),
+) {
+    fun encode(): String {
+        val safeTitle = title.replace("|", " ").replace(";", " ").trim()
+        val safeId = id.replace("|", "_").replace(";", "_")
+        val pkgs = packages.filter { it.isNotBlank() }.distinct().joinToString(",")
+        return "$safeId|$safeTitle|$pageIndex|$pkgs"
+    }
+
+    companion object {
+        fun decode(raw: String): HomeFolderEntry? {
+            val parts = raw.split('|')
+            if (parts.size < 4) return null
+            val id = parts[0].trim().ifEmpty { return null }
+            val title = parts[1].trim().ifEmpty { "Folder" }
+            val page = parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val pkgs = parts[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (pkgs.isEmpty()) return null
+            return HomeFolderEntry(id = id, title = title, pageIndex = page, packages = pkgs)
         }
     }
 }
@@ -635,6 +670,7 @@ object PrefKeys {
     val WIDGET_PADDING_DP = floatPreferencesKey("lc_widget_padding")
     val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
+    val HOME_FOLDERS = stringPreferencesKey("lc_home_folders")
     val PINNED_WIDGETS = stringPreferencesKey("lc_pinned_widgets")
 }
 
@@ -727,7 +763,8 @@ data class LauncherSettings(
     val widgetCornerRadiusDp: Float = 22f,
     val widgetPaddingDp: Float = 4f,
     val widgetShowBackground: Boolean = false,
-    // Widgets
+    // Folders & Widgets
+    val homeFolders: List<HomeFolderEntry> = emptyList(),
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
@@ -760,29 +797,48 @@ fun decodeDockSlots(encoded: String, maxSlots: Int = 8): List<String> {
     }
 }
 
-private fun decodeHomePages(encoded: String?, fallbackPackages: List<String>, perPage: Int): List<List<String>> {
+internal fun decodeHomePages(
+    encoded: String?,
+    fallbackPackages: List<String> = emptyList(),
+    perPage: Int = 16,
+): List<List<String>> {
     if (encoded.isNullOrBlank()) {
         return if (fallbackPackages.isEmpty()) emptyList() else fallbackPackages.chunked(perPage.coerceAtLeast(1))
     }
     return if (encoded.contains(';')) {
-        encoded.split(';')
+        val rawPages = encoded.split(';')
             .map { page -> page.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
-            .filter { it.isNotEmpty() }
-            .ifEmpty { if (fallbackPackages.isEmpty()) emptyList() else listOf(fallbackPackages) }
+            .toMutableList()
+        while (rawPages.size > 1 && rawPages.last().isEmpty()) {
+            rawPages.removeAt(rawPages.lastIndex)
+        }
+        if (rawPages.all { it.isEmpty() }) {
+            if (fallbackPackages.isEmpty()) emptyList() else listOf(fallbackPackages)
+        } else {
+            rawPages.toList()
+        }
     } else {
         val flat = decodePackageList(encoded)
         if (flat.isEmpty()) emptyList() else flat.chunked(perPage.coerceAtLeast(1))
     }
 }
 
-private fun encodeHomePages(pages: List<List<String>>): String {
+internal fun encodeHomePages(pages: List<List<String>>): String {
     val seen = HashSet<String>()
-    val cleaned = pages.mapNotNull { page ->
-        val items = page.filter { it.isNotEmpty() && seen.add(it) }
-        if (items.isEmpty()) null else items.joinToString(",")
+    val cleaned = pages.map { page ->
+        page.filter { it.isNotEmpty() && seen.add(it) }
+    }.toMutableList()
+    while (cleaned.size > 1 && cleaned.last().isEmpty()) {
+        cleaned.removeAt(cleaned.lastIndex)
     }
-    return cleaned.joinToString(";")
+    return cleaned.joinToString(";") { it.joinToString(",") }
 }
+
+private fun decodeFolderList(encoded: String?): List<HomeFolderEntry> =
+    encoded?.split(';')?.mapNotNull { HomeFolderEntry.decode(it) }.orEmpty()
+
+private fun encodeFolderList(folders: List<HomeFolderEntry>): String =
+    folders.distinctBy { it.id }.joinToString(";") { it.encode() }
 
 private fun decodeWidgetList(encoded: String?): List<PinnedWidgetEntry> =
     encoded?.split(';')?.mapNotNull { PinnedWidgetEntry.decode(it) }.orEmpty()
@@ -904,6 +960,7 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             widgetCornerRadiusDp = (prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] ?: 22f).coerceIn(0f, 32f),
             widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
+            homeFolders = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS]),
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
         )
     }
@@ -1003,6 +1060,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] = updated.widgetCornerRadiusDp
         prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
+        prefs[PrefKeys.HOME_FOLDERS] = encodeFolderList(updated.homeFolders)
 
         prefs[PrefKeys.PINNED_WIDGETS] = encodeWidgetList(updated.pinnedWidgets)
     }

@@ -3,6 +3,7 @@ package com.rafyvitto.MotoFoldcher.fold
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -215,6 +216,21 @@ object LauncherBackupManager {
         put("unfoldedHomePackages", JSONArray(settings.unfoldedHomePackages))
         put("coverHomePages", JSONArray(settings.coverHomePages.map { JSONArray(it) }))
         put("unfoldedHomePages", JSONArray(settings.unfoldedHomePages.map { JSONArray(it) }))
+        put(
+            "homeFolders",
+            JSONArray().apply {
+                settings.homeFolders.forEach { folder ->
+                    put(
+                        JSONObject().apply {
+                            put("id", folder.id)
+                            put("title", folder.title)
+                            put("pageIndex", folder.pageIndex)
+                            put("packages", JSONArray(folder.packages))
+                        },
+                    )
+                }
+            },
+        )
         put("hiddenPackages", JSONArray(settings.hiddenPackages.toList()))
     }
 
@@ -231,19 +247,21 @@ object LauncherBackupManager {
         fun readPages(pagesKey: String, flatKey: String, fallback: List<List<String>>): List<List<String>> {
             val pagesArr = json.optJSONArray(pagesKey)
             if (pagesArr != null) {
-                val parsed = buildList {
-                    for (i in 0 until pagesArr.length()) {
-                        val inner = pagesArr.optJSONArray(i) ?: continue
-                        val page = buildList {
-                            for (j in 0 until inner.length()) {
-                                val v = inner.optString(j).trim()
-                                if (v.isNotEmpty()) add(v)
-                            }
+                val parsed = mutableListOf<List<String>>()
+                for (i in 0 until pagesArr.length()) {
+                    val inner = pagesArr.optJSONArray(i) ?: continue
+                    val page = buildList {
+                        for (j in 0 until inner.length()) {
+                            val v = inner.optString(j).trim()
+                            if (v.isNotEmpty()) add(v)
                         }
-                        if (page.isNotEmpty()) add(page)
                     }
+                    parsed.add(page)
                 }
-                if (parsed.isNotEmpty()) return parsed
+                while (parsed.size > 1 && parsed.last().isEmpty()) {
+                    parsed.removeAt(parsed.lastIndex)
+                }
+                if (parsed.any { it.isNotEmpty() }) return parsed.toList()
             }
             val flat = readList(flatKey, emptyList())
             return if (flat.isNotEmpty()) flat.chunked(12) else fallback
@@ -252,6 +270,27 @@ object LauncherBackupManager {
             val arr = json.optJSONArray(key) ?: return fallback
             val raw = List(arr.length()) { i -> arr.optString(i).trim() }
             return HotseatLogic.normalizeSlots(raw, maxSlots = 8)
+        }
+        fun readFolders(key: String, fallback: List<HomeFolderEntry>): List<HomeFolderEntry> {
+            val arr = json.optJSONArray(key) ?: return fallback
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").ifBlank { "folder_$i" }
+                    val title = obj.optString("title").ifBlank { "Folder" }
+                    val page = obj.optInt("pageIndex", 0).coerceAtLeast(0)
+                    val pkgArr = obj.optJSONArray("packages") ?: continue
+                    val pkgs = buildList {
+                        for (j in 0 until pkgArr.length()) {
+                            val p = pkgArr.optString(j).trim()
+                            if (p.isNotEmpty()) add(p)
+                        }
+                    }.distinct()
+                    if (pkgs.isNotEmpty()) {
+                        add(HomeFolderEntry(id = id, title = title, pageIndex = page, packages = pkgs))
+                    }
+                }
+            }
         }
         return base.copy(
             iconShape = IconShapeOption.fromKey(json.optString("iconShape", base.iconShape.key)),
@@ -262,6 +301,7 @@ object LauncherBackupManager {
             dockPackages = readDockSlots("dockPackages", base.dockPackages),
             coverHomePages = readPages("coverHomePages", "coverHomePackages", base.coverHomePages),
             unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
+            homeFolders = readFolders("homeFolders", base.homeFolders),
             hiddenPackages = readList("hiddenPackages", base.hiddenPackages.toList()).toSet(),
         )
     }
@@ -280,6 +320,8 @@ object LauncherBackupManager {
                     put("placeAtBottom", entry.placeAtBottom)
                     put("spanCols", entry.spanCols)
                     put("spanRows", entry.spanRows)
+                    put("offsetXFraction", entry.offsetXFraction.toDouble())
+                    put("offsetYFraction", entry.offsetYFraction.toDouble())
                 },
             )
         }
@@ -291,6 +333,8 @@ object LauncherBackupManager {
             val provider = obj.optString("providerComponent")
             if (provider.isBlank()) continue
             val h = obj.optInt("heightDp", 180).coerceIn(72, 520)
+            val offX = obj.optDouble("offsetXFraction", 0.0).toFloat().coerceIn(0f, 1f)
+            val rawOffY = obj.optDouble("offsetYFraction", -1.0).toFloat()
             add(
                 PinnedWidgetEntry(
                     appWidgetId = obj.optInt("appWidgetId", -1),
@@ -303,6 +347,8 @@ object LauncherBackupManager {
                     placeAtBottom = obj.optBoolean("placeAtBottom", false),
                     spanCols = obj.optInt("spanCols", 4).coerceIn(1, 8),
                     spanRows = obj.optInt("spanRows", ((h + 40) / 88).coerceIn(1, 5)).coerceIn(1, 5),
+                    offsetXFraction = offX,
+                    offsetYFraction = if (rawOffY < 0f) -1f else rawOffY.coerceIn(0f, 1f),
                 ),
             )
         }
@@ -367,7 +413,7 @@ object LauncherBackupManager {
 
         // Fallback buffers for official Lawnchair (.lawnchair) backup archives
         var lawnchairPrefsXml: ByteArray? = null
-        var lawnchairDbBytes: ByteArray? = null
+        val lawnchairDbCandidates = mutableListOf<Pair<String, ByteArray>>()
         var isOfficialLawnchairArchive = false
 
         ZipInputStream(inputStream).use { zip ->
@@ -399,9 +445,9 @@ object LauncherBackupManager {
                             isOfficialLawnchairArchive = true
                             lawnchairPrefsXml = bytes
                         }
-                        baseName.endsWith(".db") && baseName.contains("launcher") -> {
+                        baseName.endsWith(".db") && !baseName.contains("icon") -> {
                             isOfficialLawnchairArchive = true
-                            lawnchairDbBytes = bytes
+                            lawnchairDbCandidates.add(baseName to bytes)
                         }
                     }
                 }
@@ -410,26 +456,33 @@ object LauncherBackupManager {
             }
         }
 
-        // Convert official Lawnchair XML preferences & SQLite launcher.db into MotoFoldcher JSON payload
+        // Convert official Lawnchair XML preferences & SQLite launcher*.db into MotoFoldcher JSON payload
         if (settingsJson == null && lawnchairPrefsXml != null) {
             val (parsedSettings, parsedIcons) = parseOfficialLawnchairPrefsXml(lawnchairPrefsXml!!)
             if (parsedSettings.length() > 0) settingsJson = parsedSettings
             if (layoutJson == null && parsedIcons.length() > 0) layoutJson = parsedIcons
         }
 
-        if (lawnchairDbBytes != null && cacheDir != null && (layoutJson == null || widgetsJson == null)) {
-            val (dbLayout, dbWidgets) = parseOfficialLawnchairDatabase(lawnchairDbBytes!!, cacheDir)
-            if (dbLayout != null) {
-                if (layoutJson == null) {
-                    layoutJson = dbLayout
-                } else {
-                    dbLayout.keys().forEach { k ->
-                        if (!layoutJson!!.has(k)) layoutJson!!.put(k, dbLayout.get(k))
+        if (lawnchairDbCandidates.isNotEmpty() && cacheDir != null) {
+            // Inspect all candidate SQLite DBs (e.g. launcher.db, launcher_4_by_5.db, launcher_6_by_5.db)
+            // and pick the one with the richest favorites table.
+            val bestParsed = lawnchairDbCandidates
+                .mapNotNull { (_, dbBytes) -> parseOfficialLawnchairDatabase(dbBytes, cacheDir) }
+                .maxByOrNull { it.totalItems }
+
+            if (bestParsed != null) {
+                if (bestParsed.layoutJson != null) {
+                    if (layoutJson == null) {
+                        layoutJson = bestParsed.layoutJson
+                    } else {
+                        bestParsed.layoutJson.keys().forEach { k ->
+                            layoutJson!!.put(k, bestParsed.layoutJson.get(k))
+                        }
                     }
                 }
-            }
-            if (widgetsJson == null && dbWidgets != null && dbWidgets.length() > 0) {
-                widgetsJson = dbWidgets
+                if (widgetsJson == null && bestParsed.widgetsJson != null && bestParsed.widgetsJson.length() > 0) {
+                    widgetsJson = bestParsed.widgetsJson
+                }
             }
         }
 
@@ -538,52 +591,128 @@ object LauncherBackupManager {
         return settingsObj to layoutObj
     }
 
+    private data class ParsedLawnchairDb(
+        val layoutJson: JSONObject?,
+        val widgetsJson: JSONArray?,
+        val totalItems: Int,
+    )
+
+    private data class FolderMeta(
+        val id: Int,
+        val title: String,
+        val container: Int,
+        val screen: Int,
+        val cellX: Int,
+        val cellY: Int,
+    )
+
+    private data class WidgetRow(
+        val screen: Int,
+        val cellX: Int,
+        val cellY: Int,
+        val spanX: Int,
+        val spanY: Int,
+        val provider: String,
+    )
+
     private fun parseOfficialLawnchairDatabase(
         dbBytes: ByteArray,
         cacheDir: File,
-    ): Pair<JSONObject?, JSONArray?> {
-        val tempFile = File(cacheDir, "lc_restore_${System.currentTimeMillis()}.db")
+    ): ParsedLawnchairDb? {
+        val tempFile = File(cacheDir, "lc_restore_${System.nanoTime()}.db")
         return try {
             tempFile.writeBytes(dbBytes)
             val db = SQLiteDatabase.openDatabase(tempFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-            val pagesMap = sortedMapOf<Int, MutableList<String>>()
-            val dockList = mutableListOf<String>()
-            val widgetsArr = JSONArray()
+            val workspaceAppsByScreen = sortedMapOf<Int, MutableList<Pair<Int, String>>>()
+            val dockSlots = MutableList(8) { "" }
+            val dockOverflow = mutableListOf<String>()
+            val foldersById = linkedMapOf<Int, FolderMeta>()
+            val folderChildren = linkedMapOf<Int, MutableList<Pair<Int, String>>>()
+            val widgetRows = mutableListOf<WidgetRow>()
+            var totalItems = 0
 
             db.use { sqlite ->
-                val cursor = sqlite.rawQuery(
-                    "SELECT container, screen, cellX, cellY, intent, appWidgetProvider, spanY FROM favorites ORDER BY screen ASC, cellY ASC, cellX ASC",
-                    null,
-                )
+                val cursor = sqlite.rawQuery("SELECT * FROM favorites", null)
                 cursor.use { c ->
-                    while (c.moveToNext()) {
-                        val container = c.getInt(0)
-                        val screen = c.getInt(1).coerceAtLeast(0)
-                        val intentStr = if (c.isNull(4)) null else c.getString(4)
-                        val widgetProvider = if (c.isNull(5)) null else c.getString(5)
-                        val spanY = if (c.isNull(6)) 2 else c.getInt(6).coerceIn(1, 5)
+                    val colId = c.getColumnIndex("_id")
+                    val colTitle = c.getColumnIndex("title")
+                    val colItemType = c.getColumnIndex("itemType")
+                    val colContainer = c.getColumnIndex("container")
+                    val colScreen = c.getColumnIndex("screen")
+                    val colCellX = c.getColumnIndex("cellX")
+                    val colCellY = c.getColumnIndex("cellY")
+                    val colSpanX = c.getColumnIndex("spanX")
+                    val colSpanY = c.getColumnIndex("spanY")
+                    val colRank = c.getColumnIndex("rank")
+                    val colIntent = c.getColumnIndex("intent")
+                    val colWidgetProvider = c.getColumnIndex("appWidgetProvider")
 
-                        if (!widgetProvider.isNullOrBlank()) {
-                            widgetsArr.put(
-                                JSONObject().apply {
-                                    put("appWidgetId", -1)
-                                    put("providerComponent", widgetProvider)
-                                    put("label", widgetProvider.substringAfterLast('.').ifBlank { "Widget" })
-                                    put("heightDp", (spanY * 80).coerceIn(110, 320))
-                                    put("paneIndex", screen % 2)
-                                    put("spanFullWidth", false)
-                                    put("pageIndex", screen)
-                                    put("placeAtBottom", false)
-                                },
-                            )
-                        } else if (!intentStr.isNullOrBlank()) {
-                            val pkg = extractPackageFromIntentUri(intentStr)
-                            if (!pkg.isNullOrBlank()) {
-                                if (container == -101) {
-                                    if (!dockList.contains(pkg)) dockList.add(pkg)
-                                } else if (container == -100) {
-                                    val list = pagesMap.getOrPut(screen) { mutableListOf() }
-                                    if (!list.contains(pkg)) list.add(pkg)
+                    while (c.moveToNext()) {
+                        val rowId = if (colId >= 0 && !c.isNull(colId)) c.getInt(colId) else -1
+                        val title = if (colTitle >= 0 && !c.isNull(colTitle)) c.getString(colTitle).orEmpty().trim() else ""
+                        val itemType = if (colItemType >= 0 && !c.isNull(colItemType)) c.getInt(colItemType) else 0
+                        val container = if (colContainer >= 0 && !c.isNull(colContainer)) c.getInt(colContainer) else -100
+                        val screen = if (colScreen >= 0 && !c.isNull(colScreen)) c.getInt(colScreen).coerceAtLeast(0) else 0
+                        val cellX = if (colCellX >= 0 && !c.isNull(colCellX)) c.getInt(colCellX).coerceAtLeast(0) else 0
+                        val cellY = if (colCellY >= 0 && !c.isNull(colCellY)) c.getInt(colCellY).coerceAtLeast(0) else 0
+                        val spanX = if (colSpanX >= 0 && !c.isNull(colSpanX)) c.getInt(colSpanX).coerceIn(1, 8) else 4
+                        val spanY = if (colSpanY >= 0 && !c.isNull(colSpanY)) c.getInt(colSpanY).coerceIn(1, 5) else 2
+                        val rank = if (colRank >= 0 && !c.isNull(colRank)) c.getInt(colRank).coerceAtLeast(0) else (cellY * 10 + cellX)
+                        val intentStr = if (colIntent >= 0 && !c.isNull(colIntent)) c.getString(colIntent) else null
+                        val widgetProvider = if (colWidgetProvider >= 0 && !c.isNull(colWidgetProvider)) c.getString(colWidgetProvider) else null
+
+                        when {
+                            // 1. AppWidget (itemType == 4 or non-blank appWidgetProvider)
+                            !widgetProvider.isNullOrBlank() || itemType == 4 -> {
+                                if (!widgetProvider.isNullOrBlank()) {
+                                    widgetRows.add(WidgetRow(screen, cellX, cellY, spanX, spanY, widgetProvider))
+                                    totalItems++
+                                }
+                            }
+
+                            // 2. Folder (itemType == 2)
+                            itemType == 2 && rowId > 0 -> {
+                                foldersById[rowId] = FolderMeta(
+                                    id = rowId,
+                                    title = title.ifBlank { "Folder" },
+                                    container = container,
+                                    screen = screen,
+                                    cellX = cellX,
+                                    cellY = cellY,
+                                )
+                                totalItems++
+                            }
+
+                            // 3. App or Shortcut (workspace, hotseat/dock, or inside a folder)
+                            !intentStr.isNullOrBlank() -> {
+                                val pkg = extractPackageFromIntentUri(intentStr)
+                                if (!pkg.isNullOrBlank()) {
+                                    totalItems++
+                                    when {
+                                        container == -101 -> {
+                                            // Hotseat / Dock: Launcher3 stores hotseat slot in `screen` (0..7)
+                                            val slot = screen.coerceIn(0, 7)
+                                            if (dockSlots[slot].isEmpty() && !dockSlots.contains(pkg)) {
+                                                dockSlots[slot] = pkg
+                                            } else if (!dockSlots.contains(pkg) && !dockOverflow.contains(pkg)) {
+                                                dockOverflow.add(pkg)
+                                            }
+                                        }
+                                        container == -100 -> {
+                                            val orderKey = cellY * 100 + cellX
+                                            val list = workspaceAppsByScreen.getOrPut(screen) { mutableListOf() }
+                                            if (list.none { it.second == pkg }) {
+                                                list.add(orderKey to pkg)
+                                            }
+                                        }
+                                        container > 0 -> {
+                                            // Child app inside a folder!
+                                            val list = folderChildren.getOrPut(container) { mutableListOf() }
+                                            if (list.none { it.second == pkg }) {
+                                                list.add(rank to pkg)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -591,34 +720,136 @@ object LauncherBackupManager {
                 }
             }
 
-            val layoutObj = if (pagesMap.isNotEmpty() || dockList.isNotEmpty()) {
-                val pages = pagesMap.values.filter { it.isNotEmpty() }
+            if (totalItems == 0) return null
+
+            // Fill any dock overflow into open slots
+            dockOverflow.forEach { pkg ->
+                val freeIdx = dockSlots.indexOfFirst { it.isEmpty() }
+                if (freeIdx >= 0) dockSlots[freeIdx] = pkg
+            }
+
+            // Remap sparse Launcher3 screen IDs (e.g., 0, 2, 5) to contiguous 0-based page indices
+            // so apps, folders, and widgets stay 100% aligned on the exact same pages!
+            val allScreens = sortedSetOf<Int>().apply {
+                addAll(workspaceAppsByScreen.keys)
+                foldersById.values.filter { it.container == -100 }.forEach { add(it.screen) }
+                widgetRows.forEach { add(it.screen) }
+            }
+            val screenToPage = allScreens.withIndex().associate { (idx, s) -> s to idx }
+            val pageCount = allScreens.size.coerceAtLeast(1)
+
+            val pagesList = List(pageCount) { pageIdx ->
+                val origScreen = allScreens.elementAtOrNull(pageIdx)
+                if (origScreen != null) {
+                    workspaceAppsByScreen[origScreen]
+                        ?.sortedBy { it.first }
+                        ?.map { it.second }
+                        ?.distinct()
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+            }
+
+            val foldersJson = JSONArray()
+            foldersById.values
+                .sortedWith(compareBy<FolderMeta> { it.screen }.thenBy { it.cellY }.thenBy { it.cellX })
+                .forEach { meta ->
+                    val children = folderChildren[meta.id]
+                        ?.sortedBy { it.first }
+                        ?.map { it.second }
+                        ?.distinct()
+                        .orEmpty()
+                    if (children.isNotEmpty()) {
+                        val mappedPage = if (meta.container == -100) {
+                            screenToPage[meta.screen] ?: 0
+                        } else {
+                            0
+                        }
+                        foldersJson.put(
+                            JSONObject().apply {
+                                put("id", "lc_folder_${meta.id}")
+                                put("title", meta.title)
+                                put("pageIndex", mappedPage)
+                                put("packages", JSONArray(children))
+                            },
+                        )
+                    }
+                }
+
+            val widgetsArr = JSONArray()
+            widgetRows
+                .sortedWith(compareBy<WidgetRow> { it.screen }.thenBy { it.cellY }.thenBy { it.cellX })
+                .forEach { w ->
+                    val mappedPage = screenToPage[w.screen] ?: 0
+                    val offX = (w.cellX.toFloat() / 4f).coerceIn(0f, 0.75f)
+                    val offY = (w.cellY.toFloat() / 5f).coerceIn(0f, 0.85f)
+                    widgetsArr.put(
+                        JSONObject().apply {
+                            put("appWidgetId", -1)
+                            put("providerComponent", w.provider)
+                            put("label", w.provider.substringAfterLast('.').ifBlank { "Widget" })
+                            put("heightDp", (w.spanY * 84).coerceIn(96, 360))
+                            put("paneIndex", mappedPage % 2)
+                            put("spanFullWidth", w.spanX >= 4)
+                            put("pageIndex", mappedPage)
+                            put("placeAtBottom", w.cellY >= 3)
+                            put("spanCols", w.spanX.coerceIn(1, 8))
+                            put("spanRows", w.spanY.coerceIn(1, 5))
+                            put("offsetXFraction", offX.toDouble())
+                            put("offsetYFraction", offY.toDouble())
+                        },
+                    )
+                }
+
+            val hasDock = dockSlots.any { it.isNotEmpty() }
+            val hasPages = pagesList.any { it.isNotEmpty() }
+            val hasFolders = foldersJson.length() > 0
+
+            val layoutObj = if (hasDock || hasPages || hasFolders) {
                 JSONObject().apply {
-                    if (dockList.isNotEmpty()) put("dockPackages", JSONArray(dockList))
-                    if (pages.isNotEmpty()) {
-                        put("coverHomePages", JSONArray(pages.map { JSONArray(it) }))
-                        put("unfoldedHomePages", JSONArray(pages.map { JSONArray(it) }))
+                    if (hasDock) put("dockPackages", JSONArray(dockSlots))
+                    if (hasPages) {
+                        put("coverHomePages", JSONArray(pagesList.map { JSONArray(it) }))
+                        put("unfoldedHomePages", JSONArray(pagesList.map { JSONArray(it) }))
+                    }
+                    if (hasFolders) {
+                        put("homeFolders", foldersJson)
                     }
                 }
             } else {
                 null
             }
-            layoutObj to widgetsArr.takeIf { it.length() > 0 }
+
+            ParsedLawnchairDb(
+                layoutJson = layoutObj,
+                widgetsJson = widgetsArr.takeIf { it.length() > 0 },
+                totalItems = totalItems,
+            )
         } catch (_: Exception) {
-            null to null
+            null
         } finally {
             runCatching { tempFile.delete() }
         }
     }
 
-    private fun extractPackageFromIntentUri(intentUri: String): String? {
-        val compMatch = Regex("component=([^/;\"]+/)").find(intentUri)
-        if (compMatch != null) {
-            return compMatch.groupValues[1].removeSuffix("/")
+    internal fun extractPackageFromIntentUri(intentUri: String): String? {
+        val normalized = intentUri.replace("%2F", "/").replace("%2f", "/")
+        // Try Android's native Intent URI parser first (handles all Launcher3/Lawnchair intent formats)
+        runCatching {
+            val parsed = Intent.parseUri(intentUri, 0)
+            val fromComponent = parsed.component?.packageName?.takeIf { it.isNotBlank() }
+            if (fromComponent != null) return fromComponent
+            val fromPkg = parsed.`package`?.takeIf { it.isNotBlank() }
+            if (fromPkg != null) return fromPkg
         }
-        val pkgMatch = Regex("package=([^;\"]+)").find(intentUri)
+        val compMatch = Regex("component=([^/;\"]+)/").find(normalized)
+        if (compMatch != null) {
+            return compMatch.groupValues[1].trim()
+        }
+        val pkgMatch = Regex("package=([^;\"]+)").find(normalized)
         if (pkgMatch != null) {
-            return pkgMatch.groupValues[1]
+            return pkgMatch.groupValues[1].trim()
         }
         return null
     }

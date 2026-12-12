@@ -461,7 +461,7 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    val dropWidget: (Int, Int, Int, Boolean) -> Unit = { widgetId, targetPage, targetPane, placeAtBottom ->
+    val dropWidget: (Int, Int, Int, Float, Float) -> Unit = { widgetId, targetPage, targetPane, offsetXFraction, offsetYFraction ->
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
@@ -472,7 +472,9 @@ fun ExpressiveFoldableHome(
                             widgetId = widgetId,
                             targetPage = targetPage,
                             targetPane = targetPane,
-                            placeAtBottom = placeAtBottom,
+                            placeAtBottom = offsetYFraction >= 0.5f,
+                            offsetXFraction = offsetXFraction,
+                            offsetYFraction = offsetYFraction,
                         ),
                     )
                 },
@@ -491,19 +493,35 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    val toggleWidgetTopBottom: (Int) -> Unit = { widgetId ->
+    val removeAppFromFolder: (String, String) -> Unit = { folderId, pkg ->
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    cur.copy(
-                        pinnedWidgets = cur.pinnedWidgets.map {
-                            if (it.appWidgetId == widgetId) it.copy(placeAtBottom = !it.placeAtBottom) else it
-                        },
-                    )
+                    val updated = cur.homeFolders.mapNotNull { folder ->
+                        if (folder.id != folderId) {
+                            folder
+                        } else {
+                            val remaining = folder.packages.filterNot { it == pkg }
+                            if (remaining.isEmpty()) null else folder.copy(packages = remaining)
+                        }
+                    }
+                    cur.copy(homeFolders = updated)
                 },
             )
         }
+    }
+
+    val deleteFolder: (String) -> Unit = { folderId ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    cur.copy(homeFolders = cur.homeFolders.filterNot { it.id == folderId })
+                },
+            )
+        }
+        Toast.makeText(context, "Folder removed", Toast.LENGTH_SHORT).show()
     }
 
     val moveWidgetPage: (Int, Int) -> Unit = { widgetId, delta ->
@@ -808,7 +826,8 @@ fun ExpressiveFoldableHome(
                                 val widgetId = dragState.draggingWidgetId!!
                                 val toRemove = dragState.hoveredOverRemove
                                 val paneIdx = dragState.hoveredPaneIndex
-                                val placeBottom = dragState.hoveredPlaceAtBottom
+                                val offsetX = dragState.hoveredWidgetXFraction
+                                val offsetY = dragState.hoveredWidgetYFraction
                                 val isSplitPages = latestScreenState.isLargeScreen &&
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
                                         latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
@@ -820,7 +839,7 @@ fun ExpressiveFoldableHome(
                                     latestRemoveWidget(widgetId)
                                     Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    latestDropWidget(widgetId, resolvedPage, paneIdx, placeBottom)
+                                    latestDropWidget(widgetId, resolvedPage, paneIdx, offsetX, offsetY)
                                 }
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -837,14 +856,15 @@ fun ExpressiveFoldableHome(
                                 change.consume()
                                 val item = dragState.draggingPickerWidget!!
                                 val paneIdx = dragState.hoveredPaneIndex
-                                val placeBottom = dragState.hoveredPlaceAtBottom
+                                val offsetX = dragState.hoveredWidgetXFraction
+                                val offsetY = dragState.hoveredWidgetYFraction
                                 val isSplitPages = latestScreenState.isLargeScreen &&
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
                                         latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
                                 val resolvedPage = dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
                                 dragState.clear()
 
-                                latestAddWidgetAt(item, resolvedPage, paneIdx, placeBottom)
+                                latestAddWidgetAt(item, resolvedPage, paneIdx, offsetX, offsetY)
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -1006,7 +1026,6 @@ fun ExpressiveFoldableHome(
                             onActivePageChanged = { activeHomePage = it },
                             onDropWidget = dropWidget,
                             onMoveWidgetOrder = moveWidgetOrder,
-                            onToggleWidgetTopBottom = toggleWidgetTopBottom,
                             onMoveWidgetPage = moveWidgetPage,
                             onSwapWidgetPane = swapWidgetPane,
                             onResizeWidget = resizeWidget,
@@ -1017,6 +1036,8 @@ fun ExpressiveFoldableHome(
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
+                            onRemoveAppFromFolder = removeAppFromFolder,
+                            onDeleteFolder = deleteFolder,
                             onEnterOverview = { isOverviewMode = true },
                             onExitOverview = { isOverviewMode = false },
                             onLaunchAppPair = triggerAppPair,
@@ -1072,7 +1093,6 @@ fun ExpressiveFoldableHome(
                             onActivePageChanged = { activeHomePage = it },
                             onDropWidget = dropWidget,
                             onMoveWidgetOrder = moveWidgetOrder,
-                            onToggleWidgetTopBottom = toggleWidgetTopBottom,
                             onMoveWidgetPage = moveWidgetPage,
                             onSwapWidgetPane = swapWidgetPane,
                             onResizeWidget = resizeWidget,
@@ -1083,6 +1103,8 @@ fun ExpressiveFoldableHome(
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
+                            onRemoveAppFromFolder = removeAppFromFolder,
+                            onDeleteFolder = deleteFolder,
                             onEnterOverview = { isOverviewMode = true },
                             onExitOverview = { isOverviewMode = false },
                             onLaunchAppPair = triggerAppPair,
@@ -1114,7 +1136,6 @@ fun ExpressiveFoldableHome(
                     onActivePageChanged = { activeHomePage = it },
                     onDropWidget = dropWidget,
                     onMoveWidgetOrder = moveWidgetOrder,
-                    onToggleWidgetTopBottom = toggleWidgetTopBottom,
                     onMoveWidgetPage = moveWidgetPage,
                     onSwapWidgetPane = swapWidgetPane,
                     onResizeWidget = resizeWidget,
@@ -1125,6 +1146,8 @@ fun ExpressiveFoldableHome(
                     onToggleDockPin = toggleDockPin,
                     onToggleHomePin = toggleHomePin,
                     onHideApp = hideApp,
+                    onRemoveAppFromFolder = removeAppFromFolder,
+                    onDeleteFolder = deleteFolder,
                     onEnterOverview = { isOverviewMode = true },
                     onExitOverview = { isOverviewMode = false },
                     onLaunchAppPair = triggerAppPair,
@@ -1323,16 +1346,13 @@ fun ExpressiveFoldableHome(
                                 cur.copy(
                                     coverHomePages = listOf(defaults.take(12)),
                                     unfoldedHomePages = listOf(defaults.take(12)),
+                                    homeFolders = emptyList(),
                                     dockPackages = defaults.take(6),
                                 )
                             },
                         )
                     }
                     Toast.makeText(context, "Home & dock order reset", Toast.LENGTH_SHORT).show()
-                },
-                onOpenWidgetPicker = {
-                    isSettingsOpen = false
-                    isWidgetPickerOpen = true
                 },
                 onTryFoldAnimation = {
                     isSettingsOpen = false

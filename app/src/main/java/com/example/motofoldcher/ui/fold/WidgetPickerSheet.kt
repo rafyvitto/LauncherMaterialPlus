@@ -39,6 +39,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -434,16 +437,19 @@ fun rememberLauncherWidgetController(): LauncherWidgetController {
 fun rememberWidgetAdder(
     controller: LauncherWidgetController,
     onWidgetPinned: (PinnedWidgetEntry) -> Unit,
-): (AvailableWidgetItem, Int, Int, Boolean) -> Unit {
+): (AvailableWidgetItem, Int, Int, Float, Float) -> Unit {
     val context = LocalContext.current
     val latestOnWidgetPinned by rememberUpdatedState(onWidgetPinned)
     var pendingItem by remember { mutableStateOf<AvailableWidgetItem?>(null) }
     var pendingWidgetId by remember { mutableStateOf(-1) }
     var pendingPage by remember { mutableIntStateOf(0) }
     var pendingPane by remember { mutableIntStateOf(0) }
-    var pendingBottom by remember { mutableStateOf(false) }
+    var pendingOffsetX by remember { mutableFloatStateOf(0f) }
+    var pendingOffsetY by remember { mutableFloatStateOf(0f) }
 
-    fun finalize(item: AvailableWidgetItem, widgetId: Int, page: Int, pane: Int, bottom: Boolean) {
+    fun finalize(item: AvailableWidgetItem, widgetId: Int, page: Int, pane: Int, offsetX: Float, offsetY: Float) {
+        val clampedX = offsetX.coerceIn(0f, 1f)
+        val clampedY = offsetY.coerceIn(0f, 1f)
         latestOnWidgetPinned(
             PinnedWidgetEntry(
                 appWidgetId = widgetId,
@@ -452,9 +458,11 @@ fun rememberWidgetAdder(
                 heightDp = item.defaultHeightDp,
                 paneIndex = pane.coerceIn(0, 1),
                 pageIndex = page.coerceAtLeast(0),
-                placeAtBottom = bottom,
+                placeAtBottom = clampedY >= 0.5f,
                 spanCols = item.defaultCols.coerceIn(1, 8),
                 spanRows = item.defaultRows.coerceIn(1, 5),
+                offsetXFraction = clampedX,
+                offsetYFraction = clampedY,
             ),
         )
     }
@@ -466,13 +474,14 @@ fun rememberWidgetAdder(
         val id = pendingWidgetId
         val page = pendingPage
         val pane = pendingPane
-        val bottom = pendingBottom
+        val offsetX = pendingOffsetX
+        val offsetY = pendingOffsetY
         pendingItem = null
         pendingWidgetId = -1
         if (item == null || id == -1) return@rememberLauncherForActivityResult
 
         if (result.resultCode == Activity.RESULT_OK) {
-            finalize(item, id, page, pane, bottom)
+            finalize(item, id, page, pane, offsetX, offsetY)
         } else {
             controller.deleteId(id)
             Toast.makeText(context, "Widget permission denied", Toast.LENGTH_SHORT).show()
@@ -480,7 +489,7 @@ fun rememberWidgetAdder(
     }
 
     return remember(controller, bindLauncher) {
-        { item: AvailableWidgetItem, targetPage: Int, targetPane: Int, placeAtBottom: Boolean ->
+        { item: AvailableWidgetItem, targetPage: Int, targetPane: Int, offsetXFraction: Float, offsetYFraction: Float ->
             val widgetId = controller.allocateId()
             val bound = try {
                 controller.appWidgetManager.bindAppWidgetIdIfAllowed(
@@ -492,13 +501,14 @@ fun rememberWidgetAdder(
             }
 
             if (bound) {
-                finalize(item, widgetId, targetPage, targetPane, placeAtBottom)
+                finalize(item, widgetId, targetPage, targetPane, offsetXFraction, offsetYFraction)
             } else {
                 pendingItem = item
                 pendingWidgetId = widgetId
                 pendingPage = targetPage
                 pendingPane = targetPane
-                pendingBottom = placeAtBottom
+                pendingOffsetX = offsetXFraction
+                pendingOffsetY = offsetYFraction
                 val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, item.providerInfo.provider)
@@ -537,14 +547,14 @@ fun HostedWidgetCard(
     dragHapticsEnabled: Boolean,
     isUnfoldedSplit: Boolean,
     onEnterEditMode: () -> Unit,
-    onDropWidget: (widgetId: Int, targetPane: Int, placeAtBottom: Boolean) -> Unit,
+    onDropWidget: (widgetId: Int, targetPane: Int, offsetXFraction: Float, offsetYFraction: Float) -> Unit,
     onMoveOrder: (Int) -> Unit,
-    onToggleTopBottom: () -> Unit,
     onMovePage: (Int) -> Unit,
     onSwapPane: () -> Unit,
     onResize: (Int) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
+    containerWidthPx: Float = 0f,
     maxCols: Int = 4,
     maxRows: Int = 5,
     cellRowHeightDp: Int = 88,
@@ -631,10 +641,10 @@ fun HostedWidgetCard(
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (containerWidthPx > 40f) Modifier.wrapContentSize() else Modifier.fillMaxWidth())
             .padding(horizontal = outerPad, vertical = outerPad / 2)
             .onSizeChanged { size ->
-                if (size.width > 0) measuredWidthPx = size.width.toFloat()
+                if (containerWidthPx <= 40f && size.width > 0) measuredWidthPx = size.width.toFloat()
             }
             .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .then(
@@ -671,7 +681,11 @@ fun HostedWidgetCard(
                 },
             ),
     ) {
-        val availableWidthPx = measuredWidthPx.takeIf { it > 40f } ?: with(density) { 320.dp.toPx() }
+        val outerPadPx = with(density) { (outerPad * 2).toPx() }
+        val rawAvailableWidthPx = containerWidthPx.takeIf { it > 40f }
+            ?: measuredWidthPx.takeIf { it > 40f }
+            ?: with(density) { 320.dp.toPx() }
+        val availableWidthPx = (rawAvailableWidthPx - outerPadPx).coerceAtLeast(72f)
         val cellWidthPx = (availableWidthPx / safeMaxCols).coerceAtLeast(48f)
         val cellHeightPx = with(density) { safeRowHeight.dp.toPx().coerceAtLeast(64f) }
 
@@ -691,18 +705,19 @@ fun HostedWidgetCard(
             (if (activeEdge != null && dragPreviewHeightPx > 0f) dragPreviewHeightPx else committedHeightPx).toDp()
         }
         val committedWidthDp = with(density) { committedWidthPx.toDp() }
+        val availableWidthDp = with(density) { availableWidthPx.toDp() }
         val displayCols = if (activeEdge != null) previewCols else committedCols
         val displayRows = if (activeEdge != null) previewRows else committedRows
 
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.wrapContentWidth(),
             horizontalAlignment = Alignment.Start,
         ) {
             // Compact Lawnchair 16-dev floating toolbar above the resize frame
             if (isResizing) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .widthIn(min = committedWidthDp.coerceAtLeast(210.dp), max = availableWidthDp)
                         .padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -750,19 +765,6 @@ fun HostedWidgetCard(
                                 onDismissRequest = { showOverflowMenu = false },
                             ) {
                                 if (allowMove) {
-                                    DropdownMenuItem(
-                                        leadingIcon = {
-                                            Icon(
-                                                if (entry.placeAtBottom) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                                contentDescription = null,
-                                            )
-                                        },
-                                        text = { Text(if (entry.placeAtBottom) "Move to top of page" else "Move to bottom of page") },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            onToggleTopBottom()
-                                        },
-                                    )
                                     if (isUnfoldedSplit) {
                                         DropdownMenuItem(
                                             leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
@@ -872,7 +874,7 @@ fun HostedWidgetCard(
             val handleHitRadiusPx = with(density) { 46.dp.toPx() }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .wrapContentSize()
                     .then(
                         if (isResizing && allowResize) {
                             Modifier.pointerInput(
@@ -987,10 +989,11 @@ fun HostedWidgetCard(
                         },
                     ),
             ) {
-                // Use fillMaxWidth(committedWidthFraction) so widgets NEVER squish while swiping pages!
+                // Size directly from unclipped pane width so widgets NEVER squish while swiping pages
+                // and only occupy their own bounds for free screen positioning!
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(committedWidthFraction)
+                        .width(committedWidthDp)
                         .height(committedHeightDp.dp),
                 ) {
                     Surface(
@@ -1070,14 +1073,15 @@ fun HostedWidgetCard(
                                             } else if (dragState.draggingWidgetId == entry.appWidgetId) {
                                                 val toRemove = dragState.hoveredOverRemove
                                                 val dropPane = dragState.hoveredPaneIndex
-                                                val dropBottom = dragState.hoveredPlaceAtBottom
+                                                val dropX = dragState.hoveredWidgetXFraction
+                                                val dropY = dragState.hoveredWidgetYFraction
                                                 dragState.clear()
                                                 if (toRemove) {
                                                     controller.deleteId(entry.appWidgetId)
                                                     latestOnRemove()
                                                     Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
                                                 } else {
-                                                    latestOnDropWidget(entry.appWidgetId, dropPane, dropBottom)
+                                                    latestOnDropWidget(entry.appWidgetId, dropPane, dropX, dropY)
                                                 }
                                                 if (latestDragHaptics) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1216,18 +1220,9 @@ fun HostedWidgetCard(
                                 Icon(Icons.Default.Edit, contentDescription = "Edit widget", modifier = Modifier.size(16.dp))
                             }
                         }
-                        if (allowMove) {
-                            IconButton(onClick = onToggleTopBottom, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = if (entry.placeAtBottom) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                    contentDescription = if (entry.placeAtBottom) "Move to top" else "Move to bottom",
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                            if (isUnfoldedSplit) {
-                                IconButton(onClick = onSwapPane, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Default.SwapHoriz, contentDescription = "Move to other half", modifier = Modifier.size(16.dp))
-                                }
+                        if (allowMove && isUnfoldedSplit) {
+                            IconButton(onClick = onSwapPane, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.SwapHoriz, contentDescription = "Move to other half", modifier = Modifier.size(16.dp))
                             }
                         }
                         IconButton(

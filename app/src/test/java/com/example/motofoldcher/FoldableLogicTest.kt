@@ -15,6 +15,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
@@ -25,7 +26,9 @@ import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.decodeDockSlots
+import com.rafyvitto.MotoFoldcher.fold.decodeHomePages
 import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
+import com.rafyvitto.MotoFoldcher.fold.encodeHomePages
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
@@ -651,5 +654,85 @@ class FoldableLogicTest {
         assertEquals(HomeButtonAction.APP_DRAWER, restored.homeButtonAction)
         assertFalse(restored.swipeUpAnywhere)
         assertEquals(1.35f, restored.gestureSensitivity, 0.01f)
+    }
+
+    @Test
+    fun homeFoldersAndFreeWidgetCoords_roundTripPrefsAndBackupJson() {
+        val folder = HomeFolderEntry(
+            id = "lc_42",
+            title = "Social | Chat",
+            pageIndex = 1,
+            packages = listOf("com.whatsapp", "com.instagram.android", "com.discord"),
+        )
+        val decodedFolder = HomeFolderEntry.decode(folder.encode())
+        assertNotNull(decodedFolder)
+        assertEquals("lc_42", decodedFolder!!.id)
+        assertEquals("Social   Chat", decodedFolder.title)
+        assertEquals(1, decodedFolder.pageIndex)
+        assertEquals(listOf("com.whatsapp", "com.instagram.android", "com.discord"), decodedFolder.packages)
+
+        val freeWidget = PinnedWidgetEntry(
+            appWidgetId = 77,
+            providerComponent = "com.google.android.deskclock/.ClockWidget",
+            label = "Clock",
+            heightDp = 176,
+            paneIndex = 0,
+            pageIndex = 0,
+            placeAtBottom = false,
+            spanCols = 2,
+            spanRows = 2,
+            offsetXFraction = 0.62f,
+            offsetYFraction = 0.34f,
+        )
+        val decodedWidget = PinnedWidgetEntry.decode(freeWidget.encode())
+        assertNotNull(decodedWidget)
+        assertEquals(0.62f, decodedWidget!!.offsetXFraction, 0.01f)
+        assertEquals(0.34f, decodedWidget.offsetYFraction, 0.01f)
+
+        // Intermediate empty icon pages (e.g. widget-only page 1) are preserved in prefs and backup JSON
+        val sparsePages = listOf(listOf("com.page0"), emptyList(), listOf("com.page2"))
+        assertEquals(sparsePages, decodeHomePages(encodeHomePages(sparsePages)))
+
+        val original = LauncherSettings(
+            coverHomePages = sparsePages,
+            homeFolders = listOf(folder),
+            pinnedWidgets = listOf(freeWidget),
+        )
+        val layoutJson = LauncherBackupManager.encodeLayoutAndIconsJson(original)
+        val restoredLayout = LauncherBackupManager.applyLayoutAndIconsJson(LauncherSettings(), layoutJson)
+        assertEquals(sparsePages, restoredLayout.coverHomePages)
+        assertEquals(1, restoredLayout.homeFolders.size)
+        assertEquals("lc_42", restoredLayout.homeFolders[0].id)
+        assertEquals(1, restoredLayout.homeFolders[0].pageIndex)
+        assertEquals(listOf("com.whatsapp", "com.instagram.android", "com.discord"), restoredLayout.homeFolders[0].packages)
+
+        val restoredWidgets = LauncherBackupManager.decodeWidgetsJson(
+            LauncherBackupManager.encodeWidgetsJson(listOf(freeWidget)),
+        )
+        assertEquals(1, restoredWidgets.size)
+        assertEquals(0.62f, restoredWidgets[0].offsetXFraction, 0.01f)
+        assertEquals(0.34f, restoredWidgets[0].offsetYFraction, 0.01f)
+    }
+
+    @Test
+    fun extractPackageFromIntentUri_handlesLawnchairEncodedAndStandardIntents() {
+        assertEquals(
+            "com.google.android.gm",
+            LauncherBackupManager.extractPackageFromIntentUri(
+                "#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;component=com.google.android.gm/.ConversationListActivityGmail;end",
+            ),
+        )
+        assertEquals(
+            "com.spotify.music",
+            LauncherBackupManager.extractPackageFromIntentUri(
+                "#Intent;action=android.intent.action.MAIN;component=com.spotify.music%2F.MainActivity;end",
+            ),
+        )
+        assertEquals(
+            "com.whatsapp",
+            LauncherBackupManager.extractPackageFromIntentUri(
+                "#Intent;action=android.intent.action.MAIN;package=com.whatsapp;end",
+            ),
+        )
     }
 }
