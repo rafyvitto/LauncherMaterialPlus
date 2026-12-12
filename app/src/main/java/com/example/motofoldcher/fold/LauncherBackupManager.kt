@@ -777,25 +777,41 @@ object LauncherBackupManager {
                     }
                 }
 
+            val detectedCols = maxOf(
+                4,
+                widgetRows.maxOfOrNull { it.cellX + it.spanX } ?: 4,
+            )
+            val detectedRows = maxOf(
+                5,
+                widgetRows.maxOfOrNull { it.cellY + it.spanY } ?: 5,
+            )
+
             val widgetsArr = JSONArray()
             widgetRows
                 .sortedWith(compareBy<WidgetRow> { it.screen }.thenBy { it.cellY }.thenBy { it.cellX })
                 .forEach { w ->
                     val mappedPage = screenToPage[w.screen] ?: 0
-                    val offX = (w.cellX.toFloat() / 4f).coerceIn(0f, 0.75f)
-                    val offY = (w.cellY.toFloat() / 5f).coerceIn(0f, 0.85f)
+                    val scaledSpanRows = if (detectedRows > 5) {
+                        ((w.spanY.toFloat() * 5f) / detectedRows.toFloat()).toInt().coerceIn(1, 5)
+                    } else {
+                        w.spanY.coerceIn(1, 5)
+                    }
+                    val maxFreeX = (detectedCols - w.spanX).coerceAtLeast(1)
+                    val maxFreeY = (detectedRows - w.spanY).coerceAtLeast(1)
+                    val offX = (w.cellX.toFloat() / maxFreeX.toFloat()).coerceIn(0f, 1f)
+                    val offY = (w.cellY.toFloat() / maxFreeY.toFloat()).coerceIn(0f, 1f)
                     widgetsArr.put(
                         JSONObject().apply {
                             put("appWidgetId", -1)
                             put("providerComponent", w.provider)
                             put("label", w.provider.substringAfterLast('.').ifBlank { "Widget" })
-                            put("heightDp", (w.spanY * 84).coerceIn(96, 360))
+                            put("heightDp", (scaledSpanRows * 84).coerceIn(96, 360))
                             put("paneIndex", mappedPage % 2)
-                            put("spanFullWidth", w.spanX >= 4)
+                            put("spanFullWidth", w.spanX >= detectedCols)
                             put("pageIndex", mappedPage)
-                            put("placeAtBottom", w.cellY >= 3)
+                            put("placeAtBottom", offY >= 0.5f)
                             put("spanCols", w.spanX.coerceIn(1, 8))
-                            put("spanRows", w.spanY.coerceIn(1, 5))
+                            put("spanRows", scaledSpanRows)
                             put("offsetXFraction", offX.toDouble())
                             put("offsetYFraction", offY.toDouble())
                         },

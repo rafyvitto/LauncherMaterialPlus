@@ -555,6 +555,7 @@ fun HostedWidgetCard(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
     containerWidthPx: Float = 0f,
+    maxAllowedHeightDp: Int = 560,
     maxCols: Int = 4,
     maxRows: Int = 5,
     cellRowHeightDp: Int = 88,
@@ -603,7 +604,7 @@ fun HostedWidgetCard(
 
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
-    val safeRowHeight = cellRowHeightDp.coerceIn(72, 120)
+    val safeRowHeight = cellRowHeightDp.coerceIn(52, 120)
 
     // AppWidgetProviderInfo.minResizeWidth/minResizeHeight are in PIXELS — convert to DP first!
     val minCols = remember(providerInfo, safeMaxCols, density.density) {
@@ -618,7 +619,7 @@ fun HostedWidgetCard(
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
     val committedRows = entry.spanRows.coerceIn(minRows, safeMaxRows)
     val committedWidthFraction = (committedCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
-    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 560)
+    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, maxAllowedHeightDp.coerceAtLeast(72))
     val committedHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
 
     // Smooth, stationary-coordinate drag preview state (never oscillates handles!)
@@ -998,10 +999,10 @@ fun HostedWidgetCard(
                 ) {
                     Surface(
                         shape = shape,
-                        color = when {
-                            widgetShowBackground -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
-                            spec.glass -> Color.White.copy(alpha = 0.14f)
-                            else -> Color.Transparent
+                        color = if (widgetShowBackground) {
+                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (spec.glass) 0.42f else 0.78f)
+                        } else {
+                            Color.Transparent
                         },
                         border = if (!isResizing && (isEditMode || isBeingDragged)) {
                             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
@@ -1012,7 +1013,12 @@ fun HostedWidgetCard(
                             .fillMaxSize()
                             .alpha(if (isBeingDragged) 0.28f else 1f)
                             .clip(shape)
-                            .glassEdge(shape = shape, enabled = spec.glass && !isResizing, strength = 0.7f, rimAlpha = 0.2f),
+                            .glassEdge(
+                                shape = shape,
+                                enabled = widgetShowBackground && spec.glass && !isResizing,
+                                strength = 0.65f,
+                                rimAlpha = 0.2f,
+                            ),
                     ) {
                         if (providerInfo != null) {
                             val widthDpInt = committedWidthDp.value.roundToInt().coerceAtLeast(72)

@@ -55,7 +55,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -64,6 +63,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -360,7 +360,7 @@ fun LawnchairAppDrawer(
         SurfaceStyleOption.SOLID ->
             drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.82f, 1f))
         SurfaceStyleOption.FROSTED_GLASS ->
-            drawerBaseColor.copy(alpha = (settings.drawerBackgroundAlpha * 0.72f).coerceIn(0.32f, 0.82f))
+            drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.32f, 0.98f))
         SurfaceStyleOption.TRANSPARENT ->
             drawerBaseColor.copy(alpha = 0.14f)
     }
@@ -432,7 +432,10 @@ fun LawnchairAppDrawer(
             }
 
             if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES && query.isBlank()) {
-                val perPane = (effectiveColumns * 4).coerceAtLeast(8)
+                val rowsPerPane = ((configuration.screenHeightDp - 190) / (effectiveIconSize + 44f))
+                    .toInt()
+                    .coerceIn(5, 7)
+                val perPane = (effectiveColumns * rowsPerPane).coerceAtLeast(12)
                 val pages = remember(filteredApps, perPane) {
                     filteredApps.chunked(perPane).ifEmpty { listOf(emptyList()) }
                 }
@@ -441,6 +444,7 @@ fun LawnchairAppDrawer(
 
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 1,
                     modifier = Modifier.weight(1f),
                 ) { spreadIdx ->
                     val firstIdx = spreadIdx * 2
@@ -670,12 +674,12 @@ private fun DrawerTileHost(
     onHideApp: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    var tileBounds by remember { mutableStateOf<Rect?>(null) }
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val canDragOut = settings.allowMovableItems && !settings.lockDesktop
 
     Box(
         modifier = modifier
-            .onGloballyPositioned { coords -> tileBounds = coords.boundsInRoot() }
+            .onGloballyPositioned { coords -> coordsRef[0] = coords }
             .pointerInput(app.packageName, canDragOut) {
                 val touchSlop = viewConfiguration.touchSlop
                 val longPressMs = viewConfiguration.longPressTimeoutMillis
@@ -729,7 +733,8 @@ private fun DrawerTileHost(
                         }
                         if ((change.position - startPos).getDistance() > touchSlop) {
                             change.consume()
-                            val startRoot = tileBounds?.let { it.topLeft + change.position } ?: change.position
+                            val bounds = coordsRef[0]?.takeIf { it.isAttached }?.boundsInRoot()
+                            val startRoot = bounds?.let { it.topLeft + change.position } ?: change.position
                             onDragToHome(startRoot)
                             return@awaitEachGesture
                         }

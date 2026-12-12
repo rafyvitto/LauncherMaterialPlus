@@ -90,6 +90,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -789,9 +790,15 @@ private fun ThemeDesignSettingsContent(
 
         HorizontalDivider()
         Text("Icon pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        var installedPacks by remember { mutableStateOf<List<InstalledIconPack>>(emptyList()) }
+        var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
         LaunchedEffect(Unit) {
-            installedPacks = AppIconCache.discoverInstalledIconPacks(context)
+            if (cachedInstalledIconPacks == null) {
+                val discovered = withContext(Dispatchers.IO) {
+                    AppIconCache.discoverInstalledIconPacks(context)
+                }
+                cachedInstalledIconPacks = discovered
+                installedPacks = discovered
+            }
         }
         IconPackOption.entries
             .filter { it != IconPackOption.CUSTOM_PACK || installedPacks.isNotEmpty() }
@@ -1694,10 +1701,10 @@ private fun SurfaceAppearanceSection(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .width(64.dp)
+                            .width(76.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onSelectTint(tint) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
                     ) {
                         Box(
                             modifier = Modifier
@@ -1728,7 +1735,8 @@ private fun SurfaceAppearanceSection(
                         Text(
                             text = tint.label,
                             style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1751,6 +1759,7 @@ private fun SurfaceAppearanceSection(
     }
 }
 
+private var cachedInstalledIconPacks: List<InstalledIconPack>? = null
 private var cachedGitHubAvatarBitmap: ImageBitmap? = null
 
 private const val GITHUB_REPO_URL = "https://github.com/rafyvitto/MotoFoldCher"
@@ -1888,7 +1897,11 @@ private fun AboutSettingsContent() {
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("GitHub Repository (rafyvitto/MotoFoldCher)")
+                    Text(
+                        text = "GitHub • rafyvitto/MotoFoldCher",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,

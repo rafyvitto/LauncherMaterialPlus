@@ -994,7 +994,7 @@ fun LawnchairWorkspace(
     }
 
     val editingLayout = isOverviewMode && settings.allowMovableItems && !settings.lockDesktop
-    val jiggleAngle = if (editingLayout && !spec.lite) {
+    val jiggleAngleState = if (editingLayout && !spec.lite) {
         rememberInfiniteTransition(label = "jiggle").animateFloat(
             initialValue = -1.4f,
             targetValue = 1.4f,
@@ -1002,6 +1002,7 @@ fun LawnchairWorkspace(
             label = "jiggleDeg",
         )
     } else null
+    val jiggleAngleProvider: () -> Float = remember(jiggleAngleState) { { jiggleAngleState?.value ?: 0f } }
 
     val swipeThresholdPx = with(density) { 36.dp.toPx() }
     var upSwipeAccum by remember { mutableFloatStateOf(0f) }
@@ -1180,7 +1181,7 @@ fun LawnchairWorkspace(
                                     iconSizeDp = settings.iconSizeDp,
                                     transition = transition,
                                     dragState = dragState,
-                                    jiggleAngle = jiggleAngle?.value ?: 0f,
+                                    jiggleAngleProvider = jiggleAngleProvider,
                                     showGridGuides = editingLayout && settings.showEditGridGuides,
                                     paneXStart = 0f,
                                     paneXWidth = 1f,
@@ -1273,7 +1274,7 @@ fun LawnchairWorkspace(
                                 iconSizeDp = (settings.iconSizeDp * 1.15f).coerceAtMost(72f),
                                 transition = transition,
                                 dragState = dragState,
-                                jiggleAngle = jiggleAngle?.value ?: 0f,
+                                jiggleAngleProvider = jiggleAngleProvider,
                                 showGridGuides = editingLayout && settings.showEditGridGuides,
                                 paneXStart = 0f,
                                 paneXWidth = 1f,
@@ -1393,7 +1394,7 @@ fun LawnchairWorkspace(
                                             iconSizeDp = settings.iconSizeDp,
                                             transition = transition,
                                             dragState = dragState,
-                                            jiggleAngle = jiggleAngle?.value ?: 0f,
+                                            jiggleAngleProvider = jiggleAngleProvider,
                                             showGridGuides = editingLayout && settings.showEditGridGuides,
                                             paneXStart = 0f,
                                             paneXWidth = 1f,
@@ -1551,7 +1552,7 @@ fun LawnchairWorkspace(
                                         overviewBorder = overviewBorder,
                                         isOverviewMode = isOverviewMode,
                                         editingLayout = editingLayout,
-                                        jiggleAngle = jiggleAngle?.value ?: 0f,
+                                        jiggleAngleProvider = jiggleAngleProvider,
                                         settings = settings,
                                         transition = transition,
                                         dragState = dragState,
@@ -1600,7 +1601,7 @@ fun LawnchairWorkspace(
                                         overviewBorder = overviewBorder,
                                         isOverviewMode = isOverviewMode,
                                         editingLayout = editingLayout,
-                                        jiggleAngle = jiggleAngle?.value ?: 0f,
+                                        jiggleAngleProvider = jiggleAngleProvider,
                                         settings = settings,
                                         transition = transition,
                                         dragState = dragState,
@@ -1719,16 +1720,45 @@ private fun FreeWidgetLayer(
     val density = LocalDensity.current
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxGridRows.coerceAtLeast(2)
-    val safeRowHeight = cellRowHeightDp.coerceIn(72, 120)
-    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 560)
     val paneWidthPx = paneSize.width.toFloat()
     val paneHeightPx = paneSize.height.toFloat()
+    val paneHeightDp = if (paneHeightPx > 80f) {
+        with(density) { paneHeightPx.toDp().value }
+    } else {
+        (cellRowHeightDp * safeMaxRows).toFloat()
+    }
+    // Derive cell row height directly from this pane's actual laid-out height so stacked widgets never overflow!
+    val safeRowHeight = (paneHeightDp / safeMaxRows).toInt().coerceIn(52, 114)
+    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 560)
+    val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 16f)
+    val widgetPadPx = with(density) { widgetPadDp.dp.toPx() }
+    val gapPx = with(density) { 6.dp.toPx() }
+    val minWidgetHeightPx = with(density) { 76.dp.toPx() }
 
-    var legacyTopIdx = 0
-    var legacyBottomIdx = 0
+    data class PlacedWidget(
+        val entry: PinnedWidgetEntry,
+        val offsetXPx: Int,
+        val offsetYPx: Int,
+        val widthPx: Float,
+        val heightPx: Float,
+        val maxAllowedHeightDp: Int,
+    )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        widgets.forEach { widget ->
+    // Compute collision-free placements respecting each widget's free (x, y) coordinates
+    val placedWidgets = remember(
+        widgets,
+        paneWidthPx,
+        paneHeightPx,
+        safeMaxCols,
+        safeMaxRows,
+        safeRowHeight,
+        widgetPadDp,
+        resizingWidgetId,
+        density.density,
+    ) {
+        var legacyTopIdx = 0
+        var legacyBottomIdx = 0
+        val raw = widgets.mapIndexed { idx, widget ->
             val hasFreeCoords = widget.offsetYFraction >= 0f
             val effectiveX = if (hasFreeCoords) widget.offsetXFraction.coerceIn(0f, 1f) else 0f
             val effectiveY = if (hasFreeCoords) {
@@ -1738,27 +1768,77 @@ private fun FreeWidgetLayer(
             } else {
                 (legacyTopIdx++ * 0.30f).coerceIn(0f, 0.85f)
             }
-
             val committedCols = widget.spanCols.coerceIn(1, safeMaxCols)
             val committedRows = widget.spanRows.coerceIn(1, safeMaxRows)
             val widthFraction = (committedCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
-            val widgetWidthPx = paneWidthPx * widthFraction
-            val widgetHeightPx = with(density) {
-                ((committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp) +
-                    settings.widgetPaddingDp.coerceIn(0f, 16f)).dp.toPx()
-            }
-            val isResizingThis = resizingWidgetId == widget.appWidgetId
-            val toolbarExtraHeightPx = if (isResizingThis) with(density) { 44.dp.toPx() } else 0f
+            val widthPx = paneWidthPx * widthFraction
+            val desiredHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
+            val desiredHeightPx = with(density) { desiredHeightDp.dp.toPx() } + widgetPadPx
+            val maxOffsetX = (paneWidthPx - widthPx).coerceAtLeast(0f)
+            val maxOffsetY = (paneHeightPx - desiredHeightPx).coerceAtLeast(0f)
+            val targetX = if (paneWidthPx > 0f) maxOffsetX * effectiveX else 0f
+            val targetY = if (paneHeightPx > 0f) maxOffsetY * effectiveY else 0f
+            Triple(idx, effectiveY, PlacedWidget(widget, targetX.roundToInt(), targetY.roundToInt(), widthPx, desiredHeightPx, maxCommittedHeightDp))
+        }.sortedWith(compareBy<Triple<Int, Float, PlacedWidget>> { it.second }.thenBy { it.first })
 
-            val maxOffsetX = (paneWidthPx - widgetWidthPx).coerceAtLeast(0f)
-            val maxOffsetY = (paneHeightPx - widgetHeightPx - toolbarExtraHeightPx).coerceAtLeast(0f)
-            val offsetXPx = if (paneWidthPx > 0f) (maxOffsetX * effectiveX).roundToInt() else 0
-            val offsetYPx = if (paneHeightPx > 0f) (maxOffsetY * effectiveY).roundToInt() else 0
+        val result = ArrayList<PlacedWidget>(raw.size)
+        for ((_, _, candidate) in raw) {
+            val isResizingThis = resizingWidgetId == candidate.entry.appWidgetId
+            val cLeft = candidate.offsetXPx.toFloat()
+            val cRight = cLeft + candidate.widthPx
+            var y = candidate.offsetYPx.toFloat()
+            var h = candidate.heightPx
+
+            // Resolve vertical overlap with any already-placed widget sharing horizontal columns
+            if (paneHeightPx > 80f) {
+                var minAllowedY = 0f
+                for (prev in result) {
+                    val pLeft = prev.offsetXPx.toFloat()
+                    val pRight = pLeft + prev.widthPx
+                    val overlapsX = cLeft < pRight - 4f && pLeft < cRight - 4f
+                    if (overlapsX) {
+                        val prevBottom = prev.offsetYPx + prev.heightPx + gapPx
+                        if (prevBottom > minAllowedY) {
+                            minAllowedY = prevBottom
+                        }
+                    }
+                }
+                if (y < minAllowedY) {
+                    y = minAllowedY
+                }
+                if (y + h > paneHeightPx) {
+                    val available = (paneHeightPx - y).coerceAtLeast(minWidgetHeightPx)
+                    h = available.coerceAtMost(h)
+                    if (y + h > paneHeightPx) {
+                        y = (paneHeightPx - h).coerceAtLeast(0f)
+                    }
+                }
+                if (isResizingThis) {
+                    val toolbarPx = with(density) { 44.dp.toPx() }
+                    y = y.coerceAtMost((paneHeightPx - h - toolbarPx).coerceAtLeast(0f))
+                }
+            }
+            val allowedHeightDp = with(density) { (h - widgetPadPx).coerceAtLeast(72f).toDp().value }.roundToInt()
+            result.add(
+                candidate.copy(
+                    offsetYPx = y.roundToInt().coerceAtLeast(0),
+                    heightPx = h,
+                    maxAllowedHeightDp = allowedHeightDp.coerceIn(72, maxCommittedHeightDp),
+                ),
+            )
+        }
+        result
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        placedWidgets.forEach { placed ->
+            val widget = placed.entry
+            val isResizingThis = resizingWidgetId == widget.appWidgetId
 
             key(widget.appWidgetId) {
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(offsetXPx, offsetYPx) }
+                        .offset { IntOffset(placed.offsetXPx, placed.offsetYPx) }
                         .zIndex(if (isResizingThis) 20f else 2f),
                 ) {
                     HostedWidgetCard(
@@ -1778,9 +1858,10 @@ private fun FreeWidgetLayer(
                         onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                         onRemove = { onRemoveWidget(widget.appWidgetId) },
                         containerWidthPx = paneWidthPx,
+                        maxAllowedHeightDp = placed.maxAllowedHeightDp,
                         maxCols = maxCols,
                         maxRows = maxGridRows,
-                        cellRowHeightDp = cellRowHeightDp,
+                        cellRowHeightDp = safeRowHeight,
                         isResizing = isResizingThis,
                         widgetConfigVersion = widgetConfigVersion,
                         widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
@@ -1813,7 +1894,7 @@ private fun UnfoldedSplitPane(
     overviewBorder: BorderStroke?,
     isOverviewMode: Boolean,
     editingLayout: Boolean,
-    jiggleAngle: Float,
+    jiggleAngleProvider: () -> Float,
     settings: LauncherSettings,
     transition: FoldTransitionState,
     dragState: HomeDragState,
@@ -1874,7 +1955,7 @@ private fun UnfoldedSplitPane(
                     iconSizeDp = settings.iconSizeDp,
                     transition = transition,
                     dragState = dragState,
-                    jiggleAngle = jiggleAngle,
+                    jiggleAngleProvider = jiggleAngleProvider,
                     showGridGuides = editingLayout && settings.showEditGridGuides,
                     paneXStart = paneXStart,
                     paneXWidth = 0.48f,
@@ -2226,7 +2307,7 @@ fun LawnchairDock(
     val dockResolvedColor = when (settings.dockSurfaceStyle) {
         SurfaceStyleOption.MATCH_THEME -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.25f, 1f))
         SurfaceStyleOption.SOLID -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.82f, 1f))
-        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = (settings.dockBackgroundAlpha * 0.65f).coerceIn(0.24f, 0.78f))
+        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.24f, 0.96f))
         SurfaceStyleOption.TRANSPARENT -> Color.Transparent
     }
     val dockContentColor = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE) {
@@ -2653,7 +2734,7 @@ fun HomeIconGridPane(
     iconSizeDp: Float,
     transition: FoldTransitionState,
     dragState: HomeDragState,
-    jiggleAngle: Float,
+    jiggleAngleProvider: () -> Float,
     showGridGuides: Boolean,
     paneXStart: Float,
     paneXWidth: Float,
@@ -2675,7 +2756,7 @@ fun HomeIconGridPane(
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
         userScrollEnabled = !dragState.isDraggingAnything,
         modifier = modifier,
-        contentPadding = PaddingValues(vertical = 4.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
         verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -2696,7 +2777,7 @@ fun HomeIconGridPane(
                     onClick = { onOpenFolder(folder) },
                     modifier = Modifier
                         .foldWaveItemEffect(transition, normX)
-                        .graphicsLayer { rotationZ = jiggleAngle },
+                        .graphicsLayer { rotationZ = jiggleAngleProvider() },
                 )
             }
         }
@@ -2758,7 +2839,7 @@ fun HomeIconGridPane(
                     modifier = Modifier
                         .foldWaveItemEffect(transition, normX)
                         .graphicsLayer {
-                            rotationZ = if (isDragged) 0f else jiggleAngle
+                            rotationZ = if (isDragged) 0f else jiggleAngleProvider()
                             alpha = if (isDragged) 0.22f else 1f
                         },
                 )
@@ -2879,10 +2960,13 @@ private fun HomeFolderTile(
         folder.packages.mapNotNull { appByPkg[it] }.take(4)
     }
     val shape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
-    val bgColor = if (spec.glass) {
-        Color.White.copy(alpha = 0.22f)
+    val bgColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (spec.glass) 0.56f else 0.84f,
+    )
+    val monoTint = if (settings.iconPackMode == IconPackOption.MATERIAL_YOU) {
+        MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
+        MaterialTheme.colorScheme.onSurface
     }
 
     Column(
@@ -2898,9 +2982,10 @@ private fun HomeFolderTile(
                 .size(iconSizeDp.dp)
                 .clip(shape)
                 .background(bgColor)
+                .glassEdge(shape = shape, enabled = spec.glass, strength = 0.65f, rimAlpha = 0.22f)
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = if (spec.glass) 0.35f else 0.18f),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
                     shape = shape,
                 )
                 .padding(5.dp),
@@ -2929,13 +3014,36 @@ private fun HomeFolderTile(
                                         .clip(shape),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    resolved?.fullBitmap?.let { bmp ->
-                                        Image(
-                                            bitmap = bmp,
-                                            contentDescription = app.label,
-                                            filterQuality = FilterQuality.Low,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
+                                    when (settings.iconPackMode) {
+                                        IconPackOption.MATERIAL_YOU, IconPackOption.MONOCHROME_INK -> {
+                                            if (resolved?.monochromeBitmap != null) {
+                                                Image(
+                                                    bitmap = resolved.monochromeBitmap,
+                                                    contentDescription = app.label,
+                                                    colorFilter = ColorFilter.tint(monoTint),
+                                                    filterQuality = FilterQuality.Low,
+                                                    modifier = Modifier.fillMaxSize(0.82f),
+                                                )
+                                            } else if (resolved?.fullBitmap != null) {
+                                                Image(
+                                                    bitmap = resolved.fullBitmap,
+                                                    contentDescription = app.label,
+                                                    colorFilter = GrayscaleColorFilter,
+                                                    filterQuality = FilterQuality.Low,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                        }
+                                        else -> {
+                                            resolved?.fullBitmap?.let { bmp ->
+                                                Image(
+                                                    bitmap = bmp,
+                                                    contentDescription = app.label,
+                                                    filterQuality = FilterQuality.Low,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             } else {
@@ -3116,6 +3224,7 @@ fun FastAppIconTile(
     interactive: Boolean = true,
     iconPackMode: IconPackOption = IconPackOption.SYSTEM,
     customIconPackPackage: String = "",
+    showGlassEdge: Boolean = false,
 ) {
     val spec = LocalThemeSpec.current
     val resolved = rememberResolvedAppIcon(
@@ -3150,7 +3259,13 @@ fun FastAppIconTile(
                 .size(iconSizeDp.dp)
                 .clip(shape)
                 .background(tileBg)
-                .glassEdge(shape = shape, enabled = spec.glass, strength = 0.55f, rimAlpha = 0.14f),
+                .then(
+                    if (showGlassEdge && spec.glass) {
+                        Modifier.glassEdge(shape = shape, enabled = true, strength = 0.55f, rimAlpha = 0.14f)
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             when (iconPackMode) {

@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -100,9 +101,15 @@ fun FoldPreviewHeader(
     transitionStyle: FoldTransitionStyle,
     onTryOnHome: () -> Unit,
     modifier: Modifier = Modifier,
+    previewTime: State<Float>? = null,
 ) {
-    val time by rememberFoldPreviewTime()
-    val isFolded = time < 0.20f || time > 0.80f
+    val timeState = previewTime ?: rememberFoldPreviewTime()
+    val isFolded by remember(timeState) {
+        derivedStateOf {
+            val t = timeState.value
+            t < 0.20f || t > 0.80f
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -116,7 +123,7 @@ fun FoldPreviewHeader(
             FoldPreview(
                 option = homeLayout,
                 animation = transitionStyle,
-                timeValue = time,
+                timeProvider = { timeState.value },
                 modifier = Modifier
                     .fillMaxWidth(0.76f)
                     .aspectRatio(1.45f),
@@ -148,26 +155,26 @@ fun FoldPreviewHeader(
 
 /**
  * Animated schematic foldable device preview for any [FoldOption].
- * Fixed half is drawn on the right (standard book-style upright orientation),
- * moving half unfolds to the left.
+ * Reads animation time strictly inside the Draw phase ([Canvas]) so parent
+ * composables never recompose on animation frames.
  */
 @Composable
 fun FoldPreview(
     option: FoldOption,
     modifier: Modifier = Modifier,
     animation: FoldTransitionStyle? = null,
-    timeValue: Float? = null,
+    timeProvider: (() -> Float)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val painter = remember(scheme) { FoldPreviewPainter(scheme) }
-    val ownTime by rememberFoldPreviewTime()
-    val t = timeValue ?: ownTime
+    val fallbackTime = if (timeProvider == null) rememberFoldPreviewTime() else null
 
     Canvas(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.Transparent),
     ) {
+        val t = timeProvider?.invoke() ?: fallbackTime?.value ?: 0f
         painter.draw(this, option, animation, t)
     }
 }

@@ -72,6 +72,7 @@ fun FoldableSettingsSheet(
             homeLayout = settings.homeLayout,
             transitionStyle = settings.transitionStyle,
             onTryOnHome = onTryAnimation,
+            previewTime = previewTime,
         )
 
         SectionHeading("Large screen")
@@ -342,7 +343,7 @@ internal fun <T : FoldOption> FoldOptionGridPicker(
                             FoldPreview(
                                 option = option,
                                 animation = previewAnimation,
-                                timeValue = previewTime.value,
+                                timeProvider = { previewTime.value },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(1.45f),
