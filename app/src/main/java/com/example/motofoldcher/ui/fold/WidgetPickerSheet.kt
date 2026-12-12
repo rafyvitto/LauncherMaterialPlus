@@ -8,9 +8,9 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.LruCache
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.Toast
@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -61,10 +62,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -75,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -94,27 +99,29 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 
 private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
 
+@Immutable
 data class AvailableWidgetItem(
     val providerInfo: AppWidgetProviderInfo,
     val label: String,
     val appLabel: String,
     val packageName: String,
-    val previewDrawable: Drawable?,
-    val appIcon: Drawable?,
     val spanText: String,
     val defaultHeightDp: Int,
 )
 
+@Immutable
 data class WidgetAppGroup(
     val packageName: String,
     val appLabel: String,
-    val appIcon: Drawable?,
     val widgets: List<AvailableWidgetItem>,
 )
 
@@ -266,66 +273,86 @@ class LauncherWidgetController(context: Context) {
         }
     }
 
-    fun loadWidgetGroups(): List<WidgetAppGroup> {
-        val pm = appContext.packageManager
-        val providers = try {
-            appWidgetManager.installedProviders
-        } catch (_: Exception) {
-            emptyList()
-        }
+    @Volatile
+    var cachedWidgetGroups: List<WidgetAppGroup> = emptyList()
+        private set
 
-        val items = providers.mapNotNull { info ->
-            val pkg = info.provider.packageName
-            val appInfo = try {
-                pm.getApplicationInfo(pkg, 0)
+    private val previewCache = LruCache<String, ImageBitmap>(64)
+
+    /**
+     * Loads lightweight widget metadata off the main thread without decoding heavy preview drawables.
+     * Previews are decoded lazily on [Dispatchers.IO] only when a user expands an app group.
+     */
+    suspend fun loadWidgetGroupsAsync(forceRefresh: Boolean = false): List<WidgetAppGroup> {
+        if (!forceRefresh && cachedWidgetGroups.isNotEmpty()) return cachedWidgetGroups
+        return withContext(Dispatchers.IO) {
+            val pm = appContext.packageManager
+            val providers = try {
+                appWidgetManager.installedProviders
             } catch (_: Exception) {
-                null
+                emptyList()
             }
-            val appLabel = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: pkg
-            val appIcon = appInfo?.let {
-                try {
-                    pm.getApplicationIcon(it)
-                } catch (_: Exception) {
-                    null
+
+            val appLabelCache = HashMap<String, String>()
+            val items = providers.mapNotNull { info ->
+                val pkg = info.provider.packageName
+                val appLabel = appLabelCache.getOrPut(pkg) {
+                    try {
+                        val appInfo = pm.getApplicationInfo(pkg, 0)
+                        pm.getApplicationLabel(appInfo).toString()
+                    } catch (_: Exception) {
+                        pkg
+                    }
                 }
-            }
-            val label = try {
-                info.loadLabel(pm).ifBlank { appLabel }
-            } catch (_: Exception) {
-                appLabel
-            }
-            val preview = try {
-                info.loadPreviewImage(appContext, 0) ?: info.loadIcon(appContext, 0)
-            } catch (_: Exception) {
-                appIcon
-            }
-            val cols = ceil((info.minWidth + 30f) / 70f).toInt().coerceIn(1, 5)
-            val rows = ceil((info.minHeight + 30f) / 70f).toInt().coerceIn(1, 5)
-            val estHeight = (rows * 78).coerceIn(110, 300)
+                val label = try {
+                    info.loadLabel(pm).ifBlank { appLabel }
+                } catch (_: Exception) {
+                    appLabel
+                }
+                val cols = ceil((info.minWidth + 30f) / 70f).toInt().coerceIn(1, 5)
+                val rows = ceil((info.minHeight + 30f) / 70f).toInt().coerceIn(1, 5)
+                val estHeight = (rows * 78).coerceIn(110, 300)
 
-            AvailableWidgetItem(
-                providerInfo = info,
-                label = label,
-                appLabel = appLabel,
-                packageName = pkg,
-                previewDrawable = preview,
-                appIcon = appIcon,
-                spanText = "${cols}×${rows}",
-                defaultHeightDp = estHeight,
-            )
-        }
-
-        return items
-            .groupBy { it.packageName }
-            .map { (pkg, list) ->
-                WidgetAppGroup(
+                AvailableWidgetItem(
+                    providerInfo = info,
+                    label = label,
+                    appLabel = appLabel,
                     packageName = pkg,
-                    appLabel = list.first().appLabel,
-                    appIcon = list.first().appIcon,
-                    widgets = list.sortedBy { it.label.lowercase() },
+                    spanText = "${cols}×${rows}",
+                    defaultHeightDp = estHeight,
                 )
             }
-            .sortedBy { it.appLabel.lowercase() }
+
+            val grouped = items
+                .groupBy { it.packageName }
+                .map { (pkg, list) ->
+                    WidgetAppGroup(
+                        packageName = pkg,
+                        appLabel = list.first().appLabel,
+                        widgets = list.sortedBy { it.label.lowercase() },
+                    )
+                }
+                .sortedBy { it.appLabel.lowercase() }
+
+            cachedWidgetGroups = grouped
+            grouped
+        }
+    }
+
+    suspend fun loadWidgetPreviewBitmap(info: AppWidgetProviderInfo): ImageBitmap? {
+        val key = info.provider.flattenToString()
+        previewCache.get(key)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            previewCache.get(key)?.let { return@withContext it }
+            val drawable = runCatching {
+                info.loadPreviewImage(appContext, 0) ?: info.loadIcon(appContext, 0)
+            }.getOrNull() ?: return@withContext null
+            val bmp = runCatching {
+                drawable.toBitmap(320, 160).asImageBitmap()
+            }.getOrNull() ?: return@withContext null
+            previewCache.put(key, bmp)
+            bmp
+        }
     }
 }
 
@@ -785,9 +812,18 @@ fun WidgetPickerSheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val allGroups = remember(controller) { controller.loadWidgetGroups() }
+    var allGroups by remember(controller) { mutableStateOf(controller.cachedWidgetGroups) }
+    var isLoading by remember(controller) { mutableStateOf(allGroups.isEmpty()) }
     var query by remember { mutableStateOf("") }
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+
+    LaunchedEffect(controller) {
+        if (allGroups.isEmpty()) {
+            isLoading = true
+        }
+        allGroups = controller.loadWidgetGroupsAsync()
+        isLoading = false
+    }
 
     val filteredGroups = remember(allGroups, query) {
         if (query.isBlank()) {
@@ -822,7 +858,11 @@ fun WidgetPickerSheet(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "${allGroups.sumOf { it.widgets.size }} widgets from ${allGroups.size} apps",
+                    text = if (isLoading) {
+                        "Loading available widgets..."
+                    } else {
+                        "${allGroups.sumOf { it.widgets.size }} widgets from ${allGroups.size} apps"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -853,7 +893,16 @@ fun WidgetPickerSheet(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (filteredGroups.isEmpty()) {
+        if (isLoading && filteredGroups.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (filteredGroups.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -888,9 +937,7 @@ fun WidgetPickerSheet(
                                     .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val iconBmp = remember(group.packageName) {
-                                    group.appIcon?.toBitmap(96, 96)?.asImageBitmap()
-                                }
+                                val iconBmp = rememberAppIconBitmap(group.packageName)
                                 if (iconBmp != null) {
                                     Image(
                                         bitmap = iconBmp,
@@ -986,8 +1033,11 @@ fun WidgetPickerSheet(
                                                     }
                                                 }
 
-                                                val previewBmp = remember(widget.providerInfo.provider) {
-                                                    widget.previewDrawable?.toBitmap(360, 180)?.asImageBitmap()
+                                                val previewBmp by produceState<ImageBitmap?>(
+                                                    initialValue = null,
+                                                    key1 = widget.providerInfo.provider,
+                                                ) {
+                                                    value = controller.loadWidgetPreviewBitmap(widget.providerInfo)
                                                 }
                                                 if (previewBmp != null) {
                                                     Spacer(modifier = Modifier.height(8.dp))
@@ -1000,7 +1050,7 @@ fun WidgetPickerSheet(
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         Image(
-                                                            bitmap = previewBmp,
+                                                            bitmap = previewBmp!!,
                                                             contentDescription = widget.label,
                                                             contentScale = ContentScale.Fit,
                                                             modifier = Modifier
