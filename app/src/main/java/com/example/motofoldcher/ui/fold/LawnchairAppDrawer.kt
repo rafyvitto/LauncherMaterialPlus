@@ -147,36 +147,56 @@ fun LawnchairAppDrawer(
     }
     val availableLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
 
-    // Pull down at top of grid closes the drawer cleanly
-    val closeThresholdPx = with(density) { 56.dp.toPx() }
+    // Pull down at top OR swipe up at bottom closes the drawer and returns Home
+    val closeThresholdPx = with(density) { 48.dp.toPx() }
     var pullDownAccum by remember { mutableFloatStateOf(0f) }
-    val drawerPullDown = remember(closeThresholdPx) {
+    var pullUpAccum by remember { mutableFloatStateOf(0f) }
+    val drawerCloseScroll = remember(closeThresholdPx) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (source == NestedScrollSource.UserInput && available.y > 0f) {
-                    pullDownAccum += available.y
-                    if (pullDownAccum >= closeThresholdPx) {
-                        pullDownAccum = 0f
-                        onClose()
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                return when {
+                    available.y > 0f -> {
+                        pullUpAccum = 0f
+                        pullDownAccum += available.y
+                        if (pullDownAccum >= closeThresholdPx) {
+                            pullDownAccum = 0f
+                            onClose()
+                        }
+                        Offset(0f, available.y)
                     }
-                    return Offset(0f, available.y)
-                } else if (available.y < -4f) {
-                    pullDownAccum = 0f
+                    available.y < 0f -> {
+                        pullDownAccum = 0f
+                        pullUpAccum += -available.y
+                        if (pullUpAccum >= closeThresholdPx) {
+                            pullUpAccum = 0f
+                            onClose()
+                        }
+                        Offset(0f, available.y)
+                    }
+                    else -> Offset.Zero
                 }
-                return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (available.y > 700f && !gridState.canScrollBackward) {
+                if (available.y > 620f && !gridState.canScrollBackward) {
                     pullDownAccum = 0f
+                    pullUpAccum = 0f
+                    onClose()
+                    return available
+                }
+                if (available.y < -620f && !gridState.canScrollForward) {
+                    pullDownAccum = 0f
+                    pullUpAccum = 0f
                     onClose()
                     return available
                 }
                 pullDownAccum = 0f
+                pullUpAccum = 0f
                 return Velocity.Zero
             }
         }
@@ -292,10 +312,11 @@ fun LawnchairAppDrawer(
     Surface(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(drawerPullDown)
+            .nestedScroll(drawerCloseScroll)
             .pointerInput(Unit) {
                 detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount > 45f && !gridState.canScrollBackward) onClose()
+                    if (dragAmount > 40f && !gridState.canScrollBackward) onClose()
+                    if (dragAmount < -40f && !gridState.canScrollForward) onClose()
                 }
             },
         color = sheetColor,

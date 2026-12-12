@@ -89,6 +89,16 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
+
+    private var homeReturnSignal by mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            homeReturnSignal++
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -128,6 +138,7 @@ class MainActivity : ComponentActivity() {
                     ExpressiveFoldableHome(
                         apps = installedApps,
                         settings = settings,
+                        homeReturnSignal = homeReturnSignal,
                         onLaunchApp = { pkg -> launchSingleApp(this, pkg) },
                         onLaunchAppPair = { pkg1, pkg2 -> launchSplitScreenPair(this, pkg1, pkg2) },
                     )
@@ -142,6 +153,7 @@ class MainActivity : ComponentActivity() {
 fun ExpressiveFoldableHome(
     apps: List<AppInfo>,
     settings: LauncherSettings,
+    homeReturnSignal: Int,
     onLaunchApp: (String) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
@@ -168,6 +180,16 @@ fun ExpressiveFoldableHome(
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
+
+    // System Home button / swipe-up-to-go-home closes Drawer, Settings, Overview, and Pickers
+    LaunchedEffect(homeReturnSignal) {
+        if (homeReturnSignal > 0) {
+            isDrawerOpen = false
+            isSettingsOpen = false
+            isOverviewMode = false
+            isWidgetPickerOpen = false
+        }
+    }
 
     val addWidget = rememberWidgetAdder(controller = widgetController) { newEntry ->
         isWidgetPickerOpen = false
@@ -349,7 +371,7 @@ fun ExpressiveFoldableHome(
                                 else cur.copy(coverHomePackages = updatedHome)
                             }
                             !fromDock && toDock -> {
-                                val updatedDock = if (!dockList.contains(draggedPkg)) dockList + draggedPkg else dockList
+                                val updatedDock = if (!dockList.contains(draggedPkg)) listOf(draggedPkg) + dockList else dockList
                                 val reorderedDock = if (targetPkg != null) {
                                     HomeReorderLogic.reorderPackage(updatedDock, draggedPkg, targetPkg)
                                 } else {
@@ -359,7 +381,7 @@ fun ExpressiveFoldableHome(
                             }
                             else -> {
                                 // Dragged from dock onto home grid
-                                val updatedHome = if (!homeList.contains(draggedPkg)) homeList + draggedPkg else homeList
+                                val updatedHome = if (!homeList.contains(draggedPkg)) listOf(draggedPkg) + homeList else homeList
                                 val reorderedHome = if (targetPkg != null) {
                                     HomeReorderLogic.reorderPackage(updatedHome, draggedPkg, targetPkg)
                                 } else {
@@ -374,29 +396,26 @@ fun ExpressiveFoldableHome(
             }
         }
 
-    val swipeThresholdPx = with(density) { 46.dp.toPx() }
+    val swipeThresholdPx = with(density) { 32.dp.toPx() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
             // Full-screen swipe-up / swipe-down detector (Initial pass so icons & widgets don't swallow gestures)
-            .pointerInput(isDrawerOpen, isSettingsOpen, isOverviewMode, settings.swipeDownAction, dragState.draggingPkg) {
+            .pointerInput(isDrawerOpen, isSettingsOpen, isOverviewMode, settings.swipeDownAction) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (isDrawerOpen || isSettingsOpen || isOverviewMode || dragState.draggingPkg != null) return@awaitEachGesture
                     val startPos = down.position
-                    val startTimeMs = down.uptimeMillis
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if (dragState.draggingPkg != null) break
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) break
-                        // Do not hijack a long-press drag that starts moving after long-press timeout
-                        if (change.uptimeMillis - startTimeMs > 380L) break
                         val dx = change.position.x - startPos.x
                         val dy = change.position.y - startPos.y
-                        if (abs(dy) > swipeThresholdPx && abs(dy) > abs(dx) * 1.35f) {
+                        if (abs(dy) > swipeThresholdPx && abs(dy) > abs(dx) * 1.25f) {
                             if (dy < 0f) {
                                 isOverviewMode = false
                                 isDrawerOpen = true
@@ -475,6 +494,7 @@ fun ExpressiveFoldableHome(
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
+                            onEnterOverview = { isOverviewMode = true },
                             onExitOverview = { isOverviewMode = false },
                             modifier = Modifier
                                 .weight(1f)
@@ -517,6 +537,7 @@ fun ExpressiveFoldableHome(
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
+                            onEnterOverview = { isOverviewMode = true },
                             onExitOverview = { isOverviewMode = false },
                             modifier = Modifier
                                 .weight(1f)
@@ -543,6 +564,7 @@ fun ExpressiveFoldableHome(
                     onToggleDockPin = toggleDockPin,
                     onToggleHomePin = toggleHomePin,
                     onHideApp = hideApp,
+                    onEnterOverview = { isOverviewMode = true },
                     onExitOverview = { isOverviewMode = false },
                     modifier = Modifier.weight(1f),
                 )
