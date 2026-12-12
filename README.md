@@ -16,8 +16,8 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair**-style custom
 
 ## Credits
 
-Lawnchair JOC for the foldable adaptations https://github.com/LawnchairLauncher/lawnchair/discussions/7400
-Kotlolipapos for the Liquid Glass, Material 3 Expressive and Material You Lite UI https://github.com/kotlalipopus/expressive-launcher
+- **Lawnchair** JOC for the foldable adaptations https://github.com/LawnchairLauncher/lawnchair/discussions/7400
+- **Kotlolipapos** for the Liquid Glass, Material 3 Expressive and Material You Lite UI https://github.com/kotlalipopus/expressive-launcher
 
 ---
 
