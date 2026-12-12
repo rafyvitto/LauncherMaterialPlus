@@ -14,7 +14,9 @@ import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
+import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
@@ -31,6 +33,7 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
+import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -597,5 +600,56 @@ class FoldableLogicTest {
         val visualSlots = foldLayout.arrangeHorizontalSlots(shifted.slots)
         assertEquals(8, visualSlots.size)
         assertEquals(setOf(0, 1, 2, 3, 4, 5, 6, 7), visualSlots.map { it.first }.toSet())
+    }
+
+    @Test
+    fun homeAnimationsDepthPopupWidgetAndGestures_roundTripKeysAndBackups() {
+        HomeSwipeAnimation.entries.forEach { assertEquals(it, HomeSwipeAnimation.fromKey(it.key)) }
+        SwipeUpAction.entries.forEach { assertEquals(it, SwipeUpAction.fromKey(it.key)) }
+        SwipeDownAction.entries.forEach { assertEquals(it, SwipeDownAction.fromKey(it.key)) }
+        DoubleTapAction.entries.forEach { assertEquals(it, DoubleTapAction.fromKey(it.key)) }
+        HomeButtonAction.entries.forEach { assertEquals(it, HomeButtonAction.fromKey(it.key)) }
+
+        val custom = LauncherSettings(
+            homeSwipeAnimation = HomeSwipeAnimation.CUBE,
+            wallpaperDepthEffect = false,
+            wallpaperTopShadow = true,
+            wallpaperTopShadowStrength = 0.65f,
+            popupShowWallpaper = false,
+            popupShowWidgets = true,
+            popupShowHomeSettings = true,
+            popupShowAppDrawer = true,
+            popupShowLockLayout = true,
+            popupShowFoldableSettings = true,
+            widgetCornerRadiusDp = 14f,
+            widgetPaddingDp = 10f,
+            widgetShowBackground = true,
+            swipeUpAction = SwipeUpAction.SEARCH,
+            swipeDownAction = SwipeDownAction.QUICK_SETTINGS,
+            doubleTapAction = DoubleTapAction.WALLPAPER,
+            homeButtonAction = HomeButtonAction.APP_DRAWER,
+            swipeUpAnywhere = false,
+            gestureSensitivity = 1.35f,
+        )
+        val encoded = LauncherBackupManager.encodeSettingsJson(custom)
+        val restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), encoded)
+
+        assertEquals(HomeSwipeAnimation.CUBE, restored.homeSwipeAnimation)
+        assertFalse(restored.wallpaperDepthEffect)
+        assertTrue(restored.wallpaperTopShadow)
+        assertEquals(0.65f, restored.wallpaperTopShadowStrength, 0.01f)
+        assertFalse(restored.popupShowWallpaper)
+        assertTrue(restored.popupShowAppDrawer)
+        assertTrue(restored.popupShowLockLayout)
+        assertTrue(restored.popupShowFoldableSettings)
+        assertEquals(14f, restored.widgetCornerRadiusDp, 0.01f)
+        assertEquals(10f, restored.widgetPaddingDp, 0.01f)
+        assertTrue(restored.widgetShowBackground)
+        assertEquals(SwipeUpAction.SEARCH, restored.swipeUpAction)
+        assertEquals(SwipeDownAction.QUICK_SETTINGS, restored.swipeDownAction)
+        assertEquals(DoubleTapAction.WALLPAPER, restored.doubleTapAction)
+        assertEquals(HomeButtonAction.APP_DRAWER, restored.homeButtonAction)
+        assertFalse(restored.swipeUpAnywhere)
+        assertEquals(1.35f, restored.gestureSensitivity, 0.01f)
     }
 }

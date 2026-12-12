@@ -163,9 +163,10 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onDragMove: ((Offset) -> Unit)? = null
     var onDragFinish: ((wasDragged: Boolean) -> Unit)? = null
     var allowInterceptLongPress: Boolean = true
+    var blockChildTouches: Boolean = false
 
     private val longPressRunnable = Runnable {
-        if (!allowInterceptLongPress) return@Runnable
+        if (!allowInterceptLongPress || blockChildTouches) return@Runnable
         hasLongPressed = true
         draggedBeyondSlop = false
         parent?.requestDisallowInterceptTouchEvent(false)
@@ -179,8 +180,20 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (blockChildTouches) return true
         if (!allowInterceptLongPress) return super.onInterceptTouchEvent(ev)
-        if (hasLongPressed) return true
+        if (hasLongPressed) {
+            // If ViewGroup intercepts on ACTION_UP/CANCEL without forwarding to onTouchEvent,
+            // still finalize long-press cleanly once.
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(longPressRunnable)
+                val wasDragged = draggedBeyondSlop
+                hasLongPressed = false
+                draggedBeyondSlop = false
+                onDragFinish?.invoke(wasDragged)
+            }
+            return true
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 hasLongPressed = false
@@ -206,6 +219,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (blockChildTouches) return false
         if (!hasLongPressed) return super.onTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
@@ -531,6 +545,9 @@ fun HostedWidgetCard(
     cellRowHeightDp: Int = 88,
     isResizing: Boolean = false,
     widgetConfigVersion: Int = 0,
+    widgetCornerRadiusDp: Float = 22f,
+    widgetPaddingDp: Float = 4f,
+    widgetShowBackground: Boolean = false,
     onConfigureWidget: (Int) -> Unit = {},
     onStartResize: () -> Unit = {},
     onFinishResize: () -> Unit = {},
@@ -574,7 +591,8 @@ fun HostedWidgetCard(
 
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
     val committedRows = entry.spanRows.coerceIn(minRows, safeMaxRows)
-    val committedHeightDp = (committedRows * safeRowHeight).coerceIn(72, (safeMaxRows * safeRowHeight).coerceAtMost(520))
+    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 560)
+    val committedHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
 
     // Smooth, stationary-coordinate drag preview state (never oscillates handles!)
     var activeEdge by remember(entry.appWidgetId, isResizing) { mutableStateOf<ResizeEdge?>(null) }
@@ -582,16 +600,22 @@ fun HostedWidgetCard(
     var dragPreviewHeightPx by remember(entry.appWidgetId, isResizing) { mutableFloatStateOf(0f) }
     var previewCols by remember(entry.appWidgetId, committedCols, isResizing) { mutableIntStateOf(committedCols) }
     var previewRows by remember(entry.appWidgetId, committedRows, isResizing) { mutableIntStateOf(committedRows) }
+    var lastSentOptionsKey by remember(entry.appWidgetId) { mutableStateOf<Triple<Int, Int, Int>?>(null) }
 
-    val shape = RoundedCornerShape(spec.cardRadius)
+    val shape = RoundedCornerShape(widgetCornerRadiusDp.coerceIn(0f, 32f).dp)
+    val outerPad = widgetPaddingDp.coerceIn(0f, 16f).dp
     val isBeingDragged = dragState.draggingWidgetId == entry.appWidgetId
-    val isConfigurable = providerInfo?.configure != null
+    // Only show Edit (pencil) button for widgets that explicitly declare WIDGET_FEATURE_RECONFIGURABLE
+    // (excludes creation-only providers such as Gmail's InboxWidgetProvider)
+    val isConfigurable = providerInfo?.configure != null &&
+        (providerInfo.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE) != 0
     val widgetPkg = providerInfo?.provider?.packageName
         ?: ComponentName.unflattenFromString(entry.providerComponent)?.packageName
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = outerPad, vertical = outerPad / 2)
             .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
             .then(
                 if (providerInfo == null && !isResizing) {
@@ -630,12 +654,14 @@ fun HostedWidgetCard(
         val cellWidthPx = (availableWidthPx / safeMaxCols).coerceAtLeast(48f)
         val cellHeightPx = with(density) { safeRowHeight.dp.toPx().coerceAtLeast(64f) }
 
-        val committedWidthPx = (availableWidthPx * (committedCols.toFloat() / safeMaxCols.toFloat())).coerceAtLeast(cellWidthPx)
+        val committedWidthPx = (availableWidthPx * (committedCols.toFloat() / safeMaxCols.toFloat()))
+            .coerceIn(cellWidthPx.coerceAtMost(availableWidthPx), availableWidthPx.coerceAtLeast(cellWidthPx))
         val committedHeightPx = with(density) { committedHeightDp.dp.toPx() }
 
-        val minWidthPx = (minCols * cellWidthPx).coerceAtMost(availableWidthPx)
-        val minHeightPx = minRows * cellHeightPx
-        val maxHeightPx = (safeMaxRows * cellHeightPx).coerceAtMost(with(density) { 520.dp.toPx() })
+        val maxWidthPx = availableWidthPx.coerceAtLeast(cellWidthPx)
+        val minWidthPx = (minCols * cellWidthPx).coerceIn(cellWidthPx.coerceAtMost(maxWidthPx), maxWidthPx)
+        val maxHeightPx = with(density) { maxCommittedHeightDp.dp.toPx() }.coerceAtLeast(cellHeightPx)
+        val minHeightPx = (minRows * cellHeightPx).coerceIn(cellHeightPx.coerceAtMost(maxHeightPx), maxHeightPx)
 
         val frameWidthDp = with(density) {
             (if (activeEdge != null && dragPreviewWidthPx > 0f) dragPreviewWidthPx else committedWidthPx).toDp()
@@ -882,7 +908,7 @@ fun HostedWidgetCard(
 
                                         when (hitEdge) {
                                             ResizeEdge.RIGHT -> {
-                                                val targetW = (committedWidthPx + totalDx).coerceIn(minWidthPx, availableWidthPx)
+                                                val targetW = (committedWidthPx + totalDx).coerceIn(minWidthPx, maxWidthPx)
                                                 dragPreviewWidthPx = targetW
                                                 val snapped = (targetW / cellWidthPx).roundToInt().coerceIn(minCols, safeMaxCols)
                                                 if (snapped != previewCols) {
@@ -891,7 +917,7 @@ fun HostedWidgetCard(
                                                 }
                                             }
                                             ResizeEdge.LEFT -> {
-                                                val targetW = (committedWidthPx - totalDx).coerceIn(minWidthPx, availableWidthPx)
+                                                val targetW = (committedWidthPx - totalDx).coerceIn(minWidthPx, maxWidthPx)
                                                 dragPreviewWidthPx = targetW
                                                 val snapped = (targetW / cellWidthPx).roundToInt().coerceIn(minCols, safeMaxCols)
                                                 if (snapped != previewCols) {
@@ -925,7 +951,7 @@ fun HostedWidgetCard(
                                     // Commit snapped grid span ONCE on finger lift (zero flicker / zero DataStore spam!)
                                     val finalCols = previewCols.coerceIn(minCols, safeMaxCols)
                                     val finalRows = previewRows.coerceIn(minRows, safeMaxRows)
-                                    val finalHeightDp = (finalRows * safeRowHeight).coerceIn(72, (safeMaxRows * safeRowHeight).coerceAtMost(520))
+                                    val finalHeightDp = (finalRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
                                     activeEdge = null
                                     dragPreviewWidthPx = 0f
                                     dragPreviewHeightPx = 0f
@@ -947,7 +973,11 @@ fun HostedWidgetCard(
                 ) {
                     Surface(
                         shape = shape,
-                        color = if (spec.glass) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                        color = when {
+                            widgetShowBackground -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+                            spec.glass -> Color.White.copy(alpha = 0.14f)
+                            else -> Color.Transparent
+                        },
                         border = if (!isResizing && (isEditMode || isBeingDragged)) {
                             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                         } else {
@@ -963,22 +993,30 @@ fun HostedWidgetCard(
                             val widthDpInt = committedWidthDp.value.roundToInt().coerceAtLeast(72)
                             AndroidView(
                                 factory = { ctx ->
-                                    controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
-                                        setAppWidget(entry.appWidgetId, providerInfo)
-                                    }
+                                    runCatching {
+                                        controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
+                                            setAppWidget(entry.appWidgetId, providerInfo)
+                                        }
+                                    }.getOrElse { LauncherAppWidgetHostView(ctx) }
                                 },
                                 update = { hostView: AppWidgetHostView ->
-                                    // Include widgetConfigVersion so returning from widget settings forces an immediate options refresh
-                                    val opts = Bundle().apply {
-                                        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDpInt)
-                                        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDpInt)
-                                        putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, committedHeightDp)
-                                        putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, committedHeightDp)
-                                        putInt("motofoldcher_cfg_ver", widgetConfigVersion)
+                                    val optionsKey = Triple(widthDpInt, committedHeightDp, widgetConfigVersion)
+                                    if (lastSentOptionsKey != optionsKey && entry.appWidgetId > 0) {
+                                        lastSentOptionsKey = optionsKey
+                                        runCatching {
+                                            val opts = Bundle().apply {
+                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDpInt)
+                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDpInt)
+                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, committedHeightDp)
+                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, committedHeightDp)
+                                                putInt("motofoldcher_cfg_ver", widgetConfigVersion)
+                                            }
+                                            hostView.updateAppWidgetOptions(opts)
+                                        }
                                     }
-                                    hostView.updateAppWidgetOptions(opts)
                                     (hostView as? LauncherAppWidgetHostView)?.apply {
                                         allowInterceptLongPress = !latestIsResizing
+                                        blockChildTouches = latestIsResizing
                                         onLongPressHaptic = {
                                             if (latestDragHaptics) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)

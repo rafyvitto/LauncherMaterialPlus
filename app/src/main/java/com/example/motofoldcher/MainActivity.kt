@@ -3,6 +3,7 @@ package com.rafyvitto.MotoFoldcher
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
@@ -16,6 +17,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -61,12 +64,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
@@ -74,6 +79,7 @@ import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
+import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
@@ -81,6 +87,7 @@ import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
+import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import com.rafyvitto.MotoFoldcher.fold.WaveFoldOverlay
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldScreenState
@@ -103,6 +110,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberLauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
+import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import kotlinx.coroutines.launch
@@ -227,17 +235,46 @@ fun ExpressiveFoldableHome(
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
+    val view = LocalView.current
     val latestSettings by rememberUpdatedState(settings)
     val latestActiveHomePage by rememberUpdatedState(activeHomePage)
 
     LaunchedEffect(homeReturnSignal) {
         if (homeReturnSignal > 0) {
+            val hadOverlay = isDrawerOpen || isSettingsOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null
             isDrawerOpen = false
             isSettingsOpen = false
             isOverviewMode = false
             homeOptionsAnchor = null
             isWidgetPickerOpen = false
             resizingWidgetId = null
+
+            if (!hadOverlay) {
+                when (latestSettings.homeButtonAction) {
+                    HomeButtonAction.APP_DRAWER, HomeButtonAction.SEARCH -> isDrawerOpen = true
+                    HomeButtonAction.SETTINGS -> {
+                        settingsOpenDestination = null
+                        isSettingsOpen = true
+                    }
+                    HomeButtonAction.DEFAULT_PAGE, HomeButtonAction.NONE -> Unit
+                }
+            }
+        }
+    }
+
+    // Subtle Android system wallpaper parallax when Wallpaper Depth Effect is enabled
+    LaunchedEffect(activeHomePage, settings.wallpaperDepthEffect, settings.coverHomePages.size) {
+        if (settings.wallpaperDepthEffect) {
+            val pageCount = settings.coverHomePages.size.coerceAtLeast(1)
+            val fraction = if (pageCount <= 1) 0.5f else (activeHomePage.toFloat() / (pageCount - 1).toFloat()).coerceIn(0f, 1f)
+            runCatching {
+                val wm = WallpaperManager.getInstance(context)
+                val token = view.windowToken
+                if (token != null) {
+                    wm.setWallpaperOffsetSteps(1f / pageCount.coerceAtLeast(1), 1f)
+                    wm.setWallpaperOffsets(token, fraction, 0.5f)
+                }
+            }
         }
     }
 
@@ -676,22 +713,39 @@ fun ExpressiveFoldableHome(
             handleHotseatDrop(draggedPkg, targetPkg, targetPage, null, fromDock, false, toDock, false, inUnfolded)
         }
 
-    val swipeThresholdPx = with(density) { 32.dp.toPx() }
+    val baseSwipeThresholdPx = with(density) { 32.dp.toPx() }
     val latestDrawerOpen by rememberUpdatedState(isDrawerOpen)
     val latestSettingsOpen by rememberUpdatedState(isSettingsOpen)
     val latestOverviewMode by rememberUpdatedState(isOverviewMode)
     val latestHomeOptionsOpen by rememberUpdatedState(homeOptionsAnchor != null)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
+    val latestResizingWidgetId by rememberUpdatedState(resizingWidgetId)
     val latestScreenState by rememberUpdatedState(screenState)
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
     val latestDropWidget by rememberUpdatedState(dropWidget)
     val latestRemoveWidget by rememberUpdatedState(removeWidget)
     val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
+    val latestTriggerAppPair by rememberUpdatedState(triggerAppPair)
+
+    val depthScaleState = animateFloatAsState(
+        targetValue = if (settings.wallpaperDepthEffect && (isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null)) {
+            0.965f
+        } else {
+            1f
+        },
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+        label = "WallpaperDepthScale",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
+            .wallpaperDepthAndTopShadow(
+                showTopShadow = settings.wallpaperTopShadow,
+                topShadowStrength = settings.wallpaperTopShadowStrength,
+                depthEffect = settings.wallpaperDepthEffect,
+            )
             // Persistent root gesture handler (keyed on Unit so closing drawer/widget picker or flipping pages never cancels an active drag!)
             .pointerInput(Unit) {
                 val longPressMs = viewConfiguration.longPressTimeoutMillis
@@ -805,6 +859,7 @@ fun ExpressiveFoldableHome(
                             latestOverviewMode ||
                             latestHomeOptionsOpen ||
                             latestWidgetPickerOpen ||
+                            latestResizingWidgetId != null ||
                             !latestSettings.hasCompletedOnboarding
                         ) {
                             if (!change.pressed) break
@@ -817,16 +872,31 @@ fun ExpressiveFoldableHome(
                         val elapsed = SystemClock.uptimeMillis() - downTime
                         val dx = change.position.x - startPos.x
                         val dy = change.position.y - startPos.y
-                        if (elapsed < longPressMs && abs(dy) > swipeThresholdPx && abs(dy) > abs(dx) * 1.25f) {
+                        val effectiveThreshold = baseSwipeThresholdPx / latestSettings.gestureSensitivity.coerceIn(0.6f, 1.6f)
+                        if (elapsed < longPressMs && abs(dy) > effectiveThreshold && abs(dy) > abs(dx) * 1.25f) {
                             if (dy < 0f) {
-                                isOverviewMode = false
-                                homeOptionsAnchor = null
-                                resizingWidgetId = null
-                                isDrawerOpen = true
+                                val allowedByZone = latestSettings.swipeUpAnywhere || startPos.y >= size.height * 0.72f
+                                if (allowedByZone) {
+                                    isOverviewMode = false
+                                    homeOptionsAnchor = null
+                                    resizingWidgetId = null
+                                    when (latestSettings.swipeUpAction) {
+                                        SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> isDrawerOpen = true
+                                        SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
+                                        SwipeUpAction.APP_PAIR -> latestTriggerAppPair()
+                                        SwipeUpAction.SETTINGS -> {
+                                            settingsOpenDestination = null
+                                            isSettingsOpen = true
+                                        }
+                                        SwipeUpAction.NONE -> Unit
+                                    }
+                                }
                             } else {
                                 when (latestSettings.swipeDownAction) {
                                     SwipeDownAction.NOTIFICATIONS -> expandNotificationShade(context)
+                                    SwipeDownAction.QUICK_SETTINGS -> expandQuickSettingsPanel(context)
                                     SwipeDownAction.SEARCH -> isDrawerOpen = true
+                                    SwipeDownAction.APP_PAIR -> latestTriggerAppPair()
                                     SwipeDownAction.SETTINGS -> {
                                         settingsOpenDestination = null
                                         isSettingsOpen = true
@@ -863,8 +933,12 @@ fun ExpressiveFoldableHome(
                     },
                     onDoubleTap = {
                         when (settings.doubleTapAction) {
-                            DoubleTapAction.APP_DRAWER -> isDrawerOpen = true
+                            DoubleTapAction.APP_DRAWER, DoubleTapAction.SEARCH -> isDrawerOpen = true
                             DoubleTapAction.APP_PAIR -> triggerAppPair()
+                            DoubleTapAction.WALLPAPER -> {
+                                val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper & style")
+                                context.startActivity(chooser)
+                            }
                             DoubleTapAction.SETTINGS -> {
                                 settingsOpenDestination = null
                                 isSettingsOpen = true
@@ -882,6 +956,11 @@ fun ExpressiveFoldableHome(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    val s = depthScaleState.value
+                    scaleX = s
+                    scaleY = s
+                }
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
@@ -1153,6 +1232,30 @@ fun ExpressiveFoldableHome(
                 settingsOpenDestination = null
                 isSettingsOpen = true
             },
+            onOpenAppDrawer = {
+                homeOptionsAnchor = null
+                isDrawerOpen = true
+            },
+            onToggleLockLayout = {
+                homeOptionsAnchor = null
+                val nextLocked = !latestSettings.lockDesktop
+                scope.launch {
+                    context.updateLauncherSettings(
+                        current = latestSettings,
+                        transform = { it.copy(lockDesktop = nextLocked) },
+                    )
+                }
+                Toast.makeText(
+                    context,
+                    if (nextLocked) "Home layout locked" else "Home layout unlocked",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            onOpenFoldableSettings = {
+                homeOptionsAnchor = null
+                settingsOpenDestination = SettingsDestination.FOLDABLE
+                isSettingsOpen = true
+            },
             onDismiss = { homeOptionsAnchor = null },
         )
 
@@ -1327,6 +1430,18 @@ private fun expandNotificationShade(context: Context) {
         val method = statusBarClass.getMethod("expandNotificationsPanel")
         method.invoke(statusBarService)
     } catch (_: Exception) {
+    }
+}
+
+@SuppressLint("WrongConstant")
+private fun expandQuickSettingsPanel(context: Context) {
+    try {
+        val statusBarService = context.getSystemService("statusbar") ?: return
+        val statusBarClass = Class.forName("android.app.StatusBarManager")
+        val method = statusBarClass.getMethod("expandSettingsPanel")
+        method.invoke(statusBarService)
+    } catch (_: Exception) {
+        expandNotificationShade(context)
     }
 }
 

@@ -1,6 +1,7 @@
 package com.rafyvitto.MotoFoldcher.fold
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -248,7 +249,9 @@ enum class DarkThemeOption(val key: String, val label: String) {
 /** Swipe-down gesture action on home screen. */
 enum class SwipeDownAction(val key: String, val label: String) {
     NOTIFICATIONS("notifications", "Open notifications"),
+    QUICK_SETTINGS("quick_settings", "Open Quick Settings"),
     SEARCH("search", "Open app search"),
+    APP_PAIR("app_pair", "Launch App Pair"),
     SETTINGS("settings", "Open launcher settings"),
     NONE("none", "Disabled"),
     ;
@@ -258,16 +261,66 @@ enum class SwipeDownAction(val key: String, val label: String) {
     }
 }
 
-/** Double-tap gesture action on empty home screen space. */
-enum class DoubleTapAction(val key: String, val label: String) {
+/** Swipe-up gesture action on the home screen. */
+enum class SwipeUpAction(val key: String, val label: String) {
     APP_DRAWER("app_drawer", "Open app drawer"),
+    SEARCH("search", "Open app search"),
+    NOTIFICATIONS("notifications", "Open notifications"),
     APP_PAIR("app_pair", "Launch App Pair"),
     SETTINGS("settings", "Open launcher settings"),
     NONE("none", "Disabled"),
     ;
 
     companion object {
+        fun fromKey(key: String?): SwipeUpAction = entries.find { it.key == key } ?: APP_DRAWER
+    }
+}
+
+/** Double-tap gesture action on empty home screen space. */
+enum class DoubleTapAction(val key: String, val label: String) {
+    APP_DRAWER("app_drawer", "Open app drawer"),
+    SEARCH("search", "Open app search"),
+    APP_PAIR("app_pair", "Launch App Pair"),
+    WALLPAPER("wallpaper", "Open Wallpaper & style"),
+    SETTINGS("settings", "Open launcher settings"),
+    NONE("none", "Disabled"),
+    ;
+
+    companion object {
         fun fromKey(key: String?): DoubleTapAction = entries.find { it.key == key } ?: NONE
+    }
+}
+
+/** Gesture action triggered when pressing Home while already on the home screen. */
+enum class HomeButtonAction(val key: String, val label: String) {
+    DEFAULT_PAGE("default_page", "Return to first page"),
+    APP_DRAWER("app_drawer", "Open app drawer"),
+    SEARCH("search", "Open app search"),
+    SETTINGS("settings", "Open launcher settings"),
+    NONE("none", "Do nothing"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): HomeButtonAction = entries.find { it.key == key } ?: DEFAULT_PAGE
+    }
+}
+
+/** Transition animation applied when swiping between home screen pages. */
+enum class HomeSwipeAnimation(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    SLIDE("slide", "Default Slide", "Smooth native horizontal glide"),
+    DEPTH("depth", "Zoom Out", "Pages gently zoom out and fade as you swipe"),
+    SCALE_FADE("scale_fade", "Expressive Float", "Material 3 Expressive scale with soft vertical float"),
+    FADE("fade", "Crossfade", "Clean opacity dissolve between pages"),
+    CUBE("cube", "Carousel Tilt", "Gentle centered carousel perspective tilt"),
+    STACK("stack", "Card Stack", "Incoming page rises cleanly behind the current page"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): HomeSwipeAnimation = entries.find { it.key == key } ?: SLIDE
     }
 }
 
@@ -438,6 +491,7 @@ enum class SurfaceTintOption(
 }
 
 /** Persisted Android AppWidget instance pinned to the launcher home screen. */
+@Immutable
 data class PinnedWidgetEntry(
     val appWidgetId: Int,
     val providerComponent: String,
@@ -555,14 +609,36 @@ object PrefKeys {
     val HIDDEN_PACKAGES = stringSetPreferencesKey("lc_hidden_packages")
     val RECENT_PACKAGES = stringPreferencesKey("lc_recent_packages")
 
+    val SWIPE_UP_ACTION = stringPreferencesKey("lc_swipe_up_action")
     val SWIPE_DOWN_ACTION = stringPreferencesKey("lc_swipe_down_action")
     val DOUBLE_TAP_ACTION = stringPreferencesKey("lc_double_tap_action")
+    val HOME_BUTTON_ACTION = stringPreferencesKey("lc_home_button_action")
+    val SWIPE_UP_ANYWHERE = booleanPreferencesKey("lc_swipe_up_anywhere")
+    val GESTURE_SENSITIVITY = floatPreferencesKey("lc_gesture_sensitivity")
     val APP_PAIR_FIRST = stringPreferencesKey("lc_app_pair_first")
     val APP_PAIR_SECOND = stringPreferencesKey("lc_app_pair_second")
+
+    // Home page swipe animation, wallpaper depth/top shadow, popup menu items & widget styling
+    val HOME_SWIPE_ANIMATION = stringPreferencesKey("lc_home_swipe_anim")
+    val WALLPAPER_DEPTH_EFFECT = booleanPreferencesKey("lc_wallpaper_depth")
+    val WALLPAPER_TOP_SHADOW = booleanPreferencesKey("lc_wallpaper_top_shadow")
+    val WALLPAPER_TOP_SHADOW_STRENGTH = floatPreferencesKey("lc_wallpaper_top_shadow_strength")
+
+    val POPUP_SHOW_WALLPAPER = booleanPreferencesKey("lc_popup_wallpaper")
+    val POPUP_SHOW_WIDGETS = booleanPreferencesKey("lc_popup_widgets")
+    val POPUP_SHOW_HOME_SETTINGS = booleanPreferencesKey("lc_popup_home_settings")
+    val POPUP_SHOW_APP_DRAWER = booleanPreferencesKey("lc_popup_app_drawer")
+    val POPUP_SHOW_LOCK_LAYOUT = booleanPreferencesKey("lc_popup_lock_layout")
+    val POPUP_SHOW_FOLDABLE = booleanPreferencesKey("lc_popup_foldable")
+
+    val WIDGET_CORNER_RADIUS_DP = floatPreferencesKey("lc_widget_corner_radius")
+    val WIDGET_PADDING_DP = floatPreferencesKey("lc_widget_padding")
+    val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
     val PINNED_WIDGETS = stringPreferencesKey("lc_pinned_widgets")
 }
 
+@Immutable
 data class LauncherSettings(
     val coverColumns: Int = 4,
     val unfoldedColumns: Int = 4,
@@ -629,10 +705,28 @@ data class LauncherSettings(
     val hiddenPackages: Set<String> = emptySet(),
     val recentPackages: List<String> = emptyList(),
     // Gestures & App Pair
+    val swipeUpAction: SwipeUpAction = SwipeUpAction.APP_DRAWER,
     val swipeDownAction: SwipeDownAction = SwipeDownAction.NOTIFICATIONS,
     val doubleTapAction: DoubleTapAction = DoubleTapAction.NONE,
+    val homeButtonAction: HomeButtonAction = HomeButtonAction.DEFAULT_PAGE,
+    val swipeUpAnywhere: Boolean = true,
+    val gestureSensitivity: Float = 1.0f,
     val appPairFirstPkg: String = "",
     val appPairSecondPkg: String = "",
+    // Home page swipe animation, wallpaper depth/top shadow, popup menu & widget options
+    val homeSwipeAnimation: HomeSwipeAnimation = HomeSwipeAnimation.SLIDE,
+    val wallpaperDepthEffect: Boolean = true,
+    val wallpaperTopShadow: Boolean = true,
+    val wallpaperTopShadowStrength: Float = 0.42f,
+    val popupShowWallpaper: Boolean = true,
+    val popupShowWidgets: Boolean = true,
+    val popupShowHomeSettings: Boolean = true,
+    val popupShowAppDrawer: Boolean = false,
+    val popupShowLockLayout: Boolean = false,
+    val popupShowFoldableSettings: Boolean = false,
+    val widgetCornerRadiusDp: Float = 22f,
+    val widgetPaddingDp: Float = 4f,
+    val widgetShowBackground: Boolean = false,
     // Widgets
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
 ) {
@@ -789,10 +883,27 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.96f).coerceIn(0.25f, 1f),
             hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
             recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
+            swipeUpAction = SwipeUpAction.fromKey(prefs[PrefKeys.SWIPE_UP_ACTION]),
             swipeDownAction = SwipeDownAction.fromKey(prefs[PrefKeys.SWIPE_DOWN_ACTION]),
             doubleTapAction = DoubleTapAction.fromKey(prefs[PrefKeys.DOUBLE_TAP_ACTION]),
+            homeButtonAction = HomeButtonAction.fromKey(prefs[PrefKeys.HOME_BUTTON_ACTION]),
+            swipeUpAnywhere = prefs[PrefKeys.SWIPE_UP_ANYWHERE] ?: true,
+            gestureSensitivity = (prefs[PrefKeys.GESTURE_SENSITIVITY] ?: 1.0f).coerceIn(0.6f, 1.6f),
             appPairFirstPkg = prefs[PrefKeys.APP_PAIR_FIRST] ?: defaultInstalledPackages.getOrNull(0).orEmpty(),
             appPairSecondPkg = prefs[PrefKeys.APP_PAIR_SECOND] ?: defaultInstalledPackages.getOrNull(1).orEmpty(),
+            homeSwipeAnimation = HomeSwipeAnimation.fromKey(prefs[PrefKeys.HOME_SWIPE_ANIMATION]),
+            wallpaperDepthEffect = prefs[PrefKeys.WALLPAPER_DEPTH_EFFECT] ?: true,
+            wallpaperTopShadow = prefs[PrefKeys.WALLPAPER_TOP_SHADOW] ?: true,
+            wallpaperTopShadowStrength = (prefs[PrefKeys.WALLPAPER_TOP_SHADOW_STRENGTH] ?: 0.42f).coerceIn(0.15f, 0.85f),
+            popupShowWallpaper = prefs[PrefKeys.POPUP_SHOW_WALLPAPER] ?: true,
+            popupShowWidgets = prefs[PrefKeys.POPUP_SHOW_WIDGETS] ?: true,
+            popupShowHomeSettings = prefs[PrefKeys.POPUP_SHOW_HOME_SETTINGS] ?: true,
+            popupShowAppDrawer = prefs[PrefKeys.POPUP_SHOW_APP_DRAWER] ?: false,
+            popupShowLockLayout = prefs[PrefKeys.POPUP_SHOW_LOCK_LAYOUT] ?: false,
+            popupShowFoldableSettings = prefs[PrefKeys.POPUP_SHOW_FOLDABLE] ?: false,
+            widgetCornerRadiusDp = (prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] ?: 22f).coerceIn(0f, 32f),
+            widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
+            widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
         )
     }
@@ -870,10 +981,28 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.HIDDEN_PACKAGES] = updated.hiddenPackages
         prefs[PrefKeys.RECENT_PACKAGES] = encodePackageList(updated.recentPackages.take(8))
 
+        prefs[PrefKeys.SWIPE_UP_ACTION] = updated.swipeUpAction.key
         prefs[PrefKeys.SWIPE_DOWN_ACTION] = updated.swipeDownAction.key
         prefs[PrefKeys.DOUBLE_TAP_ACTION] = updated.doubleTapAction.key
+        prefs[PrefKeys.HOME_BUTTON_ACTION] = updated.homeButtonAction.key
+        prefs[PrefKeys.SWIPE_UP_ANYWHERE] = updated.swipeUpAnywhere
+        prefs[PrefKeys.GESTURE_SENSITIVITY] = updated.gestureSensitivity
         prefs[PrefKeys.APP_PAIR_FIRST] = updated.appPairFirstPkg
         prefs[PrefKeys.APP_PAIR_SECOND] = updated.appPairSecondPkg
+
+        prefs[PrefKeys.HOME_SWIPE_ANIMATION] = updated.homeSwipeAnimation.key
+        prefs[PrefKeys.WALLPAPER_DEPTH_EFFECT] = updated.wallpaperDepthEffect
+        prefs[PrefKeys.WALLPAPER_TOP_SHADOW] = updated.wallpaperTopShadow
+        prefs[PrefKeys.WALLPAPER_TOP_SHADOW_STRENGTH] = updated.wallpaperTopShadowStrength
+        prefs[PrefKeys.POPUP_SHOW_WALLPAPER] = updated.popupShowWallpaper
+        prefs[PrefKeys.POPUP_SHOW_WIDGETS] = updated.popupShowWidgets
+        prefs[PrefKeys.POPUP_SHOW_HOME_SETTINGS] = updated.popupShowHomeSettings
+        prefs[PrefKeys.POPUP_SHOW_APP_DRAWER] = updated.popupShowAppDrawer
+        prefs[PrefKeys.POPUP_SHOW_LOCK_LAYOUT] = updated.popupShowLockLayout
+        prefs[PrefKeys.POPUP_SHOW_FOLDABLE] = updated.popupShowFoldableSettings
+        prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] = updated.widgetCornerRadiusDp
+        prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
+        prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
 
         prefs[PrefKeys.PINNED_WIDGETS] = encodeWidgetList(updated.pinnedWidgets)
     }

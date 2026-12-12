@@ -117,10 +117,27 @@ object LauncherBackupManager {
         put("drawerSurfaceStyle", settings.drawerSurfaceStyle.key)
         put("drawerBackgroundColor", settings.drawerBackgroundColor.key)
         put("drawerBackgroundAlpha", settings.drawerBackgroundAlpha.toDouble())
+        put("swipeUpAction", settings.swipeUpAction.key)
         put("swipeDownAction", settings.swipeDownAction.key)
         put("doubleTapAction", settings.doubleTapAction.key)
+        put("homeButtonAction", settings.homeButtonAction.key)
+        put("swipeUpAnywhere", settings.swipeUpAnywhere)
+        put("gestureSensitivity", settings.gestureSensitivity.toDouble())
         put("appPairFirstPkg", settings.appPairFirstPkg)
         put("appPairSecondPkg", settings.appPairSecondPkg)
+        put("homeSwipeAnimation", settings.homeSwipeAnimation.key)
+        put("wallpaperDepthEffect", settings.wallpaperDepthEffect)
+        put("wallpaperTopShadow", settings.wallpaperTopShadow)
+        put("wallpaperTopShadowStrength", settings.wallpaperTopShadowStrength.toDouble())
+        put("popupShowWallpaper", settings.popupShowWallpaper)
+        put("popupShowWidgets", settings.popupShowWidgets)
+        put("popupShowHomeSettings", settings.popupShowHomeSettings)
+        put("popupShowAppDrawer", settings.popupShowAppDrawer)
+        put("popupShowLockLayout", settings.popupShowLockLayout)
+        put("popupShowFoldableSettings", settings.popupShowFoldableSettings)
+        put("widgetCornerRadiusDp", settings.widgetCornerRadiusDp.toDouble())
+        put("widgetPaddingDp", settings.widgetPaddingDp.toDouble())
+        put("widgetShowBackground", settings.widgetShowBackground)
     }
 
     fun applySettingsJson(base: LauncherSettings, json: JSONObject): LauncherSettings = base.copy(
@@ -164,10 +181,27 @@ object LauncherBackupManager {
         drawerSurfaceStyle = SurfaceStyleOption.fromKey(json.optString("drawerSurfaceStyle", base.drawerSurfaceStyle.key)),
         drawerBackgroundColor = SurfaceTintOption.fromKey(json.optString("drawerBackgroundColor", base.drawerBackgroundColor.key)),
         drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.25f, 1f),
+        swipeUpAction = SwipeUpAction.fromKey(json.optString("swipeUpAction", base.swipeUpAction.key)),
         swipeDownAction = SwipeDownAction.fromKey(json.optString("swipeDownAction", base.swipeDownAction.key)),
         doubleTapAction = DoubleTapAction.fromKey(json.optString("doubleTapAction", base.doubleTapAction.key)),
+        homeButtonAction = HomeButtonAction.fromKey(json.optString("homeButtonAction", base.homeButtonAction.key)),
+        swipeUpAnywhere = json.optBoolean("swipeUpAnywhere", base.swipeUpAnywhere),
+        gestureSensitivity = json.optDouble("gestureSensitivity", base.gestureSensitivity.toDouble()).toFloat().coerceIn(0.6f, 1.6f),
         appPairFirstPkg = json.optString("appPairFirstPkg", base.appPairFirstPkg),
         appPairSecondPkg = json.optString("appPairSecondPkg", base.appPairSecondPkg),
+        homeSwipeAnimation = HomeSwipeAnimation.fromKey(json.optString("homeSwipeAnimation", base.homeSwipeAnimation.key)),
+        wallpaperDepthEffect = json.optBoolean("wallpaperDepthEffect", base.wallpaperDepthEffect),
+        wallpaperTopShadow = json.optBoolean("wallpaperTopShadow", base.wallpaperTopShadow),
+        wallpaperTopShadowStrength = json.optDouble("wallpaperTopShadowStrength", base.wallpaperTopShadowStrength.toDouble()).toFloat().coerceIn(0.15f, 0.85f),
+        popupShowWallpaper = json.optBoolean("popupShowWallpaper", base.popupShowWallpaper),
+        popupShowWidgets = json.optBoolean("popupShowWidgets", base.popupShowWidgets),
+        popupShowHomeSettings = json.optBoolean("popupShowHomeSettings", base.popupShowHomeSettings),
+        popupShowAppDrawer = json.optBoolean("popupShowAppDrawer", base.popupShowAppDrawer),
+        popupShowLockLayout = json.optBoolean("popupShowLockLayout", base.popupShowLockLayout),
+        popupShowFoldableSettings = json.optBoolean("popupShowFoldableSettings", base.popupShowFoldableSettings),
+        widgetCornerRadiusDp = json.optDouble("widgetCornerRadiusDp", base.widgetCornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 32f),
+        widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 16f),
+        widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
     )
 
     fun encodeLayoutAndIconsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {

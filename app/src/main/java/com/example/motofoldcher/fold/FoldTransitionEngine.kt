@@ -184,54 +184,58 @@ private fun mapAngleToProgress(angle: Float): Float {
 
 /**
  * Applies transition transforms to the fixed half (the panel the user was already viewing).
+ * Reads [FoldTransitionState.progress] strictly inside Draw-phase lambdas to avoid recompositions.
  */
 fun Modifier.foldFixedHalfTransform(
     transition: FoldTransitionState,
     isLeftPane: Boolean,
 ): Modifier {
     if (!transition.isAnimating) return this
-    val p = transition.progress.coerceIn(0f, 1f)
-    val open = 1f - p
-
     return when (transition.activeStyle) {
         FoldTransitionStyle.SIMPLE -> {
-            val alphaVal = 1f - (1f - FoldTunables.SIMPLE_FIXED_ALPHA) * open
-            this.graphicsLayer { alpha = alphaVal }
+            this.graphicsLayer {
+                val open = 1f - transition.progress.coerceIn(0f, 1f)
+                alpha = 1f - (1f - FoldTunables.SIMPLE_FIXED_ALPHA) * open
+            }
         }
 
         FoldTransitionStyle.WINDOW -> {
-            val blurProgress = (1f - p / FoldTunables.WINDOW_FIXED_SHARP_AT).coerceIn(0f, 1f)
-            val settleScale = 1f + (FoldTunables.WINDOW_SETTLE_SCALE - 1f) * open
             val pivotX = if (isLeftPane) 0f else 1f
             this.graphicsLayer {
+                val p = transition.progress.coerceIn(0f, 1f)
+                val open = 1f - p
+                val blurProgress = (1f - p / FoldTunables.WINDOW_FIXED_SHARP_AT).coerceIn(0f, 1f)
+                val settleScale = 1f + (FoldTunables.WINDOW_SETTLE_SCALE - 1f) * open
                 val blurPx = (FoldTunables.WINDOW_FIXED_BLUR_DP * blurProgress).dp.toPx()
                 scaleX = settleScale
                 scaleY = settleScale
                 transformOrigin = TransformOrigin(pivotX, 0.5f)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.5f) {
-                    renderEffect = RenderEffect.createBlurEffect(
+                renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.5f) {
+                    RenderEffect.createBlurEffect(
                         blurPx,
                         blurPx,
                         Shader.TileMode.CLAMP,
                     ).asComposeRenderEffect()
+                } else {
+                    null
                 }
             }
         }
 
         FoldTransitionStyle.BOOK -> {
-            val curve = FoldTunables.BOOK_CURVE.transform(p)
-            val degrees = FoldTunables.BOOK_FIXED_DEGREES * (1f - curve)
-            val signedDeg = if (isLeftPane) -degrees else degrees
             val pivotX = if (isLeftPane) 1f else 0f
-            val shadeAlpha = FoldTunables.BOOK_FIXED_SHADE * (1f - curve)
             this
                 .graphicsLayer {
-                    rotationY = signedDeg
+                    val curve = FoldTunables.BOOK_CURVE.transform(transition.progress.coerceIn(0f, 1f))
+                    val degrees = FoldTunables.BOOK_FIXED_DEGREES * (1f - curve)
+                    rotationY = if (isLeftPane) -degrees else degrees
                     cameraDistance = 16f * density
                     transformOrigin = TransformOrigin(pivotX, 0.5f)
                 }
                 .drawWithContent {
                     drawContent()
+                    val curve = FoldTunables.BOOK_CURVE.transform(transition.progress.coerceIn(0f, 1f))
+                    val shadeAlpha = FoldTunables.BOOK_FIXED_SHADE * (1f - curve)
                     if (shadeAlpha > 0.01f) {
                         val colors = if (isLeftPane) {
                             listOf(Color.Transparent, Color.Black.copy(alpha = shadeAlpha))
@@ -249,45 +253,47 @@ fun Modifier.foldFixedHalfTransform(
 
 /**
  * Applies transition transforms to the newly revealed moving half.
+ * Reads [FoldTransitionState.progress] strictly inside Draw-phase lambdas to avoid recompositions.
  */
 fun Modifier.foldMovingHalfTransform(
     transition: FoldTransitionState,
     isLeftPane: Boolean,
 ): Modifier {
     if (!transition.isAnimating) return this
-    val p = transition.progress.coerceIn(0f, 1f)
-    val open = 1f - p
-
     return when (transition.activeStyle) {
         FoldTransitionStyle.SIMPLE -> {
-            this.graphicsLayer { alpha = p }
+            this.graphicsLayer { alpha = transition.progress.coerceIn(0f, 1f) }
         }
 
         FoldTransitionStyle.WINDOW -> {
-            val tilt = FoldTunables.WINDOW_MAX_TILT_DEGREES * open
-            val signedTilt = if (isLeftPane) -tilt else tilt
             val pivotX = if (isLeftPane) 1f else 0f
-            val shadeAlpha = FoldTunables.WINDOW_MAX_SHADE * open
-            val settleScale = 1f + (FoldTunables.WINDOW_SETTLE_SCALE - 1f) * open
             this
                 .graphicsLayer {
+                    val p = transition.progress.coerceIn(0f, 1f)
+                    val open = 1f - p
+                    val tilt = FoldTunables.WINDOW_MAX_TILT_DEGREES * open
+                    val settleScale = 1f + (FoldTunables.WINDOW_SETTLE_SCALE - 1f) * open
                     val blurPx = (FoldTunables.WINDOW_MAX_BLUR_DP * open).dp.toPx()
-                    rotationY = signedTilt
+                    rotationY = if (isLeftPane) -tilt else tilt
                     scaleX = settleScale
                     scaleY = settleScale
                     cameraDistance = 14f * density
                     transformOrigin = TransformOrigin(pivotX, 0.5f)
                     alpha = (0.35f + 0.65f * p).coerceIn(0f, 1f)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.5f) {
-                        renderEffect = RenderEffect.createBlurEffect(
+                    renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurPx > 0.5f) {
+                        RenderEffect.createBlurEffect(
                             blurPx,
                             blurPx,
                             Shader.TileMode.CLAMP,
                         ).asComposeRenderEffect()
+                    } else {
+                        null
                     }
                 }
                 .drawWithContent {
                     drawContent()
+                    val open = 1f - transition.progress.coerceIn(0f, 1f)
+                    val shadeAlpha = FoldTunables.WINDOW_MAX_SHADE * open
                     if (shadeAlpha > 0.01f) {
                         val colors = if (isLeftPane) {
                             listOf(Color.Black.copy(alpha = shadeAlpha), Color.Transparent)
@@ -300,20 +306,20 @@ fun Modifier.foldMovingHalfTransform(
         }
 
         FoldTransitionStyle.BOOK -> {
-            val curve = FoldTunables.BOOK_CURVE.transform(p)
-            val degrees = FoldTunables.BOOK_MOVING_DEGREES * (1f - curve)
-            val signedDeg = if (isLeftPane) degrees else -degrees
             val pivotX = if (isLeftPane) 1f else 0f
-            val shadeAlpha = FoldTunables.BOOK_MOVING_SHADE * (1f - curve)
             this
                 .graphicsLayer {
-                    rotationY = signedDeg
+                    val curve = FoldTunables.BOOK_CURVE.transform(transition.progress.coerceIn(0f, 1f))
+                    val degrees = FoldTunables.BOOK_MOVING_DEGREES * (1f - curve)
+                    rotationY = if (isLeftPane) degrees else -degrees
                     cameraDistance = 14f * density
                     transformOrigin = TransformOrigin(pivotX, 0.5f)
                     alpha = (0.25f + 0.75f * curve).coerceIn(0f, 1f)
                 }
                 .drawWithContent {
                     drawContent()
+                    val curve = FoldTunables.BOOK_CURVE.transform(transition.progress.coerceIn(0f, 1f))
+                    val shadeAlpha = FoldTunables.BOOK_MOVING_SHADE * (1f - curve)
                     if (shadeAlpha > 0.01f) {
                         val colors = if (isLeftPane) {
                             listOf(Color.Transparent, Color.Black.copy(alpha = shadeAlpha))
@@ -326,10 +332,11 @@ fun Modifier.foldMovingHalfTransform(
         }
 
         FoldTransitionStyle.WAVE -> {
-            // Moving half starts dim and brightens as the light wave sweeps over it
-            val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
-            val alphaVal = FoldTunables.WAVE_DIM_ALPHA + (1f - FoldTunables.WAVE_DIM_ALPHA) * reveal
-            this.graphicsLayer { alpha = alphaVal }
+            this.graphicsLayer {
+                val p = transition.progress.coerceIn(0f, 1f)
+                val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                alpha = FoldTunables.WAVE_DIM_ALPHA + (1f - FoldTunables.WAVE_DIM_ALPHA) * reveal
+            }
         }
     }
 }
@@ -337,6 +344,7 @@ fun Modifier.foldMovingHalfTransform(
 /**
  * Icon lift & glow effect for [FoldTransitionStyle.WAVE], lifting icons up to
  * [FoldTunables.WAVE_LIFT_DP] as the light band crosses [normalizedX] (0f..1f across screen).
+ * Defers [FoldTransitionState.progress] reads strictly to Draw phase via [graphicsLayer].
  */
 fun Modifier.foldWaveItemEffect(
     transition: FoldTransitionState,
@@ -345,13 +353,11 @@ fun Modifier.foldWaveItemEffect(
     if (!transition.isAnimating || transition.activeStyle != FoldTransitionStyle.WAVE) {
         return this
     }
-    val p = transition.progress.coerceIn(0f, 1f)
-    // Wave travels from the fixed half's outer edge to the moving half's free edge
-    val wavePos = if (transition.isMovingHalfLeft) 1f - p else p
-    val distance = abs(normalizedX - wavePos)
-    val influence = exp(-(distance * distance) / 0.018f)
-
     return this.graphicsLayer {
+        val p = transition.progress.coerceIn(0f, 1f)
+        val wavePos = if (transition.isMovingHalfLeft) 1f - p else p
+        val distance = abs(normalizedX - wavePos)
+        val influence = exp(-(distance * distance) / 0.018f)
         val liftPx = FoldTunables.WAVE_LIFT_DP.dp.toPx() * influence
         translationY = -liftPx
         val scale = 1f + 0.08f * influence

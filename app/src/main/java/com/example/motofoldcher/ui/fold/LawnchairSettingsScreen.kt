@@ -92,6 +92,8 @@ import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
+import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
@@ -106,6 +108,7 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
+import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.previewColorStyleSwatches
 import kotlin.math.roundToInt
@@ -124,9 +127,9 @@ enum class SettingsDestination(
     ),
     HOME_SCREEN(
         title = "Home & Search Bar",
-        subtitle = "Google Search bar, movable icons & widgets, hero clock, grid",
+        subtitle = "Page animations, depth shadow, popup menu, search bar & widgets",
         icon = Icons.Default.Home,
-        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget grid columns glance clock media labels page dots lock",
+        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget corner radius padding backdrop grid columns glance clock labels page dots lock swipe animation depth cube stack fade wallpaper shadow popup menu",
     ),
     FOLDABLE(
         title = "Foldable screen",
@@ -136,21 +139,21 @@ enum class SettingsDestination(
     ),
     DOCK(
         title = "Dock",
-        subtitle = "Dock visibility, background pill, cover slots",
+        subtitle = "Dock visibility, background style & color, cover slots",
         icon = Icons.Default.Dock,
-        keywords = "dock pill background slots merge side",
+        keywords = "dock pill background style color tint opacity slots merge side",
     ),
     APP_DRAWER(
         title = "App drawer",
-        subtitle = "Suggestions, fast scroller, search bar, hidden apps",
+        subtitle = "Drawer style & color, suggestions, A-Z rail, hidden apps",
         icon = Icons.Default.Apps,
-        keywords = "drawer suggestions recent fast scroller alphabet hidden apps search bottom columns",
+        keywords = "drawer background style color tint opacity suggestions recent fast scroller alphabet hidden apps search bottom columns",
     ),
     GESTURES(
         title = "Gestures & App Pair",
-        subtitle = "Swipe down, double tap, split-screen pair",
+        subtitle = "Swipe up/down, double tap, home button, sensitivity & App Pair",
         icon = Icons.Default.Gesture,
-        keywords = "gestures swipe down double tap notifications app pair split screen",
+        keywords = "gestures swipe up down double tap home button quick settings notifications sensitivity app pair split screen",
     ),
     BACKUP(
         title = "Backup & restore",
@@ -1104,6 +1107,151 @@ private fun HomeScreenSettingsContent(
         )
 
         HorizontalDivider()
+        Text("Page swipe animation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        HomeSwipeAnimation.entries.forEach { anim ->
+            val selected = settings.homeSwipeAnimation == anim
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(homeSwipeAnimation = anim) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            anim.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(homeSwipeAnimation = anim) } },
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider()
+        Text("Wallpaper depth & top shadow", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwitchPreferenceRow(
+            title = "Wallpaper depth effect",
+            subtitle = "Subtle parallax shift and depth zoom when swiping pages or opening overlays",
+            checked = settings.wallpaperDepthEffect,
+            onCheckedChange = { checked -> onUpdate { it.copy(wallpaperDepthEffect = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Top wallpaper shadow",
+            subtitle = "Smooth dark gradient at the top so status bar and At a Glance stay readable",
+            checked = settings.wallpaperTopShadow,
+            onCheckedChange = { checked -> onUpdate { it.copy(wallpaperTopShadow = checked) } },
+        )
+        if (settings.wallpaperTopShadow) {
+            Column {
+                Text(
+                    text = "Top shadow intensity: ${(settings.wallpaperTopShadowStrength * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = settings.wallpaperTopShadowStrength,
+                    onValueChange = { value -> onUpdate { it.copy(wallpaperTopShadowStrength = value) } },
+                    valueRange = 0.15f..0.85f,
+                )
+            }
+        }
+
+        HorizontalDivider()
+        Text("Home long-press popup menu", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Choose which shortcuts appear when long-pressing an empty spot on the home screen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        SwitchPreferenceRow(
+            title = "Wallpaper & style",
+            subtitle = "Quick shortcut to change system wallpaper",
+            checked = settings.popupShowWallpaper,
+            onCheckedChange = { checked -> onUpdate { it.copy(popupShowWallpaper = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Widgets",
+            subtitle = "Open the drag-and-drop Widget Drawer",
+            checked = settings.popupShowWidgets,
+            onCheckedChange = { checked -> onUpdate { it.copy(popupShowWidgets = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Home settings",
+            subtitle = "Open MotoFoldcher settings (always shown if all other items are hidden)",
+            checked = settings.popupShowHomeSettings,
+            onCheckedChange = { checked -> onUpdate { it.copy(popupShowHomeSettings = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "App drawer",
+            subtitle = "Add a quick App Drawer shortcut to the popup menu",
+            checked = settings.popupShowAppDrawer,
+            onCheckedChange = { checked -> onUpdate { it.copy(popupShowAppDrawer = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Foldable settings",
+            subtitle = "Jump directly to foldable screen layout & transition settings",
+            checked = settings.popupShowFoldableSettings,
+            onCheckedChange = { checked -> onUpdate { it.copy(popupShowFoldableSettings = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Lock / Unlock layout",
+            subtitle = "Quickly toggle desktop layout lock from the home popup",
+            checked = settings.popupShowLockLayout,
+            onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
+        )
+
+        HorizontalDivider()
+        Text("Widget options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwitchPreferenceRow(
+            title = "Allow interactive widget resizing",
+            subtitle = "Long-press a widget to show Lawnchair 16 resize handles and Edit button",
+            checked = settings.allowWidgetResizing,
+            onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Subtle widget card backdrop",
+            subtitle = "Add a soft tonal Material You surface behind transparent widgets",
+            checked = settings.widgetShowBackground,
+            onCheckedChange = { checked -> onUpdate { it.copy(widgetShowBackground = checked) } },
+        )
+        Column {
+            Text(
+                text = "Widget corner roundness: ${settings.widgetCornerRadiusDp.roundToInt()} dp",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = settings.widgetCornerRadiusDp,
+                onValueChange = { value -> onUpdate { it.copy(widgetCornerRadiusDp = value) } },
+                valueRange = 0f..32f,
+            )
+        }
+        Column {
+            Text(
+                text = "Widget outer padding: ${settings.widgetPaddingDp.roundToInt()} dp",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = settings.widgetPaddingDp,
+                onValueChange = { value -> onUpdate { it.copy(widgetPaddingDp = value) } },
+                valueRange = 0f..16f,
+            )
+        }
+
+        HorizontalDivider()
         Text("Desktop grid", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
         Slider(
@@ -1126,7 +1274,7 @@ private fun HomeScreenSettingsContent(
         ) {
             Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Add widget (${settings.pinnedWidgets.size} active)")
+            Text("Open Widget Drawer (${settings.pinnedWidgets.size} active)")
         }
     }
 }
@@ -1338,6 +1486,36 @@ private fun GesturesAndAppPairContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Text("Gesture behavior", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwitchPreferenceRow(
+            title = "Swipe up from anywhere on home",
+            subtitle = "Trigger swipe-up gesture across the full screen instead of only the bottom edge",
+            checked = settings.swipeUpAnywhere,
+            onCheckedChange = { checked -> onUpdate { it.copy(swipeUpAnywhere = checked) } },
+        )
+        Column {
+            Text(
+                text = "Swipe gesture sensitivity: ${(settings.gestureSensitivity * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Slider(
+                value = settings.gestureSensitivity,
+                onValueChange = { value -> onUpdate { it.copy(gestureSensitivity = value) } },
+                valueRange = 0.6f..1.6f,
+            )
+        }
+
+        HorizontalDivider()
+        Text("Swipe up on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwipeUpAction.entries.forEach { action ->
+            RadioOptionRow(
+                label = action.label,
+                selected = settings.swipeUpAction == action,
+                onClick = { onUpdate { it.copy(swipeUpAction = action) } },
+            )
+        }
+
+        HorizontalDivider()
         Text("Swipe down on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwipeDownAction.entries.forEach { action ->
             RadioOptionRow(
@@ -1358,12 +1536,22 @@ private fun GesturesAndAppPairContent(
         }
 
         HorizontalDivider()
+        Text("Home button on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        HomeButtonAction.entries.forEach { action ->
+            RadioOptionRow(
+                label = action.label,
+                selected = settings.homeButtonAction == action,
+                onClick = { onUpdate { it.copy(homeButtonAction = action) } },
+            )
+        }
+
+        HorizontalDivider()
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Default.Splitscreen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text("Split-screen App Pair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         Text(
-            text = "Apps launched side-by-side from the search bar App Pair shortcut or double-tap gesture.",
+            text = "Apps launched side-by-side from the search bar App Pair shortcut or home gestures.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

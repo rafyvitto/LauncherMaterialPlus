@@ -58,7 +58,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.DevicesFold
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
@@ -84,10 +88,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -95,6 +101,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -121,6 +128,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -130,6 +138,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionState
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
+import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
@@ -156,6 +165,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val WallpaperTextShadow = Shadow(
@@ -163,6 +173,117 @@ private val WallpaperTextShadow = Shadow(
     offset = Offset(0f, 2f),
     blurRadius = 6f,
 )
+
+private val GrayscaleColorFilter: ColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix().apply { setToSaturation(0f) },
+)
+
+/**
+ * Draws the optional top status-bar contrast gradient shadow and bottom wallpaper depth vignette
+ * using [Modifier.drawWithCache] so Brushes are allocated only on size/preference changes.
+ */
+fun Modifier.wallpaperDepthAndTopShadow(
+    showTopShadow: Boolean,
+    topShadowStrength: Float,
+    depthEffect: Boolean,
+): Modifier {
+    if (!showTopShadow && !depthEffect) return this
+    return this.drawWithCache {
+        val topBrush = if (showTopShadow) {
+            val s = topShadowStrength.coerceIn(0.15f, 0.85f)
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Black.copy(alpha = s),
+                    0.12f to Color.Black.copy(alpha = s * 0.45f),
+                    0.28f to Color.Transparent,
+                ),
+                startY = 0f,
+                endY = size.height,
+            )
+        } else {
+            null
+        }
+        val depthBrush = if (depthEffect) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.78f to Color.Transparent,
+                    1.0f to Color.Black.copy(alpha = 0.24f),
+                ),
+                startY = 0f,
+                endY = size.height,
+            )
+        } else {
+            null
+        }
+        onDrawBehind {
+            if (topBrush != null) drawRect(topBrush)
+            if (depthBrush != null) drawRect(depthBrush)
+        }
+    }
+}
+
+/**
+ * Hardware-accelerated Draw-phase page swipe animation for [HorizontalPager].
+ * Isolated from foldable hinge animations ([isFoldAnimating]) and reads
+ * [PagerState.getOffsetDistanceInPages] strictly inside [graphicsLayer] for zero recompositions.
+ */
+fun Modifier.homePageTransition(
+    pagerState: PagerState,
+    pageIndex: Int,
+    animation: HomeSwipeAnimation,
+    isFoldAnimating: Boolean = false,
+): Modifier {
+    if (animation == HomeSwipeAnimation.SLIDE || isFoldAnimating) return this
+    val baseModifier = if (animation == HomeSwipeAnimation.STACK) {
+        this.zIndex(-pageIndex.toFloat())
+    } else {
+        this
+    }
+    return baseModifier.graphicsLayer {
+        val pageOffset = pagerState.getOffsetDistanceInPages(pageIndex).coerceIn(-1.25f, 1.25f)
+        val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+        when (animation) {
+            HomeSwipeAnimation.SLIDE -> Unit
+            HomeSwipeAnimation.DEPTH -> {
+                // Classic ViewPager2 ZoomOutPageTransformer (symmetric, zero overlap)
+                val scale = 1f - 0.10f * absOffset
+                scaleX = scale
+                scaleY = scale
+                alpha = (1f - 0.38f * absOffset).coerceIn(0.45f, 1f)
+            }
+            HomeSwipeAnimation.SCALE_FADE -> {
+                val scale = 1f - 0.08f * absOffset
+                scaleX = scale
+                scaleY = scale
+                translationY = absOffset * 14.dp.toPx()
+                alpha = (1f - 0.42f * absOffset).coerceIn(0.4f, 1f)
+            }
+            HomeSwipeAnimation.FADE -> {
+                alpha = (1f - absOffset * 0.85f).coerceIn(0.15f, 1f)
+            }
+            HomeSwipeAnimation.CUBE -> {
+                // Gentle centered carousel perspective (never uses foldable book-hinge pivots)
+                cameraDistance = 16f * density
+                rotationY = 10f * pageOffset
+                transformOrigin = TransformOrigin.Center
+                val scale = 1f - 0.07f * absOffset
+                scaleX = scale
+                scaleY = scale
+                alpha = (1f - 0.25f * absOffset).coerceIn(0.6f, 1f)
+            }
+            HomeSwipeAnimation.STACK -> {
+                if (pageOffset > 0f) {
+                    val scale = 1f - 0.09f * absOffset
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = -pageOffset * size.width * 0.45f
+                    alpha = (1f - 0.45f * absOffset).coerceIn(0.35f, 1f)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun LawnchairAtAGlance(
@@ -625,7 +746,7 @@ private fun OverviewActionPill(
 /**
  * Lawnchair 16-dev / Launcher3 `OptionsPopupView`:
  * Floating Material 3 Expressive popup anchored directly at the long-pressed empty spot on Home
- * without shrinking the workspace or hiding the dock.
+ * without shrinking the workspace or hiding the dock. Popup items are customizable in Home settings.
  */
 @Composable
 fun LawnchairHomeOptionsPopup(
@@ -634,6 +755,9 @@ fun LawnchairHomeOptionsPopup(
     onOpenWallpaper: () -> Unit,
     onOpenWidgets: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAppDrawer: () -> Unit = {},
+    onToggleLockLayout: () -> Unit = {},
+    onOpenFoldableSettings: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -666,8 +790,8 @@ fun LawnchairHomeOptionsPopup(
                     onClick = onDismiss,
                 ),
         ) {
-            val popupWidthPx = if (popupSize.width > 0) popupSize.width else with(density) { 236.dp.roundToPx() }
-            val popupHeightPx = if (popupSize.height > 0) popupSize.height else with(density) { 184.dp.roundToPx() }
+            val popupWidthPx = if (popupSize.width > 0) popupSize.width else with(density) { 244.dp.roundToPx() }
+            val popupHeightPx = if (popupSize.height > 0) popupSize.height else with(density) { 196.dp.roundToPx() }
             val marginX = with(density) { 16.dp.roundToPx() }
             val marginTop = with(density) { 56.dp.roundToPx() }
             val marginBottom = with(density) { 96.dp.roundToPx() }
@@ -689,6 +813,13 @@ fun LawnchairHomeOptionsPopup(
                     .offset { IntOffset(clampedX, clampedY) }
                     .onSizeChanged { popupSize = it },
             ) {
+                val anyVisible = settings.popupShowWallpaper ||
+                    settings.popupShowWidgets ||
+                    settings.popupShowHomeSettings ||
+                    settings.popupShowAppDrawer ||
+                    settings.popupShowLockLayout ||
+                    settings.popupShowFoldableSettings
+
                 ThemedPanel(
                     shape = shape,
                     settings = settings,
@@ -696,7 +827,7 @@ fun LawnchairHomeOptionsPopup(
                     contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
                     alphaOverride = if (spec.glass) (settings.glassOpacity + 0.48f).coerceAtMost(0.95f) else 0.98f,
                     modifier = Modifier
-                        .width(236.dp)
+                        .width(244.dp)
                         .border(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -707,21 +838,48 @@ fun LawnchairHomeOptionsPopup(
                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        LawnchairOptionPopupRow(
-                            icon = Icons.Outlined.Palette,
-                            label = "Wallpaper & style",
-                            onClick = onOpenWallpaper,
-                        )
-                        LawnchairOptionPopupRow(
-                            icon = Icons.Outlined.Widgets,
-                            label = "Widgets",
-                            onClick = onOpenWidgets,
-                        )
-                        LawnchairOptionPopupRow(
-                            icon = Icons.Outlined.Settings,
-                            label = "Home settings",
-                            onClick = onOpenSettings,
-                        )
+                        if (settings.popupShowWallpaper) {
+                            LawnchairOptionPopupRow(
+                                icon = Icons.Outlined.Palette,
+                                label = "Wallpaper & style",
+                                onClick = onOpenWallpaper,
+                            )
+                        }
+                        if (settings.popupShowWidgets) {
+                            LawnchairOptionPopupRow(
+                                icon = Icons.Outlined.Widgets,
+                                label = "Widgets",
+                                onClick = onOpenWidgets,
+                            )
+                        }
+                        if (settings.popupShowAppDrawer) {
+                            LawnchairOptionPopupRow(
+                                icon = Icons.Outlined.Apps,
+                                label = "App drawer",
+                                onClick = onOpenAppDrawer,
+                            )
+                        }
+                        if (settings.popupShowFoldableSettings) {
+                            LawnchairOptionPopupRow(
+                                icon = Icons.Outlined.DevicesFold,
+                                label = "Foldable settings",
+                                onClick = onOpenFoldableSettings,
+                            )
+                        }
+                        if (settings.popupShowLockLayout) {
+                            LawnchairOptionPopupRow(
+                                icon = if (settings.lockDesktop) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                label = if (settings.lockDesktop) "Unlock layout" else "Lock layout",
+                                onClick = onToggleLockLayout,
+                            )
+                        }
+                        if (settings.popupShowHomeSettings || !anyVisible) {
+                            LawnchairOptionPopupRow(
+                                icon = Icons.Outlined.Settings,
+                                label = "Home settings",
+                                onClick = onOpenSettings,
+                            )
+                        }
                     }
                 }
             }
@@ -811,11 +969,14 @@ fun LawnchairWorkspace(
     var menuTarget by remember { mutableStateOf<Pair<AppInfo, Boolean>?>(null) }
 
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
-    val overviewScale by animateFloatAsState(
+    val overviewScaleState = animateFloatAsState(
         targetValue = if (isOverviewMode) 0.85f else 1f,
         animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
         label = "OverviewScale",
     )
+    val widgetsByPage = remember(settings.pinnedWidgets) {
+        settings.pinnedWidgets.groupBy { it.pageIndex }
+    }
 
     val editingLayout = isOverviewMode && settings.allowMovableItems && !settings.lockDesktop
     val jiggleAngle = if (editingLayout && !spec.lite) {
@@ -938,8 +1099,9 @@ fun LawnchairWorkspace(
         .onGloballyPositioned { coords -> dragState.workspaceBounds = coords.boundsInRoot() }
         .nestedScroll(drawerPullConnection)
         .graphicsLayer {
-            scaleX = overviewScale
-            scaleY = overviewScale
+            val s = overviewScaleState.value
+            scaleX = s
+            scaleY = s
         }
         .let { if (isOverviewMode) it.clickable(onClick = onExitOverview) else it }
 
@@ -963,17 +1125,27 @@ fun LawnchairWorkspace(
                     HorizontalPager(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging,
+                        beyondViewportPageCount = 1,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         if (pageIndex >= coverPages.size) {
                             NewPageDropZone(isWidget = isDraggingWidget)
                         } else {
-                            val pageWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIndex }
+                            val pageWidgets = widgetsByPage[pageIndex].orEmpty()
                             val topWidgets = pageWidgets.filterNot { it.placeAtBottom }
                             val bottomWidgets = pageWidgets.filter { it.placeAtBottom }
                             val showWidgetGuides = isDraggingWidget
 
-                            Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .homePageTransition(
+                                        pagerState = coverPagerState,
+                                        pageIndex = pageIndex,
+                                        animation = settings.homeSwipeAnimation,
+                                        isFoldAnimating = transition.isAnimating,
+                                    ),
+                            ) {
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     if (topWidgets.isNotEmpty()) {
                                         Column(
@@ -1005,6 +1177,9 @@ fun LawnchairWorkspace(
                                                     cellRowHeightDp = cellRowHeightDp,
                                                     isResizing = resizingWidgetId == widget.appWidgetId,
                                                     widgetConfigVersion = widgetConfigVersion,
+                                                    widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                                                    widgetPaddingDp = settings.widgetPaddingDp,
+                                                    widgetShowBackground = settings.widgetShowBackground,
                                                     onConfigureWidget = onConfigureWidget,
                                                     onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                                                     onFinishResize = onFinishResizeWidget,
@@ -1062,6 +1237,9 @@ fun LawnchairWorkspace(
                                                     cellRowHeightDp = cellRowHeightDp,
                                                     isResizing = resizingWidgetId == widget.appWidgetId,
                                                     widgetConfigVersion = widgetConfigVersion,
+                                                    widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                                                    widgetPaddingDp = settings.widgetPaddingDp,
+                                                    widgetShowBackground = settings.widgetShowBackground,
                                                     onConfigureWidget = onConfigureWidget,
                                                     onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                                                     onFinishResize = onFinishResizeWidget,
@@ -1137,6 +1315,9 @@ fun LawnchairWorkspace(
                                     cellRowHeightDp = cellRowHeightDp,
                                     isResizing = resizingWidgetId == widget.appWidgetId,
                                     widgetConfigVersion = widgetConfigVersion,
+                                    widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                                    widgetPaddingDp = settings.widgetPaddingDp,
+                                    widgetShowBackground = settings.widgetShowBackground,
                                     onConfigureWidget = onConfigureWidget,
                                     onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                                     onFinishResize = onFinishResizeWidget,
@@ -1186,6 +1367,9 @@ fun LawnchairWorkspace(
                                     cellRowHeightDp = cellRowHeightDp,
                                     isResizing = resizingWidgetId == widget.appWidgetId,
                                     widgetConfigVersion = widgetConfigVersion,
+                                    widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                                    widgetPaddingDp = settings.widgetPaddingDp,
+                                    widgetShowBackground = settings.widgetShowBackground,
                                     onConfigureWidget = onConfigureWidget,
                                     onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                                     onFinishResize = onFinishResizeWidget,
@@ -1231,6 +1415,7 @@ fun LawnchairWorkspace(
                             HorizontalPager(
                                 state = pagerState,
                                 userScrollEnabled = !isDragging,
+                                beyondViewportPageCount = 1,
                                 modifier = Modifier.fillMaxSize(),
                             ) { pageIdx ->
                                 if (pageIdx >= expandedPages.size) {
@@ -1248,8 +1433,17 @@ fun LawnchairWorkspace(
                                             }
                                         }
                                     }
-                                    val pageWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIdx }
-                                    Column(modifier = Modifier.fillMaxSize()) {
+                                    val pageWidgets = widgetsByPage[pageIdx].orEmpty()
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .homePageTransition(
+                                                pagerState = pagerState,
+                                                pageIndex = pageIdx,
+                                                animation = settings.homeSwipeAnimation,
+                                                isFoldAnimating = transition.isAnimating,
+                                            ),
+                                    ) {
                                         if (pageWidgets.isNotEmpty()) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -1280,6 +1474,9 @@ fun LawnchairWorkspace(
                                                         cellRowHeightDp = cellRowHeightDp,
                                                         isResizing = resizingWidgetId == widget.appWidgetId,
                                                         widgetConfigVersion = widgetConfigVersion,
+                                                        widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                                                        widgetPaddingDp = settings.widgetPaddingDp,
+                                                        widgetShowBackground = settings.widgetShowBackground,
                                                         onConfigureWidget = onConfigureWidget,
                                                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                                                         onFinishResize = onFinishResizeWidget,
@@ -1372,6 +1569,7 @@ fun LawnchairWorkspace(
                         HorizontalPager(
                             state = spreadPagerState,
                             userScrollEnabled = !isDragging,
+                            beyondViewportPageCount = 1,
                             modifier = Modifier.weight(1f),
                         ) { spreadIdx ->
                             if (spreadIdx >= baseSpreadCount) {
@@ -1399,7 +1597,16 @@ fun LawnchairWorkspace(
                                     Modifier.foldMovingHalfTransform(transition, isLeftPane = false)
                                 }
 
-                                Row(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .homePageTransition(
+                                            pagerState = spreadPagerState,
+                                            pageIndex = spreadIdx,
+                                            animation = settings.homeSwipeAnimation,
+                                            isFoldAnimating = transition.isAnimating,
+                                        ),
+                                ) {
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(leftPageIdx) { emptyList() },
                                         pageIndex = leftPageIdx,
@@ -1613,6 +1820,9 @@ private fun UnfoldedSplitPane(
                         cellRowHeightDp = cellRowHeightDp,
                         isResizing = resizingWidgetId == widget.appWidgetId,
                         widgetConfigVersion = widgetConfigVersion,
+                        widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                        widgetPaddingDp = settings.widgetPaddingDp,
+                        widgetShowBackground = settings.widgetShowBackground,
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
@@ -1665,6 +1875,9 @@ private fun UnfoldedSplitPane(
                         cellRowHeightDp = cellRowHeightDp,
                         isResizing = resizingWidgetId == widget.appWidgetId,
                         widgetConfigVersion = widgetConfigVersion,
+                        widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                        widgetPaddingDp = settings.widgetPaddingDp,
+                        widgetShowBackground = settings.widgetShowBackground,
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
@@ -2647,9 +2860,7 @@ fun FastAppIconTile(
         customPackPkg = if (iconPackMode == IconPackOption.CUSTOM_PACK) customIconPackPackage else "",
     )
     val shape: Shape = remember(iconShape) { iconShape.toExpressiveShape() }
-    val grayscaleFilter = remember {
-        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-    }
+    val grayscaleFilter = GrayscaleColorFilter
 
     val tileBg = when (iconPackMode) {
         IconPackOption.MATERIAL_YOU -> MaterialTheme.colorScheme.primaryContainer

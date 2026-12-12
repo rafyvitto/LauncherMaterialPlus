@@ -6,6 +6,7 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,7 @@ enum class HingeOrientation {
     HORIZONTAL,
 }
 
+@Immutable
 data class FoldScreenState(
     val posture: Posture = Posture.FOLDED_COVER,
     val hingeOrientation: HingeOrientation = HingeOrientation.NONE,
