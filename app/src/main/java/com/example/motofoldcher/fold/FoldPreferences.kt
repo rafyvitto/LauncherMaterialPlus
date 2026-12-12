@@ -271,6 +271,67 @@ enum class DoubleTapAction(val key: String, val label: String) {
     }
 }
 
+/** Provider opened by the home screen search bar (QSB). */
+enum class SearchBarProvider(
+    val key: String,
+    val label: String,
+    val subtitle: String,
+) {
+    APP_SEARCH("app_search", "Launcher search", "Search installed apps and open the app drawer"),
+    GOOGLE("google", "Google Search", "Open Google Search, Voice Search, and Google Lens"),
+    DUCKDUCKGO("duckduckgo", "DuckDuckGo", "Search the web privately with DuckDuckGo"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SearchBarProvider = entries.find { it.key == key } ?: GOOGLE
+    }
+}
+
+/** Placement of the search bar on the home screen (cover and unfolded). */
+enum class SearchBarPlacement(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    ABOVE_DOCK("above_dock", "Above dock / Right pane", "Positioned above the dock (bottom-right pane when unfolded)"),
+    BELOW_DOCK("below_dock", "Bottom (Below dock)", "Classic bottom search pill anchored below the dock"),
+    TOP("top", "Top of home screen", "Placed near the top beneath the header widget"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SearchBarPlacement = entries.find { it.key == key } ?: ABOVE_DOCK
+    }
+}
+
+/** Corner / surface treatment for the home screen search bar. */
+enum class SearchBarCornerStyle(val key: String, val label: String) {
+    PILL("pill", "Full pill"),
+    ROUNDED("rounded", "Rounded card"),
+    GLASS("glass", "Translucent glass"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SearchBarCornerStyle = entries.find { it.key == key } ?: PILL
+    }
+}
+
+/** Icon pack theme mode applied across home, dock, and app drawer. */
+enum class IconPackOption(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    MATERIAL_YOU("material_you", "Material You Themed", "Tonal monochrome icons tinted to your palette"),
+    SYSTEM("system", "System Default", "Original full-color adaptive app icons"),
+    MONOCHROME_INK("mono_ink", "Monochrome Ink", "Minimal high-contrast ink silhouettes"),
+    CUSTOM_PACK("custom_pack", "Installed Icon Pack", "Use an installed Play Store icon pack APK"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): IconPackOption = entries.find { it.key == key } ?: MATERIAL_YOU
+    }
+}
+
 /** Persisted Android AppWidget instance pinned to the launcher home screen. */
 data class PinnedWidgetEntry(
     val appWidgetId: Int,
@@ -279,9 +340,11 @@ data class PinnedWidgetEntry(
     val heightDp: Int = 180,
     val paneIndex: Int = 0,
     val spanFullWidth: Boolean = false,
+    val pageIndex: Int = 0,
+    val placeAtBottom: Boolean = false,
 ) {
     fun encode(): String =
-        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth"
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -291,6 +354,8 @@ data class PinnedWidgetEntry(
             val h = parts[3].toIntOrNull() ?: 180
             val pane = parts.getOrNull(4)?.toIntOrNull() ?: 0
             val full = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false
+            val page = parts.getOrNull(6)?.toIntOrNull() ?: 0
+            val bottom = parts.getOrNull(7)?.toBooleanStrictOrNull() ?: false
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
@@ -298,6 +363,8 @@ data class PinnedWidgetEntry(
                 heightDp = h.coerceIn(96, 360),
                 paneIndex = pane.coerceIn(0, 1),
                 spanFullWidth = full,
+                pageIndex = page.coerceAtLeast(0),
+                placeAtBottom = bottom,
             )
         }
     }
@@ -344,9 +411,19 @@ object PrefKeys {
 
     val SHOW_AT_A_GLANCE = booleanPreferencesKey("lc_show_at_a_glance")
     val AT_A_GLANCE_POSTURE = booleanPreferencesKey("lc_at_a_glance_posture")
+    val SHOW_HERO_CARDS = booleanPreferencesKey("lc_show_hero_cards")
     val SHOW_SEARCH_BAR = booleanPreferencesKey("lc_show_search_bar")
+    val SEARCH_BAR_PROVIDER = stringPreferencesKey("lc_search_provider")
+    val SEARCH_BAR_PLACEMENT = stringPreferencesKey("lc_search_placement")
+    val SEARCH_BAR_STYLE = stringPreferencesKey("lc_search_style")
+    val SEARCH_BAR_VOICE = booleanPreferencesKey("lc_search_voice")
+    val SEARCH_BAR_LENS = booleanPreferencesKey("lc_search_lens")
+    val SEARCH_BAR_APP_PAIR = booleanPreferencesKey("lc_search_app_pair")
     val SHOW_PAGE_INDICATOR = booleanPreferencesKey("lc_show_page_indicator")
     val LOCK_DESKTOP = booleanPreferencesKey("lc_lock_desktop")
+    val ONBOARDING_COMPLETED = booleanPreferencesKey("lc_onboarding_completed")
+    val ICON_PACK_MODE = stringPreferencesKey("lc_icon_pack_mode")
+    val ICON_PACK_PACKAGE = stringPreferencesKey("lc_icon_pack_pkg")
 
     val SHOW_DOCK = booleanPreferencesKey("lc_show_dock")
     val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("lc_show_dock_bg")
@@ -371,7 +448,7 @@ data class LauncherSettings(
     val coverColumns: Int = 4,
     val unfoldedColumns: Int = 4,
     val iconSizeDp: Float = 54f,
-    val showLabels: Boolean = true,
+    val showLabels: Boolean = false,
     val dockPackages: List<String> = emptyList(),
     val homeLayout: FoldHomeLayout = FoldHomeLayout.PAGES,
     val pageOrder: FoldPageOrder = FoldPageOrder.OPENING,
@@ -380,8 +457,8 @@ data class LauncherSettings(
     val transitionStyle: FoldTransitionStyle = FoldTransitionStyle.WINDOW,
     val afterFold: FoldAfterFold = FoldAfterFold.LAST_PANEL,
     val trackHingeAngle: Boolean = true,
-    val coverHomePackages: List<String> = emptyList(),
-    val unfoldedHomePackages: List<String> = emptyList(),
+    val coverHomePages: List<List<String>> = emptyList(),
+    val unfoldedHomePages: List<List<String>> = emptyList(),
     // Expressive Theme settings
     val launcherStyle: LauncherStyle = LauncherStyle.EXPRESSIVE,
     val glassOpacity: Float = 0.36f,
@@ -394,19 +471,29 @@ data class LauncherSettings(
     val showEditGridGuides: Boolean = true,
     val allowWidgetResizing: Boolean = true,
     // General & home settings
-    val iconShape: IconShapeOption = IconShapeOption.SQUIRCLE,
+    val iconShape: IconShapeOption = IconShapeOption.ROUNDED_SQUARE,
+    val iconPackMode: IconPackOption = IconPackOption.MATERIAL_YOU,
+    val customIconPackPackage: String = "",
     val darkTheme: DarkThemeOption = DarkThemeOption.SYSTEM,
     val useDynamicColors: Boolean = true,
     val wallpaperScrimAlpha: Float = 0.08f,
     val showAtAGlance: Boolean = true,
     val showAtAGlancePosture: Boolean = false,
+    val showHeroCards: Boolean = true,
     val showSearchBar: Boolean = true,
+    val searchBarProvider: SearchBarProvider = SearchBarProvider.GOOGLE,
+    val searchBarPlacement: SearchBarPlacement = SearchBarPlacement.ABOVE_DOCK,
+    val searchBarCornerStyle: SearchBarCornerStyle = SearchBarCornerStyle.PILL,
+    val showSearchVoice: Boolean = true,
+    val showSearchLens: Boolean = true,
+    val showSearchAppPair: Boolean = false,
     val showPageIndicator: Boolean = true,
     val lockDesktop: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
     // Dock
     val showDock: Boolean = true,
-    val showDockBackground: Boolean = true,
-    val coverDockSlots: Int = 4,
+    val showDockBackground: Boolean = false,
+    val coverDockSlots: Int = 5,
     // App drawer
     val drawerShowSuggestions: Boolean = true,
     val drawerSearchAtBottom: Boolean = false,
@@ -421,13 +508,40 @@ data class LauncherSettings(
     val appPairSecondPkg: String = "",
     // Widgets
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
-)
+) {
+    val coverHomePackages: List<String> get() = coverHomePages.flatten()
+    val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
+}
 
 private fun decodePackageList(encoded: String?): List<String> =
     encoded?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
 
 private fun encodePackageList(packages: List<String>): String =
     packages.distinct().joinToString(",")
+
+private fun decodeHomePages(encoded: String?, fallbackPackages: List<String>, perPage: Int): List<List<String>> {
+    if (encoded.isNullOrBlank()) {
+        return if (fallbackPackages.isEmpty()) emptyList() else fallbackPackages.chunked(perPage.coerceAtLeast(1))
+    }
+    return if (encoded.contains(';')) {
+        encoded.split(';')
+            .map { page -> page.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { if (fallbackPackages.isEmpty()) emptyList() else listOf(fallbackPackages) }
+    } else {
+        val flat = decodePackageList(encoded)
+        if (flat.isEmpty()) emptyList() else flat.chunked(perPage.coerceAtLeast(1))
+    }
+}
+
+private fun encodeHomePages(pages: List<List<String>>): String {
+    val seen = HashSet<String>()
+    val cleaned = pages.mapNotNull { page ->
+        val items = page.filter { it.isNotEmpty() && seen.add(it) }
+        if (items.isEmpty()) null else items.joinToString(",")
+    }
+    return cleaned.joinToString(";")
+}
 
 private fun decodeWidgetList(encoded: String?): List<PinnedWidgetEntry> =
     encoded?.split(';')?.mapNotNull { PinnedWidgetEntry.decode(it) }.orEmpty()
@@ -446,16 +560,27 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             else -> defaultInstalledPackages.take(6)
         }
 
-        val coverHome = decodePackageList(prefs[PrefKeys.COVER_HOME_ORDER])
-            .ifEmpty { defaultInstalledPackages.take(12) }
-        val unfoldedHome = decodePackageList(prefs[PrefKeys.UNFOLDED_HOME_ORDER])
-            .ifEmpty { coverHome }
+        val coverCols = prefs[PrefKeys.COVER_COLUMNS] ?: 4
+        val unfoldedCols = prefs[PrefKeys.UNFOLDED_COLUMNS] ?: 4
+        val coverPerPage = (coverCols * 4).coerceAtLeast(8)
+        val unfoldedPerPage = (unfoldedCols * 4).coerceAtLeast(8)
+
+        val coverPages = decodeHomePages(
+            prefs[PrefKeys.COVER_HOME_ORDER],
+            defaultInstalledPackages.take(12),
+            coverPerPage,
+        )
+        val unfoldedPages = decodeHomePages(
+            prefs[PrefKeys.UNFOLDED_HOME_ORDER],
+            coverPages.flatten(),
+            unfoldedPerPage,
+        )
 
         LauncherSettings(
-            coverColumns = prefs[PrefKeys.COVER_COLUMNS] ?: 4,
-            unfoldedColumns = prefs[PrefKeys.UNFOLDED_COLUMNS] ?: 4,
+            coverColumns = coverCols,
+            unfoldedColumns = unfoldedCols,
             iconSizeDp = prefs[PrefKeys.ICON_SIZE] ?: 54f,
-            showLabels = prefs[PrefKeys.SHOW_LABELS] ?: true,
+            showLabels = prefs[PrefKeys.SHOW_LABELS] ?: false,
             dockPackages = effectiveDock,
             homeLayout = FoldHomeLayout.fromKey(prefs[PrefKeys.FOLD_HOME_LAYOUT]),
             pageOrder = FoldPageOrder.fromKey(prefs[PrefKeys.FOLD_PAGE_ORDER]),
@@ -464,8 +589,8 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             transitionStyle = FoldTransitionStyle.fromKey(prefs[PrefKeys.FOLD_TRANSITION_STYLE]),
             afterFold = FoldAfterFold.fromKey(prefs[PrefKeys.FOLD_AFTER_FOLD]),
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
-            coverHomePackages = coverHome,
-            unfoldedHomePackages = unfoldedHome,
+            coverHomePages = coverPages,
+            unfoldedHomePages = unfoldedPages,
             launcherStyle = LauncherStyle.fromKey(prefs[PrefKeys.LAUNCHER_STYLE]),
             glassOpacity = prefs[PrefKeys.GLASS_OPACITY] ?: 0.36f,
             glassBlurStrength = prefs[PrefKeys.GLASS_BLUR_STRENGTH] ?: 0.75f,
@@ -475,18 +600,28 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             dragHapticsEnabled = prefs[PrefKeys.DRAG_HAPTICS] ?: true,
             showEditGridGuides = prefs[PrefKeys.EDIT_GRID_GUIDES] ?: true,
             allowWidgetResizing = prefs[PrefKeys.ALLOW_WIDGET_RESIZE] ?: true,
-            iconShape = IconShapeOption.fromKey(prefs[PrefKeys.ICON_SHAPE]),
+            iconShape = if (prefs[PrefKeys.ICON_SHAPE] != null) IconShapeOption.fromKey(prefs[PrefKeys.ICON_SHAPE]) else IconShapeOption.ROUNDED_SQUARE,
+            iconPackMode = IconPackOption.fromKey(prefs[PrefKeys.ICON_PACK_MODE]),
+            customIconPackPackage = prefs[PrefKeys.ICON_PACK_PACKAGE].orEmpty(),
             darkTheme = DarkThemeOption.fromKey(prefs[PrefKeys.DARK_THEME]),
             useDynamicColors = prefs[PrefKeys.USE_DYNAMIC_COLORS] ?: true,
             wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.08f,
             showAtAGlance = prefs[PrefKeys.SHOW_AT_A_GLANCE] ?: true,
             showAtAGlancePosture = prefs[PrefKeys.AT_A_GLANCE_POSTURE] ?: false,
+            showHeroCards = prefs[PrefKeys.SHOW_HERO_CARDS] ?: true,
             showSearchBar = prefs[PrefKeys.SHOW_SEARCH_BAR] ?: true,
+            searchBarProvider = SearchBarProvider.fromKey(prefs[PrefKeys.SEARCH_BAR_PROVIDER]),
+            searchBarPlacement = SearchBarPlacement.fromKey(prefs[PrefKeys.SEARCH_BAR_PLACEMENT]),
+            searchBarCornerStyle = SearchBarCornerStyle.fromKey(prefs[PrefKeys.SEARCH_BAR_STYLE]),
+            showSearchVoice = prefs[PrefKeys.SEARCH_BAR_VOICE] ?: true,
+            showSearchLens = prefs[PrefKeys.SEARCH_BAR_LENS] ?: true,
+            showSearchAppPair = prefs[PrefKeys.SEARCH_BAR_APP_PAIR] ?: false,
             showPageIndicator = prefs[PrefKeys.SHOW_PAGE_INDICATOR] ?: true,
             lockDesktop = prefs[PrefKeys.LOCK_DESKTOP] ?: false,
+            hasCompletedOnboarding = prefs[PrefKeys.ONBOARDING_COMPLETED] ?: false,
             showDock = prefs[PrefKeys.SHOW_DOCK] ?: true,
-            showDockBackground = prefs[PrefKeys.SHOW_DOCK_BACKGROUND] ?: true,
-            coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 4).coerceIn(3, 5),
+            showDockBackground = prefs[PrefKeys.SHOW_DOCK_BACKGROUND] ?: false,
+            coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 5).coerceIn(3, 5),
             drawerShowSuggestions = prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] ?: true,
             drawerSearchAtBottom = prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] ?: false,
             drawerShowFastScroller = prefs[PrefKeys.DRAWER_FAST_SCROLLER] ?: true,
@@ -521,8 +656,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.FOLD_TRANSITION_STYLE] = updated.transitionStyle.key
         prefs[PrefKeys.FOLD_AFTER_FOLD] = updated.afterFold.key
         prefs[PrefKeys.FOLD_TRACK_HINGE] = updated.trackHingeAngle
-        prefs[PrefKeys.COVER_HOME_ORDER] = encodePackageList(updated.coverHomePackages)
-        prefs[PrefKeys.UNFOLDED_HOME_ORDER] = encodePackageList(updated.unfoldedHomePackages)
+        prefs[PrefKeys.COVER_HOME_ORDER] = encodeHomePages(updated.coverHomePages)
+        prefs[PrefKeys.UNFOLDED_HOME_ORDER] = encodeHomePages(updated.unfoldedHomePages)
 
         prefs[PrefKeys.LAUNCHER_STYLE] = updated.launcherStyle.key
         prefs[PrefKeys.GLASS_OPACITY] = updated.glassOpacity
@@ -536,14 +671,24 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.ALLOW_WIDGET_RESIZE] = updated.allowWidgetResizing
 
         prefs[PrefKeys.ICON_SHAPE] = updated.iconShape.key
+        prefs[PrefKeys.ICON_PACK_MODE] = updated.iconPackMode.key
+        prefs[PrefKeys.ICON_PACK_PACKAGE] = updated.customIconPackPackage
         prefs[PrefKeys.DARK_THEME] = updated.darkTheme.key
         prefs[PrefKeys.USE_DYNAMIC_COLORS] = updated.useDynamicColors
         prefs[PrefKeys.WALLPAPER_SCRIM] = updated.wallpaperScrimAlpha
         prefs[PrefKeys.SHOW_AT_A_GLANCE] = updated.showAtAGlance
         prefs[PrefKeys.AT_A_GLANCE_POSTURE] = updated.showAtAGlancePosture
+        prefs[PrefKeys.SHOW_HERO_CARDS] = updated.showHeroCards
         prefs[PrefKeys.SHOW_SEARCH_BAR] = updated.showSearchBar
+        prefs[PrefKeys.SEARCH_BAR_PROVIDER] = updated.searchBarProvider.key
+        prefs[PrefKeys.SEARCH_BAR_PLACEMENT] = updated.searchBarPlacement.key
+        prefs[PrefKeys.SEARCH_BAR_STYLE] = updated.searchBarCornerStyle.key
+        prefs[PrefKeys.SEARCH_BAR_VOICE] = updated.showSearchVoice
+        prefs[PrefKeys.SEARCH_BAR_LENS] = updated.showSearchLens
+        prefs[PrefKeys.SEARCH_BAR_APP_PAIR] = updated.showSearchAppPair
         prefs[PrefKeys.SHOW_PAGE_INDICATOR] = updated.showPageIndicator
         prefs[PrefKeys.LOCK_DESKTOP] = updated.lockDesktop
+        prefs[PrefKeys.ONBOARDING_COMPLETED] = updated.hasCompletedOnboarding
 
         prefs[PrefKeys.SHOW_DOCK] = updated.showDock
         prefs[PrefKeys.SHOW_DOCK_BACKGROUND] = updated.showDockBackground

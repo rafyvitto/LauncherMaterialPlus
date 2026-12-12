@@ -45,10 +45,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -76,6 +81,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
@@ -110,18 +117,24 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionState
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
+import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.Posture
+import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
+import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.foldFixedHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldMovingHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldWaveItemEffect
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
+import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -133,9 +146,6 @@ private val WallpaperTextShadow = Shadow(
     blurRadius = 6f,
 )
 
-/**
- * Clean At a Glance header styled per [LocalThemeSpec] (bold headline in Expressive, light in Glass/Lite).
- */
 @Composable
 fun LawnchairAtAGlance(
     screenState: FoldScreenState,
@@ -193,37 +203,58 @@ fun LawnchairAtAGlance(
     }
 }
 
-/**
- * Expressive / Liquid Glass / Material You Lite Quick Search Bar (QSB) below the dock.
- */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LawnchairQsbBar(
     settings: LauncherSettings,
     onOpenSearch: () -> Unit,
     onLaunchAppPair: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSearchSettings: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
 
+    val barShape = when (settings.searchBarCornerStyle) {
+        SearchBarCornerStyle.PILL -> CircleShape
+        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(20.dp)
+        SearchBarCornerStyle.GLASS -> CircleShape
+    }
+    val useGlassBar = settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS || spec.glass
     val fieldColor = when {
         spec.accentChrome -> accent.field
-        spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
+        settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val contentTint = if (spec.accentChrome) accent.onField else MaterialTheme.colorScheme.onSurfaceVariant
 
+    val placeholder = when (settings.searchBarProvider) {
+        SearchBarProvider.GOOGLE -> "Search Google"
+        SearchBarProvider.DUCKDUCKGO -> "Search DuckDuckGo"
+        SearchBarProvider.APP_SEARCH -> "Search apps"
+    }
+
     ThemedPanel(
-        shape = CircleShape,
+        shape = barShape,
         settings = settings,
         expressiveColor = fieldColor,
         contentColor = contentTint,
-        alphaOverride = if (spec.glass) (settings.glassOpacity + 0.14f).coerceAtMost(0.85f) else 0.96f,
+        alphaOverride = if (useGlassBar) (settings.glassOpacity + 0.16f).coerceAtMost(0.86f) else 0.96f,
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onOpenSearch),
+            .clip(barShape)
+            .combinedClickable(
+                onClick = {
+                    launchSearchForProvider(
+                        context = context,
+                        provider = settings.searchBarProvider,
+                        onOpenAppDrawerSearch = onOpenSearch,
+                    )
+                },
+                onLongClick = onOpenSearchSettings,
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -231,51 +262,95 @@ fun LawnchairQsbBar(
                 .padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = "Search",
-                tint = if (spec.accentChrome) accent.pill else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "Search apps",
-                color = contentTint.copy(alpha = 0.82f),
-                fontSize = 15.sp,
-                modifier = Modifier.weight(1f),
-            )
-            if (spec.accentChrome) {
+            if (settings.searchBarProvider == SearchBarProvider.GOOGLE) {
                 Surface(
                     shape = CircleShape,
-                    color = accent.pill,
-                    contentColor = accent.onPill,
-                    modifier = Modifier.clickable(onClick = onLaunchAppPair),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Splitscreen,
-                        contentDescription = "Launch App Pair",
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .size(18.dp),
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "G",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                    }
                 }
             } else {
-                IconButton(onClick = onLaunchAppPair) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "Search",
+                    tint = if (spec.accentChrome) accent.pill else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = placeholder,
+                color = contentTint.copy(alpha = 0.78f),
+                fontSize = 15.sp,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (settings.showSearchVoice) {
+                IconButton(
+                    onClick = { launchVoiceSearch(context) },
+                    modifier = Modifier.size(36.dp),
+                ) {
                     Icon(
-                        imageVector = Icons.Outlined.Splitscreen,
-                        contentDescription = "Launch App Pair",
+                        imageVector = Icons.Outlined.Mic,
+                        contentDescription = "Voice Search",
                         tint = contentTint,
                         modifier = Modifier.size(20.dp),
                     )
+                }
+            }
+            if (settings.showSearchLens) {
+                IconButton(
+                    onClick = { launchGoogleLens(context) },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CenterFocusWeak,
+                        contentDescription = "Google Lens",
+                        tint = contentTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            if (settings.showSearchAppPair) {
+                if (spec.accentChrome) {
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.pill,
+                        contentColor = accent.onPill,
+                        modifier = Modifier.clickable(onClick = onLaunchAppPair),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Splitscreen,
+                            contentDescription = "Launch App Pair",
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .size(18.dp),
+                        )
+                    }
+                } else {
+                    IconButton(onClick = onLaunchAppPair, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.Splitscreen,
+                            contentDescription = "Launch App Pair",
+                            tint = contentTint,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/**
- * Long-press Overview action bar (Wallpaper & style, Widgets, Home settings).
- */
 @Composable
 fun LawnchairOverviewActions(
     visible: Boolean,
@@ -367,12 +442,11 @@ private fun OverviewActionPill(
 }
 
 /**
- * Open, wallpaper-first Workspace supporting:
+ * Multi-page wallpaper-first Workspace supporting:
+ * - Explicit persisted pages + trailing "+ New page" drop page while dragging icons or widgets
+ * - Edge auto-flip when dragging near left/right workspace edges
+ * - Direct long-press & drag for both icons and widgets (top/bottom, across pages, left/right halves)
  * - Full-screen upward swipe pass-through via [NestedScrollConnection] to open App Drawer anywhere
- * - Movable icons (drag-and-drop reorder within home & between home/dock)
- * - Movable & resizable widgets
- * - Overview zoom-out mode with optional jiggle & grid guides
- * - All 4 Foldable home layouts: Two pages, Expand, Same as cover, Independent
  */
 @Composable
 fun LawnchairWorkspace(
@@ -383,27 +457,36 @@ fun LawnchairWorkspace(
     dragState: HomeDragState,
     isOverviewMode: Boolean,
     widgetController: LauncherWidgetController,
+    onActivePageChanged: (Int) -> Unit,
+    onDropWidget: (widgetId: Int, targetPage: Int, targetPane: Int, placeAtBottom: Boolean) -> Unit,
     onMoveWidgetOrder: (Int, Int) -> Unit,
+    onToggleWidgetTopBottom: (Int) -> Unit,
+    onMoveWidgetPage: (Int, Int) -> Unit,
     onSwapWidgetPane: (Int) -> Unit,
     onResizeWidget: (Int, Int) -> Unit,
     onRemoveWidget: (Int) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenDrawerBySwipe: () -> Unit,
-    onDropAppMove: (draggedPkg: String, targetPkg: String?, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
+    onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
     onToggleDockPin: (String) -> Unit,
     modifier: Modifier = Modifier,
     onToggleHomePin: ((String, Boolean) -> Unit)? = null,
     onHideApp: ((String) -> Unit)? = null,
     onEnterOverview: () -> Unit = {},
     onExitOverview: () -> Unit = {},
+    onLaunchAppPair: () -> Unit = {},
+    onOpenSearchSettings: (() -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val spec = LocalThemeSpec.current
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val appByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
+    val recentApps = remember(settings.recentPackages, allApps, appByPkg) {
+        val recents = settings.recentPackages.mapNotNull { appByPkg[it] }
+        if (recents.size >= 2) recents else (recents + allApps).distinctBy { it.packageName }.take(2)
+    }
 
-    // Single shared context menu state for the workspace (zero per-tile DropdownMenu overhead)
     var menuTarget by remember { mutableStateOf<Pair<AppInfo, Boolean>?>(null) }
 
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
@@ -423,17 +506,16 @@ fun LawnchairWorkspace(
         )
     } else null
 
-    // NestedScrollConnection intercepts upward swipes anywhere inside LazyVerticalGrid
-    val swipeThresholdPx = with(density) { 42.dp.toPx() }
+    val swipeThresholdPx = with(density) { 36.dp.toPx() }
     var upSwipeAccum by remember { mutableFloatStateOf(0f) }
-    val drawerPullConnection = remember(swipeThresholdPx, isOverviewMode, dragState.draggingPkg) {
+    val drawerPullConnection = remember(swipeThresholdPx, isOverviewMode, dragState.isDraggingAnything) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (isOverviewMode || dragState.draggingPkg != null) return Offset.Zero
+                if (isOverviewMode || dragState.isDraggingAnything) return Offset.Zero
                 if (source == NestedScrollSource.UserInput && available.y < 0f) {
                     upSwipeAccum += -available.y
                     if (upSwipeAccum >= swipeThresholdPx) {
@@ -448,7 +530,7 @@ fun LawnchairWorkspace(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!isOverviewMode && dragState.draggingPkg == null && available.y < -520f) {
+                if (!isOverviewMode && !dragState.isDraggingAnything && available.y < -520f) {
                     upSwipeAccum = 0f
                     onOpenDrawerBySwipe()
                     return available
@@ -459,40 +541,51 @@ fun LawnchairWorkspace(
         }
     }
 
-    val coverApps = remember(allApps, settings.coverHomePackages, settings.hiddenPackages) {
-        val resolved = settings.coverHomePackages
-            .filterNot { settings.hiddenPackages.contains(it) }
-            .mapNotNull { appByPkg[it] }
-        resolved.ifEmpty { allApps.filterNot { settings.hiddenPackages.contains(it.packageName) }.take(16) }
+    // Build persisted multi-page lists (and extend for any widgets placed on higher pages)
+    val coverPages = remember(allApps, settings.coverHomePages, settings.hiddenPackages, settings.pinnedWidgets, appByPkg) {
+        val mapped = settings.coverHomePages.map { page ->
+            page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
+        }.toMutableList()
+        if (mapped.isEmpty()) {
+            mapped.add(allApps.filterNot { settings.hiddenPackages.contains(it.packageName) }.take(12))
+        }
+        val maxWidgetPage = settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0
+        while (mapped.size <= maxWidgetPage) {
+            mapped.add(emptyList())
+        }
+        mapped.toList()
     }
-    val unfoldedApps = remember(allApps, settings.unfoldedHomePackages, coverApps, settings.homeLayout, settings.hiddenPackages) {
+
+    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, settings.pinnedWidgets, appByPkg) {
         if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
-            settings.unfoldedHomePackages
-                .filterNot { settings.hiddenPackages.contains(it) }
-                .mapNotNull { appByPkg[it] }
-                .ifEmpty { coverApps }
+            val mapped = settings.unfoldedHomePages.map { page ->
+                page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
+            }.toMutableList()
+            if (mapped.isEmpty()) mapped.addAll(coverPages)
+            val maxWidgetPage = settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0
+            while (mapped.size <= maxWidgetPage) mapped.add(emptyList())
+            mapped.toList()
         } else {
-            coverApps
+            coverPages
         }
     }
 
-    val coverPerPage = (settings.coverColumns * 4).coerceAtLeast(8)
-    val coverPages = remember(coverApps, coverPerPage) {
-        coverApps.chunked(coverPerPage).ifEmpty { listOf(emptyList()) }
-    }
+    val isDragging = dragState.isDraggingAnything
+    val coverPageCountWithNew = coverPages.size + if (isDragging) 1 else 0
 
     var currentCoverPage by remember { mutableIntStateOf(0) }
     var lastTouchedLargePage by remember { mutableIntStateOf(0) }
     var previousLarge by remember { mutableStateOf(screenState.isLargeScreen) }
 
     val coverPagerState = rememberPagerState(
-        initialPage = currentCoverPage.coerceIn(0, coverPages.lastIndex),
-        pageCount = { coverPages.size },
+        initialPage = currentCoverPage.coerceIn(0, (coverPageCountWithNew - 1).coerceAtLeast(0)),
+        pageCount = { coverPageCountWithNew },
     )
 
     LaunchedEffect(coverPagerState.currentPage, screenState.isLargeScreen) {
         if (!screenState.isLargeScreen) {
             currentCoverPage = coverPagerState.currentPage
+            onActivePageChanged(coverPagerState.currentPage)
         }
     }
 
@@ -514,6 +607,7 @@ fun LawnchairWorkspace(
     val overviewBg = if (isOverviewMode) Color.White.copy(alpha = 0.08f) else Color.Transparent
 
     val overviewFrameModifier = Modifier
+        .onGloballyPositioned { coords -> dragState.workspaceBounds = coords.boundsInRoot() }
         .nestedScroll(drawerPullConnection)
         .graphicsLayer {
             scaleX = overviewScale
@@ -523,6 +617,12 @@ fun LawnchairWorkspace(
 
     Box(modifier = modifier.then(overviewFrameModifier)) {
         if (!screenState.isLargeScreen) {
+            DragEdgeAutoFlip(
+                isDragging = isDragging,
+                dragState = dragState,
+                pagerState = coverPagerState,
+            )
+
             Column(modifier = Modifier.fillMaxSize()) {
                 Surface(
                     modifier = Modifier
@@ -532,65 +632,125 @@ fun LawnchairWorkspace(
                     shape = frameShape,
                     border = overviewBorder,
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (settings.pinnedWidgets.isNotEmpty() && coverPagerState.currentPage == 0) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            ) {
-                                settings.pinnedWidgets.take(2).forEach { widget ->
-                                    HostedWidgetCard(
-                                        entry = widget,
-                                        controller = widgetController,
-                                        isEditMode = isOverviewMode,
-                                        allowMove = settings.allowMovableItems && !settings.lockDesktop,
-                                        allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
-                                        isUnfoldedSplit = false,
-                                        onEnterEditMode = onEnterOverview,
-                                        onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
-                                        onSwapPane = {},
-                                        onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
-                                        onRemove = { onRemoveWidget(widget.appWidgetId) },
+                    HorizontalPager(
+                        state = coverPagerState,
+                        userScrollEnabled = !isDragging,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { pageIndex ->
+                        if (pageIndex >= coverPages.size) {
+                            NewPageDropZone()
+                        } else {
+                            val pageWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIndex }
+                            val topWidgets = pageWidgets.filterNot { it.placeAtBottom }
+                            val bottomWidgets = pageWidgets.filter { it.placeAtBottom }
+
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                if (settings.showHeroCards && !isOverviewMode && pageIndex == 0 && topWidgets.isEmpty()) {
+                                    HeroClockWeatherBatteryCard(
+                                        settings = settings,
+                                        screenState = screenState,
+                                        compact = true,
+                                        modifier = Modifier.padding(bottom = 10.dp),
                                     )
+                                }
+                                if (topWidgets.isNotEmpty()) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(bottom = 8.dp),
+                                    ) {
+                                        topWidgets.forEach { widget ->
+                                            HostedWidgetCard(
+                                                entry = widget,
+                                                controller = widgetController,
+                                                dragState = dragState,
+                                                isEditMode = isOverviewMode,
+                                                allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                                                allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                                                dragHapticsEnabled = settings.dragHapticsEnabled,
+                                                isUnfoldedSplit = false,
+                                                onEnterEditMode = onEnterOverview,
+                                                onDropWidget = { id ->
+                                                    onDropWidget(id, coverPagerState.currentPage, 0, dragState.hoveredPlaceAtBottom)
+                                                },
+                                                onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                                                onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                                                onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                                                onSwapPane = {},
+                                                onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                                                onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                            )
+                                        }
+                                    }
+                                }
+                                HomeIconGridPane(
+                                    apps = coverPages[pageIndex],
+                                    columns = settings.coverColumns,
+                                    settings = settings,
+                                    iconSizeDp = settings.iconSizeDp,
+                                    transition = transition,
+                                    dragState = dragState,
+                                    jiggleAngle = jiggleAngle?.value ?: 0f,
+                                    showGridGuides = editingLayout && settings.showEditGridGuides,
+                                    paneXStart = 0f,
+                                    paneXWidth = 1f,
+                                    isUnfoldedContext = false,
+                                    bottomAlign = settings.showHeroCards && !isOverviewMode && pageIndex == 0 && topWidgets.isEmpty() && bottomWidgets.isEmpty(),
+                                    onAppClick = onLaunchApp,
+                                    onShowMenu = { app -> menuTarget = app to false },
+                                    onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
+                                        onDropAppMove(pkg, target, coverPagerState.currentPage, fromDock, toDock, unfolded)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (bottomWidgets.isNotEmpty()) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(top = 8.dp),
+                                    ) {
+                                        bottomWidgets.forEach { widget ->
+                                            HostedWidgetCard(
+                                                entry = widget,
+                                                controller = widgetController,
+                                                dragState = dragState,
+                                                isEditMode = isOverviewMode,
+                                                allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                                                allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                                                dragHapticsEnabled = settings.dragHapticsEnabled,
+                                                isUnfoldedSplit = false,
+                                                onEnterEditMode = onEnterOverview,
+                                                onDropWidget = { id ->
+                                                    onDropWidget(id, coverPagerState.currentPage, 0, dragState.hoveredPlaceAtBottom)
+                                                },
+                                                onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                                                onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                                                onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                                                onSwapPane = {},
+                                                onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                                                onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                        HorizontalPager(
-                            state = coverPagerState,
-                            userScrollEnabled = dragState.draggingPkg == null,
-                            modifier = Modifier.weight(1f),
-                        ) { pageIndex ->
-                            HomeIconGridPane(
-                                apps = coverPages[pageIndex],
-                                columns = settings.coverColumns,
-                                settings = settings,
-                                iconSizeDp = settings.iconSizeDp,
-                                transition = transition,
-                                dragState = dragState,
-                                jiggleAngle = jiggleAngle?.value ?: 0f,
-                                showGridGuides = editingLayout && settings.showEditGridGuides,
-                                paneXStart = 0f,
-                                paneXWidth = 1f,
-                                isUnfoldedContext = false,
-                                onAppClick = onLaunchApp,
-                                onShowMenu = { app -> menuTarget = app to false },
-                                onDropAppMove = onDropAppMove,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
                     }
                 }
-                if (settings.showPageIndicator && coverPages.size > 1) {
+                if (settings.showPageIndicator && coverPageCountWithNew > 1) {
                     PageDotsRow(
-                        pageCount = coverPages.size,
+                        pageCount = coverPageCountWithNew,
                         activeIndex = coverPagerState.currentPage,
+                        hasTrailingNewPage = isDragging,
                     )
                 }
             }
+
+            DragEdgeIndicators(isDragging = isDragging, currentPage = coverPagerState.currentPage, maxPage = coverPageCountWithNew - 1)
         } else {
             when (settings.homeLayout) {
                 FoldHomeLayout.MIRROR -> {
-                    val activeApps = coverPages.getOrElse(currentCoverPage) { coverApps }
+                    val activeIdx = currentCoverPage.coerceIn(0, coverPages.lastIndex)
+                    val activeApps = coverPages.getOrElse(activeIdx) { emptyList() }
+                    val pageWidgets = settings.pinnedWidgets.filter { it.pageIndex == activeIdx }
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
@@ -600,20 +760,24 @@ fun LawnchairWorkspace(
                         border = overviewBorder,
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (settings.pinnedWidgets.isNotEmpty()) {
-                                val first = settings.pinnedWidgets.first()
+                            pageWidgets.filterNot { it.placeAtBottom }.forEach { widget ->
                                 HostedWidgetCard(
-                                    entry = first,
+                                    entry = widget,
                                     controller = widgetController,
+                                    dragState = dragState,
                                     isEditMode = isOverviewMode,
                                     allowMove = settings.allowMovableItems && !settings.lockDesktop,
                                     allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                                    dragHapticsEnabled = settings.dragHapticsEnabled,
                                     isUnfoldedSplit = false,
                                     onEnterEditMode = onEnterOverview,
-                                    onMoveOrder = { delta -> onMoveWidgetOrder(first.appWidgetId, delta) },
+                                    onDropWidget = { id -> onDropWidget(id, activeIdx, 0, dragState.hoveredPlaceAtBottom) },
+                                    onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                                    onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                                    onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
                                     onSwapPane = {},
-                                    onResize = { newHeight -> onResizeWidget(first.appWidgetId, newHeight) },
-                                    onRemove = { onRemoveWidget(first.appWidgetId) },
+                                    onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                                    onRemove = { onRemoveWidget(widget.appWidgetId) },
                                     modifier = Modifier.padding(bottom = 8.dp),
                                 )
                             }
@@ -631,60 +795,58 @@ fun LawnchairWorkspace(
                                 isUnfoldedContext = true,
                                 onAppClick = onLaunchApp,
                                 onShowMenu = { app -> menuTarget = app to true },
-                                onDropAppMove = onDropAppMove,
+                                onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
+                                    onDropAppMove(pkg, target, activeIdx, fromDock, toDock, unfolded)
+                                },
                                 modifier = Modifier.weight(1f),
                             )
+                            pageWidgets.filter { it.placeAtBottom }.forEach { widget ->
+                                HostedWidgetCard(
+                                    entry = widget,
+                                    controller = widgetController,
+                                    dragState = dragState,
+                                    isEditMode = isOverviewMode,
+                                    allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                                    allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                                    dragHapticsEnabled = settings.dragHapticsEnabled,
+                                    isUnfoldedSplit = false,
+                                    onEnterEditMode = onEnterOverview,
+                                    onDropWidget = { id -> onDropWidget(id, activeIdx, 0, dragState.hoveredPlaceAtBottom) },
+                                    onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                                    onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                                    onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                                    onSwapPane = {},
+                                    onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                                    onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 FoldHomeLayout.EXPAND -> {
                     val totalCols = settings.unfoldedColumns * 2
-                    val expandedPages = remember(coverApps, totalCols) {
-                        coverApps.chunked(totalCols * 4).ifEmpty { listOf(emptyList()) }
+                    val expandedPages = remember(coverPages, totalCols) {
+                        coverPages.flatten().chunked(totalCols * 4).ifEmpty { listOf(emptyList()) }
                     }
-                    val pagerState = rememberPagerState(pageCount = { expandedPages.size })
-                    val isEvenEnd = if (settings.pageOrder == FoldPageOrder.READING) {
-                        isRtl
-                    } else {
-                        screenState.isMovingHalfLeftUpright
-                    }
+                    val pageCountWithNew = expandedPages.size + if (isDragging) 1 else 0
+                    val pagerState = rememberPagerState(pageCount = { pageCountWithNew })
+                    val isEvenEnd = if (settings.pageOrder == FoldPageOrder.READING) isRtl else screenState.isMovingHalfLeftUpright
                     val fixedIsLeft = !screenState.isMovingHalfLeftNow
+
+                    LaunchedEffect(pagerState.currentPage) {
+                        onActivePageChanged(pagerState.currentPage)
+                    }
+                    DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = pagerState)
+
                     Column(modifier = Modifier.fillMaxSize()) {
-                        if (settings.pinnedWidgets.isNotEmpty() && pagerState.currentPage == 0) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                settings.pinnedWidgets.take(2).forEach { widget ->
-                                    HostedWidgetCard(
-                                        entry = widget,
-                                        controller = widgetController,
-                                        isEditMode = isOverviewMode,
-                                        allowMove = settings.allowMovableItems && !settings.lockDesktop,
-                                        allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
-                                        isUnfoldedSplit = false,
-                                        onEnterEditMode = onEnterOverview,
-                                        onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
-                                        onSwapPane = {},
-                                        onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
-                                        onRemove = { onRemoveWidget(widget.appWidgetId) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
                                 .then(
-                                    if (fixedIsLeft) {
-                                        Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
-                                    } else {
-                                        Modifier.foldMovingHalfTransform(transition, isLeftPane = true)
-                                    },
+                                    if (fixedIsLeft) Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
+                                    else Modifier.foldMovingHalfTransform(transition, isLeftPane = true),
                                 )
                                 .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
                             color = overviewBg,
@@ -693,192 +855,231 @@ fun LawnchairWorkspace(
                         ) {
                             HorizontalPager(
                                 state = pagerState,
-                                userScrollEnabled = dragState.draggingPkg == null,
+                                userScrollEnabled = !isDragging,
                                 modifier = Modifier.fillMaxSize(),
                             ) { pageIdx ->
-                                val pageApps = expandedPages[pageIdx]
-                                val orderedApps = remember(pageApps, isEvenEnd) {
-                                    if (!isEvenEnd || pageApps.size <= settings.unfoldedColumns) {
-                                        pageApps
-                                    } else {
-                                        pageApps.chunked(totalCols).flatMap { row ->
-                                            val firstHalf = row.take(settings.unfoldedColumns)
-                                            val secondHalf = row.drop(settings.unfoldedColumns)
-                                            secondHalf + firstHalf
+                                if (pageIdx >= expandedPages.size) {
+                                    NewPageDropZone()
+                                } else {
+                                    val pageApps = expandedPages[pageIdx]
+                                    val orderedApps = remember(pageApps, isEvenEnd) {
+                                        if (!isEvenEnd || pageApps.size <= settings.unfoldedColumns) {
+                                            pageApps
+                                        } else {
+                                            pageApps.chunked(totalCols).flatMap { row ->
+                                                val firstHalf = row.take(settings.unfoldedColumns)
+                                                val secondHalf = row.drop(settings.unfoldedColumns)
+                                                secondHalf + firstHalf
+                                            }
                                         }
                                     }
+                                    val pageWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIdx }
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        if (pageWidgets.isNotEmpty()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                pageWidgets.take(2).forEach { widget ->
+                                                    HostedWidgetCard(
+                                                        entry = widget,
+                                                        controller = widgetController,
+                                                        dragState = dragState,
+                                                        isEditMode = isOverviewMode,
+                                                        allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                                                        allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                                                        dragHapticsEnabled = settings.dragHapticsEnabled,
+                                                        isUnfoldedSplit = false,
+                                                        onEnterEditMode = onEnterOverview,
+                                                        onDropWidget = { id ->
+                                                            onDropWidget(id, pagerState.currentPage, dragState.hoveredPaneIndex, dragState.hoveredPlaceAtBottom)
+                                                        },
+                                                        onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                                                        onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                                                        onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                                                        onSwapPane = {},
+                                                        onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                                                        onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        HomeIconGridPane(
+                                            apps = orderedApps,
+                                            columns = totalCols,
+                                            settings = settings,
+                                            iconSizeDp = settings.iconSizeDp,
+                                            transition = transition,
+                                            dragState = dragState,
+                                            jiggleAngle = jiggleAngle?.value ?: 0f,
+                                            showGridGuides = editingLayout && settings.showEditGridGuides,
+                                            paneXStart = 0f,
+                                            paneXWidth = 1f,
+                                            isUnfoldedContext = true,
+                                            onAppClick = { pkg ->
+                                                lastTouchedLargePage = pageIdx
+                                                onLaunchApp(pkg)
+                                            },
+                                            onShowMenu = { app -> menuTarget = app to true },
+                                            onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
+                                                onDropAppMove(pkg, target, pagerState.currentPage, fromDock, toDock, unfolded)
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
-                                HomeIconGridPane(
-                                    apps = orderedApps,
-                                    columns = totalCols,
-                                    settings = settings,
-                                    iconSizeDp = settings.iconSizeDp,
-                                    transition = transition,
-                                    dragState = dragState,
-                                    jiggleAngle = jiggleAngle?.value ?: 0f,
-                                    showGridGuides = editingLayout && settings.showEditGridGuides,
-                                    paneXStart = 0f,
-                                    paneXWidth = 1f,
-                                    isUnfoldedContext = true,
-                                    onAppClick = { pkg ->
-                                        lastTouchedLargePage = pageIdx
-                                        onLaunchApp(pkg)
-                                    },
-                                    onShowMenu = { app -> menuTarget = app to true },
-                                    onDropAppMove = onDropAppMove,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
                             }
                         }
-                        if (settings.showPageIndicator && expandedPages.size > 1) {
-                            PageDotsRow(pageCount = expandedPages.size, activeIndex = pagerState.currentPage)
+                        if (settings.showPageIndicator && pageCountWithNew > 1) {
+                            PageDotsRow(pageCount = pageCountWithNew, activeIndex = pagerState.currentPage, hasTrailingNewPage = isDragging)
                         }
                     }
+                    DragEdgeIndicators(isDragging = isDragging, currentPage = pagerState.currentPage, maxPage = pageCountWithNew - 1)
                 }
 
                 FoldHomeLayout.PAGES, FoldHomeLayout.INDEPENDENT -> {
-                    val sourceApps = if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) unfoldedApps else coverApps
-                    val perPane = (settings.unfoldedColumns * 4).coerceAtLeast(8)
-                    val panes = remember(sourceApps, perPane) {
-                        val chunked = sourceApps.chunked(perPane)
-                        when {
-                            chunked.isEmpty() -> listOf(emptyList(), emptyList())
-                            chunked.size == 1 -> listOf(chunked[0], emptyList())
-                            else -> chunked
-                        }
+                    val basePanes = if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) unfoldedPages else coverPages
+                    val panes = remember(basePanes, isDragging) {
+                        val list = basePanes.toMutableList()
+                        while (list.size < 2) list.add(emptyList())
+                        if (isDragging) list.add(emptyList())
+                        list.toList()
                     }
+                    val spreadCount = ((panes.size + 1) / 2).coerceAtLeast(1)
+                    val spreadPagerState = rememberPagerState(pageCount = { spreadCount })
 
-                    val (leftPageIdx, rightPageIdx) = FoldPagePairs.orderedPair(
-                        coverPage = currentCoverPage,
-                        pageCount = panes.size,
-                        order = settings.pageOrder,
-                        isRtlLanguage = isRtl,
-                        isMovingHalfLeftUpright = screenState.isMovingHalfLeftUpright,
-                        isMovingHalfLeftNow = screenState.isMovingHalfLeftNow,
-                    )
-
-                    val isMovingLeft = screenState.isMovingHalfLeftNow
-                    val leftModifier = if (isMovingLeft) {
-                        Modifier.foldMovingHalfTransform(transition, isLeftPane = true)
-                    } else {
-                        Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
+                    LaunchedEffect(spreadPagerState.currentPage) {
+                        onActivePageChanged(spreadPagerState.currentPage * 2)
                     }
-                    val rightModifier = if (isMovingLeft) {
-                        Modifier.foldFixedHalfTransform(transition, isLeftPane = false)
-                    } else {
-                        Modifier.foldMovingHalfTransform(transition, isLeftPane = false)
-                    }
+                    DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = spreadPagerState)
 
-                    Row(modifier = Modifier.fillMaxSize()) {
-                        Surface(
-                            modifier = leftModifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
-                            color = overviewBg,
-                            shape = frameShape,
-                            border = overviewBorder,
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
-                                settings.pinnedWidgets
-                                    .filter { it.paneIndex == 0 }
-                                    .take(2)
-                                    .forEach { widget ->
-                                        HostedWidgetCard(
-                                            entry = widget,
-                                            controller = widgetController,
-                                            isEditMode = isOverviewMode,
-                                            allowMove = settings.allowMovableItems && !settings.lockDesktop,
-                                            allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
-                                            isUnfoldedSplit = true,
-                                            onEnterEditMode = onEnterOverview,
-                                            onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
-                                            onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
-                                            onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
-                                            onRemove = { onRemoveWidget(widget.appWidgetId) },
-                                            modifier = Modifier.padding(bottom = 8.dp),
-                                        )
-                                    }
-                                HomeIconGridPane(
-                                    apps = panes.getOrElse(leftPageIdx) { emptyList() },
-                                    columns = settings.unfoldedColumns,
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        HorizontalPager(
+                            state = spreadPagerState,
+                            userScrollEnabled = !isDragging,
+                            modifier = Modifier.weight(1f),
+                        ) { spreadIdx ->
+                            val basePage = spreadIdx * 2
+                            val (leftPageIdx, rightPageIdx) = FoldPagePairs.orderedPair(
+                                coverPage = basePage,
+                                pageCount = panes.size,
+                                order = settings.pageOrder,
+                                isRtlLanguage = isRtl,
+                                isMovingHalfLeftUpright = screenState.isMovingHalfLeftUpright,
+                                isMovingHalfLeftNow = screenState.isMovingHalfLeftNow,
+                            )
+
+                            val isMovingLeft = screenState.isMovingHalfLeftNow
+                            val leftModifier = if (isMovingLeft) {
+                                Modifier.foldMovingHalfTransform(transition, isLeftPane = true)
+                            } else {
+                                Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
+                            }
+                            val rightModifier = if (isMovingLeft) {
+                                Modifier.foldFixedHalfTransform(transition, isLeftPane = false)
+                            } else {
+                                Modifier.foldMovingHalfTransform(transition, isLeftPane = false)
+                            }
+
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                UnfoldedSplitPane(
+                                    paneApps = panes.getOrElse(leftPageIdx) { emptyList() },
+                                    pageIndex = leftPageIdx,
+                                    isTrailingNewPage = isDragging && leftPageIdx >= basePanes.size,
+                                    paneIndex = 0,
+                                    paneXStart = 0f,
+                                    paneModifier = leftModifier,
+                                    frameShape = frameShape,
+                                    overviewBg = overviewBg,
+                                    overviewBorder = overviewBorder,
+                                    isOverviewMode = isOverviewMode,
+                                    editingLayout = editingLayout,
+                                    jiggleAngle = jiggleAngle?.value ?: 0f,
                                     settings = settings,
-                                    iconSizeDp = settings.iconSizeDp,
                                     transition = transition,
                                     dragState = dragState,
-                                    jiggleAngle = jiggleAngle?.value ?: 0f,
-                                    showGridGuides = editingLayout && settings.showEditGridGuides,
-                                    paneXStart = 0f,
-                                    paneXWidth = 0.48f,
-                                    isUnfoldedContext = true,
-                                    onAppClick = { pkg ->
+                                    widgetController = widgetController,
+                                    onEnterOverview = onEnterOverview,
+                                    onDropWidget = onDropWidget,
+                                    onMoveWidgetOrder = onMoveWidgetOrder,
+                                    onToggleWidgetTopBottom = onToggleWidgetTopBottom,
+                                    onMoveWidgetPage = onMoveWidgetPage,
+                                    onSwapWidgetPane = onSwapWidgetPane,
+                                    onResizeWidget = onResizeWidget,
+                                    onRemoveWidget = onRemoveWidget,
+                                    onLaunchApp = { pkg ->
                                         lastTouchedLargePage = leftPageIdx
                                         onLaunchApp(pkg)
                                     },
                                     onShowMenu = { app -> menuTarget = app to true },
                                     onDropAppMove = onDropAppMove,
-                                    modifier = Modifier.weight(1f),
+                                    showHeroLeftCard = settings.showHeroCards && !isOverviewMode && spreadIdx == 0,
+                                    showHeroRightCard = false,
+                                    showRightBottomQsb = false,
+                                    screenState = screenState,
+                                    recentApps = recentApps,
+                                    onOpenDrawerBySwipe = onOpenDrawerBySwipe,
+                                    onLaunchAppPair = onLaunchAppPair,
+                                    onOpenSearchSettings = onOpenSearchSettings,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
                                 )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Surface(
-                            modifier = rightModifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
-                            color = overviewBg,
-                            shape = frameShape,
-                            border = overviewBorder,
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
-                                settings.pinnedWidgets
-                                    .filter { it.paneIndex == 1 }
-                                    .take(2)
-                                    .forEach { widget ->
-                                        HostedWidgetCard(
-                                            entry = widget,
-                                            controller = widgetController,
-                                            isEditMode = isOverviewMode,
-                                            allowMove = settings.allowMovableItems && !settings.lockDesktop,
-                                            allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
-                                            isUnfoldedSplit = true,
-                                            onEnterEditMode = onEnterOverview,
-                                            onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
-                                            onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
-                                            onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
-                                            onRemove = { onRemoveWidget(widget.appWidgetId) },
-                                            modifier = Modifier.padding(bottom = 8.dp),
-                                        )
-                                    }
-                                HomeIconGridPane(
-                                    apps = panes.getOrElse(rightPageIdx) { emptyList() },
-                                    columns = settings.unfoldedColumns,
+                                Spacer(modifier = Modifier.width(16.dp))
+                                UnfoldedSplitPane(
+                                    paneApps = panes.getOrElse(rightPageIdx) { emptyList() },
+                                    pageIndex = rightPageIdx,
+                                    isTrailingNewPage = isDragging && rightPageIdx >= basePanes.size,
+                                    paneIndex = 1,
+                                    paneXStart = 0.52f,
+                                    paneModifier = rightModifier,
+                                    frameShape = frameShape,
+                                    overviewBg = overviewBg,
+                                    overviewBorder = overviewBorder,
+                                    isOverviewMode = isOverviewMode,
+                                    editingLayout = editingLayout,
+                                    jiggleAngle = jiggleAngle?.value ?: 0f,
                                     settings = settings,
-                                    iconSizeDp = settings.iconSizeDp,
                                     transition = transition,
                                     dragState = dragState,
-                                    jiggleAngle = jiggleAngle?.value ?: 0f,
-                                    showGridGuides = editingLayout && settings.showEditGridGuides,
-                                    paneXStart = 0.52f,
-                                    paneXWidth = 0.48f,
-                                    isUnfoldedContext = true,
-                                    onAppClick = { pkg ->
+                                    widgetController = widgetController,
+                                    onEnterOverview = onEnterOverview,
+                                    onDropWidget = onDropWidget,
+                                    onMoveWidgetOrder = onMoveWidgetOrder,
+                                    onToggleWidgetTopBottom = onToggleWidgetTopBottom,
+                                    onMoveWidgetPage = onMoveWidgetPage,
+                                    onSwapWidgetPane = onSwapWidgetPane,
+                                    onResizeWidget = onResizeWidget,
+                                    onRemoveWidget = onRemoveWidget,
+                                    onLaunchApp = { pkg ->
                                         lastTouchedLargePage = rightPageIdx
                                         onLaunchApp(pkg)
                                     },
                                     onShowMenu = { app -> menuTarget = app to true },
                                     onDropAppMove = onDropAppMove,
-                                    modifier = Modifier.weight(1f),
+                                    showHeroLeftCard = false,
+                                    showHeroRightCard = settings.showHeroCards && !isOverviewMode && spreadIdx == 0,
+                                    showRightBottomQsb = settings.showSearchBar &&
+                                        settings.searchBarPlacement == SearchBarPlacement.ABOVE_DOCK &&
+                                        !isOverviewMode &&
+                                        spreadIdx == 0,
+                                    screenState = screenState,
+                                    recentApps = recentApps,
+                                    onOpenDrawerBySwipe = onOpenDrawerBySwipe,
+                                    onLaunchAppPair = onLaunchAppPair,
+                                    onOpenSearchSettings = onOpenSearchSettings,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
                                 )
                             }
                         }
+                        if (settings.showPageIndicator && spreadCount > 1) {
+                            PageDotsRow(pageCount = spreadCount, activeIndex = spreadPagerState.currentPage, hasTrailingNewPage = isDragging)
+                        }
                     }
+                    DragEdgeIndicators(isDragging = isDragging, currentPage = spreadPagerState.currentPage, maxPage = spreadCount - 1)
                 }
             }
         }
 
-        // Single hoisted context menu for Home icons
         menuTarget?.let { (app, isUnfoldedCtx) ->
             AppContextDropdown(
                 app = app,
@@ -897,7 +1098,281 @@ fun LawnchairWorkspace(
 }
 
 @Composable
-private fun PageDotsRow(pageCount: Int, activeIndex: Int) {
+private fun UnfoldedSplitPane(
+    paneApps: List<AppInfo>,
+    pageIndex: Int,
+    isTrailingNewPage: Boolean,
+    paneIndex: Int,
+    paneXStart: Float,
+    paneModifier: Modifier,
+    frameShape: RoundedCornerShape,
+    overviewBg: Color,
+    overviewBorder: BorderStroke?,
+    isOverviewMode: Boolean,
+    editingLayout: Boolean,
+    jiggleAngle: Float,
+    settings: LauncherSettings,
+    transition: FoldTransitionState,
+    dragState: HomeDragState,
+    widgetController: LauncherWidgetController,
+    onEnterOverview: () -> Unit,
+    onDropWidget: (widgetId: Int, targetPage: Int, targetPane: Int, placeAtBottom: Boolean) -> Unit,
+    onMoveWidgetOrder: (Int, Int) -> Unit,
+    onToggleWidgetTopBottom: (Int) -> Unit,
+    onMoveWidgetPage: (Int, Int) -> Unit,
+    onSwapWidgetPane: (Int) -> Unit,
+    onResizeWidget: (Int, Int) -> Unit,
+    onRemoveWidget: (Int) -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onShowMenu: (AppInfo) -> Unit,
+    onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
+    showHeroLeftCard: Boolean,
+    showHeroRightCard: Boolean,
+    showRightBottomQsb: Boolean,
+    screenState: FoldScreenState,
+    recentApps: List<AppInfo>,
+    onOpenDrawerBySwipe: () -> Unit,
+    onLaunchAppPair: () -> Unit,
+    onOpenSearchSettings: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val spec = LocalThemeSpec.current
+    Surface(
+        modifier = modifier
+            .then(paneModifier)
+            .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
+        color = overviewBg,
+        shape = frameShape,
+        border = overviewBorder,
+    ) {
+        if (isTrailingNewPage) {
+            NewPageDropZone()
+        } else {
+            val paneWidgets = settings.pinnedWidgets.filter {
+                it.paneIndex == paneIndex && (if (pageIndex < 2) it.pageIndex == 0 else it.pageIndex == pageIndex)
+            }
+            val topWidgets = paneWidgets.filterNot { it.placeAtBottom }
+            val bottomWidgets = paneWidgets.filter { it.placeAtBottom }
+
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
+                if (showHeroLeftCard) {
+                    HeroClockWeatherBatteryCard(
+                        settings = settings,
+                        screenState = screenState,
+                        compact = false,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+                if (showHeroRightCard) {
+                    HeroMediaAndQuickStatusCard(
+                        settings = settings,
+                        recentApps = recentApps,
+                        onLaunchApp = onLaunchApp,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                }
+                topWidgets.take(2).forEach { widget ->
+                    HostedWidgetCard(
+                        entry = widget,
+                        controller = widgetController,
+                        dragState = dragState,
+                        isEditMode = isOverviewMode,
+                        allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                        allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                        dragHapticsEnabled = settings.dragHapticsEnabled,
+                        isUnfoldedSplit = true,
+                        onEnterEditMode = onEnterOverview,
+                        onDropWidget = { id ->
+                            onDropWidget(id, pageIndex, dragState.hoveredPaneIndex, dragState.hoveredPlaceAtBottom)
+                        },
+                        onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                        onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                        onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                        onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
+                        onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                        onRemove = { onRemoveWidget(widget.appWidgetId) },
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                HomeIconGridPane(
+                    apps = paneApps,
+                    columns = settings.unfoldedColumns,
+                    settings = settings,
+                    iconSizeDp = settings.iconSizeDp,
+                    transition = transition,
+                    dragState = dragState,
+                    jiggleAngle = jiggleAngle,
+                    showGridGuides = editingLayout && settings.showEditGridGuides,
+                    paneXStart = paneXStart,
+                    paneXWidth = 0.48f,
+                    isUnfoldedContext = true,
+                    bottomAlign = (showHeroLeftCard || showHeroRightCard) && topWidgets.isEmpty() && bottomWidgets.isEmpty(),
+                    onAppClick = onLaunchApp,
+                    onShowMenu = onShowMenu,
+                    onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
+                        onDropAppMove(pkg, target, pageIndex, fromDock, toDock, unfolded)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                bottomWidgets.take(2).forEach { widget ->
+                    HostedWidgetCard(
+                        entry = widget,
+                        controller = widgetController,
+                        dragState = dragState,
+                        isEditMode = isOverviewMode,
+                        allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                        allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                        dragHapticsEnabled = settings.dragHapticsEnabled,
+                        isUnfoldedSplit = true,
+                        onEnterEditMode = onEnterOverview,
+                        onDropWidget = { id ->
+                            onDropWidget(id, pageIndex, dragState.hoveredPaneIndex, dragState.hoveredPlaceAtBottom)
+                        },
+                        onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                        onToggleTopBottom = { onToggleWidgetTopBottom(widget.appWidgetId) },
+                        onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                        onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
+                        onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                        onRemove = { onRemoveWidget(widget.appWidgetId) },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                if (showRightBottomQsb) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LawnchairQsbBar(
+                        settings = settings,
+                        onOpenSearch = onOpenDrawerBySwipe,
+                        onLaunchAppPair = onLaunchAppPair,
+                        onOpenSearchSettings = onOpenSearchSettings,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewPageDropZone() {
+    val spec = LocalThemeSpec.current
+    val shape = RoundedCornerShape(spec.cardRadius)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+            .border(1.5.dp, Color.White.copy(alpha = 0.45f), shape)
+            .clip(shape)
+            .background(Color.White.copy(alpha = 0.08f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+            Text(
+                text = "Drop here for new page",
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = WallpaperTextShadow,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DragEdgeAutoFlip(
+    isDragging: Boolean,
+    dragState: HomeDragState,
+    pagerState: PagerState,
+) {
+    val density = LocalDensity.current
+    val edgeWidthPx = with(density) { 46.dp.toPx() }
+    val bounds = dragState.workspaceBounds
+    val px = dragState.pointerInRoot.x
+
+    val direction = when {
+        !isDragging || bounds == null -> 0
+        px >= bounds.right - edgeWidthPx -> 1
+        px <= bounds.left + edgeWidthPx -> -1
+        else -> 0
+    }
+
+    LaunchedEffect(direction, pagerState.currentPage, pagerState.pageCount) {
+        if (direction == 0) return@LaunchedEffect
+        delay(420L)
+        val next = (pagerState.currentPage + direction).coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0))
+        if (next != pagerState.currentPage) {
+            pagerState.animateScrollToPage(next)
+        }
+    }
+}
+
+@Composable
+private fun DragEdgeIndicators(
+    isDragging: Boolean,
+    currentPage: Int,
+    maxPage: Int,
+) {
+    if (!isDragging) return
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (currentPage > 0) {
+            Surface(
+                shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(vertical = 24.dp),
+            ) {
+                Text(
+                    text = "‹",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
+                )
+            }
+        }
+        if (currentPage < maxPage) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(vertical = 24.dp),
+            ) {
+                Text(
+                    text = if (currentPage == maxPage - 1) "+" else "›",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageDotsRow(
+    pageCount: Int,
+    activeIndex: Int,
+    hasTrailingNewPage: Boolean = false,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -907,21 +1382,27 @@ private fun PageDotsRow(pageCount: Int, activeIndex: Int) {
     ) {
         repeat(pageCount) { index ->
             val selected = index == activeIndex
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 3.dp)
-                    .size(if (selected) 7.dp else 5.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) Color.White else Color.White.copy(alpha = 0.45f)),
-            )
+            val isNewDot = hasTrailingNewPage && index == pageCount - 1
+            if (isNewDot) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "New page",
+                    tint = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.7f),
+                    modifier = Modifier.padding(horizontal = 2.dp).size(11.dp),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .size(if (selected) 7.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White else Color.White.copy(alpha = 0.45f)),
+                )
+            }
         }
     }
 }
 
-/**
- * Theme-styled Dock supporting Liquid Glass / Expressive Accent Chrome / Lite,
- * [FoldDockMode.MERGE], [FoldDockMode.SAME], and drag-and-drop reordering.
- */
 @Composable
 fun LawnchairDock(
     dockApps: List<AppInfo>,
@@ -929,8 +1410,9 @@ fun LawnchairDock(
     settings: LauncherSettings,
     transition: FoldTransitionState,
     dragState: HomeDragState,
+    activeHomePage: Int,
     onAppClick: (String) -> Unit,
-    onDropAppMove: (draggedPkg: String, targetPkg: String?, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
+    onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
     onToggleDockPin: (String) -> Unit,
 ) {
     if (!settings.showDock) return
@@ -975,12 +1457,12 @@ fun LawnchairDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val totalSlots = visibleApps.size.coerceAtLeast(1)
+            val canDragDock = settings.allowMovableItems && !settings.lockDesktop
             visibleApps.forEachIndexed { index, app ->
                 val normX = (index + 0.5f) / totalSlots
                 val isDragged = dragState.draggingPkg == app.packageName
                 val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && dragState.hoveredOverDock
 
-                val canDragDock = settings.allowMovableItems && !settings.lockDesktop
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { coords ->
@@ -999,7 +1481,7 @@ fun LawnchairDock(
                             onShowMenu = { menuApp = app },
                             onDrop = { target, toDock ->
                                 val resolvedToDock = toDock || dragState.dockContainerBounds == null
-                                onDropAppMove(app.packageName, target, true, resolvedToDock, screenState.isLargeScreen)
+                                onDropAppMove(app.packageName, target, activeHomePage, true, resolvedToDock, screenState.isLargeScreen)
                             },
                         ),
                 ) {
@@ -1012,6 +1494,8 @@ fun LawnchairDock(
                         onClick = {},
                         onLongClick = null,
                         interactive = false,
+                        iconPackMode = settings.iconPackMode,
+                        customIconPackPackage = settings.customIconPackPackage,
                         modifier = Modifier
                             .foldWaveItemEffect(transition, normX)
                             .alpha(if (isDragged) 0.25f else 1f)
@@ -1062,9 +1546,6 @@ fun LawnchairDock(
     }
 }
 
-/**
- * Vertical thumb-friendly side dock for [FoldDockMode.SIDE] on the outer edge of the fixed half.
- */
 @Composable
 fun LawnchairSideDock(
     dockApps: List<AppInfo>,
@@ -1115,6 +1596,8 @@ fun LawnchairSideDock(
                         onWallpaper = true,
                         onClick = { onAppClick(app.packageName) },
                         onLongClick = { menuApp = app },
+                        iconPackMode = settings.iconPackMode,
+                        customIconPackPackage = settings.customIconPackPackage,
                         modifier = Modifier.foldWaveItemEffect(
                             transition,
                             if (screenState.isMovingHalfLeftNow) 0.94f else 0.06f,
@@ -1157,16 +1640,17 @@ fun HomeIconGridPane(
     onDropAppMove: (draggedPkg: String, targetPkg: String?, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onWallpaper: Boolean = true,
+    bottomAlign: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
-        userScrollEnabled = dragState.draggingPkg == null,
+        userScrollEnabled = !dragState.isDraggingAnything,
         modifier = modifier,
         contentPadding = PaddingValues(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         itemsIndexed(
@@ -1222,6 +1706,8 @@ fun HomeIconGridPane(
                     onClick = {},
                     onLongClick = null,
                     interactive = false,
+                    iconPackMode = settings.iconPackMode,
+                    customIconPackPackage = settings.customIconPackPackage,
                     modifier = Modifier
                         .foldWaveItemEffect(transition, normX)
                         .graphicsLayer {
@@ -1235,51 +1721,98 @@ fun HomeIconGridPane(
 }
 
 /**
- * Floating dragged icon overlay rendered above the workspace while dragging an icon.
+ * Floating overlay rendered above the workspace while dragging either an app icon or a widget.
  */
 @Composable
-fun DraggingIconOverlay(
+fun DraggingItemOverlay(
     dragState: HomeDragState,
     appsByPkg: Map<String, AppInfo>,
     settings: LauncherSettings,
 ) {
-    val pkg = dragState.draggingPkg ?: return
-    val app = appsByPkg[pkg] ?: return
-    val iconBmp = rememberAppIconBitmap(pkg)
-    val shape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
-    val density = LocalDensity.current
-    val halfPx = with(density) { (settings.iconSizeDp.dp / 2).toPx() }
+    val pkg = dragState.draggingPkg
+    if (pkg != null) {
+        val app = appsByPkg[pkg] ?: return
+        val iconBmp = rememberAppIconBitmap(pkg)
+        val shape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
+        val density = LocalDensity.current
+        val halfPx = with(density) { (settings.iconSizeDp.dp / 2).toPx() }
 
-    Box(
-        modifier = Modifier
-            .offset {
-                IntOffset(
-                    (dragState.pointerInRoot.x - halfPx).roundToInt(),
-                    (dragState.pointerInRoot.y - halfPx).roundToInt(),
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (dragState.pointerInRoot.x - halfPx).roundToInt(),
+                        (dragState.pointerInRoot.y - halfPx).roundToInt(),
+                    )
+                }
+                .graphicsLayer {
+                    scaleX = 1.15f
+                    scaleY = 1.15f
+                    shadowElevation = 16f
+                },
+        ) {
+            if (iconBmp != null) {
+                Image(
+                    bitmap = iconBmp,
+                    contentDescription = app.label,
+                    filterQuality = FilterQuality.Medium,
+                    modifier = Modifier
+                        .size(settings.iconSizeDp.dp)
+                        .clip(shape),
                 )
             }
-            .graphicsLayer {
-                scaleX = 1.15f
-                scaleY = 1.15f
-                shadowElevation = 16f
-            },
-    ) {
-        if (iconBmp != null) {
-            Image(
-                bitmap = iconBmp,
-                contentDescription = app.label,
-                filterQuality = FilterQuality.Medium,
-                modifier = Modifier
-                    .size(settings.iconSizeDp.dp)
-                    .clip(shape),
-            )
+        }
+        return
+    }
+
+    if (dragState.draggingWidgetId != null) {
+        val density = LocalDensity.current
+        val halfW = with(density) { 100.dp.toPx() }
+        val halfH = with(density) { 28.dp.toPx() }
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+            tonalElevation = 8.dp,
+            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (dragState.pointerInRoot.x - halfW).roundToInt(),
+                        (dragState.pointerInRoot.y - halfH).roundToInt(),
+                    )
+                }
+                .width(200.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Widgets,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Column {
+                    Text(
+                        text = dragState.draggingWidgetLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (dragState.hoveredPlaceAtBottom) "Drop: Bottom of page" else "Drop: Top of page",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * Ultra-lightweight, stutter-free App Tile backed by async [AppIconCache] and no per-item DropdownMenu.
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FastAppIconTile(
@@ -1292,10 +1825,24 @@ fun FastAppIconTile(
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    iconPackMode: IconPackOption = IconPackOption.SYSTEM,
+    customIconPackPackage: String = "",
 ) {
     val spec = LocalThemeSpec.current
-    val iconBmp = rememberAppIconBitmap(app.packageName)
+    val resolved = rememberResolvedAppIcon(
+        packageName = app.packageName,
+        customPackPkg = if (iconPackMode == IconPackOption.CUSTOM_PACK) customIconPackPackage else "",
+    )
     val shape: Shape = remember(iconShape) { iconShape.toExpressiveShape() }
+    val grayscaleFilter = remember {
+        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+    }
+
+    val tileBg = when (iconPackMode) {
+        IconPackOption.MATERIAL_YOU -> MaterialTheme.colorScheme.primaryContainer
+        IconPackOption.MONOCHROME_INK -> MaterialTheme.colorScheme.surfaceContainerHighest
+        else -> if (resolved?.fullBitmap == null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f) else Color.Transparent
+    }
 
     Column(
         modifier = modifier
@@ -1315,20 +1862,47 @@ fun FastAppIconTile(
             modifier = Modifier
                 .size(iconSizeDp.dp)
                 .clip(shape)
-                .background(
-                    if (iconBmp == null) MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
-                    else Color.Transparent,
-                )
+                .background(tileBg)
                 .glassEdge(shape = shape, enabled = spec.glass, strength = 0.55f, rimAlpha = 0.14f),
             contentAlignment = Alignment.Center,
         ) {
-            if (iconBmp != null) {
-                Image(
-                    bitmap = iconBmp,
-                    contentDescription = app.label,
-                    filterQuality = FilterQuality.Medium,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            when (iconPackMode) {
+                IconPackOption.MATERIAL_YOU, IconPackOption.MONOCHROME_INK -> {
+                    val monoTint = if (iconPackMode == IconPackOption.MATERIAL_YOU) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    }
+                    if (resolved?.monochromeBitmap != null) {
+                        Image(
+                            bitmap = resolved.monochromeBitmap,
+                            contentDescription = app.label,
+                            colorFilter = ColorFilter.tint(monoTint),
+                            filterQuality = FilterQuality.Medium,
+                            modifier = Modifier.fillMaxSize(0.76f),
+                        )
+                    } else if (resolved?.fullBitmap != null) {
+                        Image(
+                            bitmap = resolved.fullBitmap,
+                            contentDescription = app.label,
+                            colorFilter = grayscaleFilter,
+                            filterQuality = FilterQuality.Medium,
+                            modifier = Modifier
+                                .fillMaxSize(0.84f)
+                                .clip(shape),
+                        )
+                    }
+                }
+                IconPackOption.SYSTEM, IconPackOption.CUSTOM_PACK -> {
+                    if (resolved?.fullBitmap != null) {
+                        Image(
+                            bitmap = resolved.fullBitmap,
+                            contentDescription = app.label,
+                            filterQuality = FilterQuality.Medium,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
             }
         }
         if (showLabel) {
@@ -1451,7 +2025,6 @@ private fun Modifier.draggableTilePointer(
         val startTime = SystemClock.uptimeMillis()
         var longPressed = false
 
-        // Wait for tap release, early swipe move, or long-press timeout
         while (true) {
             val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
             val event = withTimeoutOrNull(remaining) {
@@ -1470,7 +2043,6 @@ private fun Modifier.draggableTilePointer(
                 return@awaitEachGesture
             }
             if ((change.position - startPos).getDistance() > touchSlop) {
-                // Early move before long-press -> yield to pager / full-screen swipe-up
                 return@awaitEachGesture
             }
         }
@@ -1485,7 +2057,7 @@ private fun Modifier.draggableTilePointer(
 
         val itemBounds = boundsLookup()
         val startRoot = if (itemBounds != null) itemBounds.topLeft + startPos else startPos
-        dragState.startDrag(packageName, fromDock, inUnfolded, startRoot)
+        dragState.startDrag(packageName, fromDock, fromDrawer = false, unfolded = inUnfolded, startPosInRoot = startRoot)
         if (dragHapticsEnabled) {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         }

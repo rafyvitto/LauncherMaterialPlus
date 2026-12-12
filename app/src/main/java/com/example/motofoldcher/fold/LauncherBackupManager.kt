@@ -81,12 +81,20 @@ object LauncherBackupManager {
         put("transitionStyle", settings.transitionStyle.key)
         put("afterFold", settings.afterFold.key)
         put("trackHingeAngle", settings.trackHingeAngle)
+        put("launcherStyle", settings.launcherStyle.key)
         put("darkTheme", settings.darkTheme.key)
         put("useDynamicColors", settings.useDynamicColors)
         put("wallpaperScrimAlpha", settings.wallpaperScrimAlpha.toDouble())
         put("showAtAGlance", settings.showAtAGlance)
         put("showAtAGlancePosture", settings.showAtAGlancePosture)
+        put("showHeroCards", settings.showHeroCards)
         put("showSearchBar", settings.showSearchBar)
+        put("searchBarProvider", settings.searchBarProvider.key)
+        put("searchBarPlacement", settings.searchBarPlacement.key)
+        put("searchBarCornerStyle", settings.searchBarCornerStyle.key)
+        put("showSearchVoice", settings.showSearchVoice)
+        put("showSearchLens", settings.showSearchLens)
+        put("showSearchAppPair", settings.showSearchAppPair)
         put("showPageIndicator", settings.showPageIndicator)
         put("lockDesktop", settings.lockDesktop)
         put("showDock", settings.showDock)
@@ -112,12 +120,20 @@ object LauncherBackupManager {
         transitionStyle = FoldTransitionStyle.fromKey(json.optString("transitionStyle", base.transitionStyle.key)),
         afterFold = FoldAfterFold.fromKey(json.optString("afterFold", base.afterFold.key)),
         trackHingeAngle = json.optBoolean("trackHingeAngle", base.trackHingeAngle),
+        launcherStyle = LauncherStyle.fromKey(json.optString("launcherStyle", base.launcherStyle.key)),
         darkTheme = DarkThemeOption.fromKey(json.optString("darkTheme", base.darkTheme.key)),
         useDynamicColors = json.optBoolean("useDynamicColors", base.useDynamicColors),
         wallpaperScrimAlpha = json.optDouble("wallpaperScrimAlpha", base.wallpaperScrimAlpha.toDouble()).toFloat().coerceIn(0f, 0.85f),
         showAtAGlance = json.optBoolean("showAtAGlance", base.showAtAGlance),
         showAtAGlancePosture = json.optBoolean("showAtAGlancePosture", base.showAtAGlancePosture),
+        showHeroCards = json.optBoolean("showHeroCards", base.showHeroCards),
         showSearchBar = json.optBoolean("showSearchBar", base.showSearchBar),
+        searchBarProvider = SearchBarProvider.fromKey(json.optString("searchBarProvider", base.searchBarProvider.key)),
+        searchBarPlacement = SearchBarPlacement.fromKey(json.optString("searchBarPlacement", base.searchBarPlacement.key)),
+        searchBarCornerStyle = SearchBarCornerStyle.fromKey(json.optString("searchBarCornerStyle", base.searchBarCornerStyle.key)),
+        showSearchVoice = json.optBoolean("showSearchVoice", base.showSearchVoice),
+        showSearchLens = json.optBoolean("showSearchLens", base.showSearchLens),
+        showSearchAppPair = json.optBoolean("showSearchAppPair", base.showSearchAppPair),
         showPageIndicator = json.optBoolean("showPageIndicator", base.showPageIndicator),
         lockDesktop = json.optBoolean("lockDesktop", base.lockDesktop),
         showDock = json.optBoolean("showDock", base.showDock),
@@ -135,11 +151,15 @@ object LauncherBackupManager {
 
     fun encodeLayoutAndIconsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {
         put("iconShape", settings.iconShape.key)
+        put("iconPackMode", settings.iconPackMode.key)
+        put("customIconPackPackage", settings.customIconPackPackage)
         put("iconSizeDp", settings.iconSizeDp.toDouble())
         put("showLabels", settings.showLabels)
         put("dockPackages", JSONArray(settings.dockPackages))
         put("coverHomePackages", JSONArray(settings.coverHomePackages))
         put("unfoldedHomePackages", JSONArray(settings.unfoldedHomePackages))
+        put("coverHomePages", JSONArray(settings.coverHomePages.map { JSONArray(it) }))
+        put("unfoldedHomePages", JSONArray(settings.unfoldedHomePages.map { JSONArray(it) }))
         put("hiddenPackages", JSONArray(settings.hiddenPackages.toList()))
     }
 
@@ -153,13 +173,35 @@ object LauncherBackupManager {
                 }
             }
         }
+        fun readPages(pagesKey: String, flatKey: String, fallback: List<List<String>>): List<List<String>> {
+            val pagesArr = json.optJSONArray(pagesKey)
+            if (pagesArr != null) {
+                val parsed = buildList {
+                    for (i in 0 until pagesArr.length()) {
+                        val inner = pagesArr.optJSONArray(i) ?: continue
+                        val page = buildList {
+                            for (j in 0 until inner.length()) {
+                                val v = inner.optString(j).trim()
+                                if (v.isNotEmpty()) add(v)
+                            }
+                        }
+                        if (page.isNotEmpty()) add(page)
+                    }
+                }
+                if (parsed.isNotEmpty()) return parsed
+            }
+            val flat = readList(flatKey, emptyList())
+            return if (flat.isNotEmpty()) flat.chunked(12) else fallback
+        }
         return base.copy(
             iconShape = IconShapeOption.fromKey(json.optString("iconShape", base.iconShape.key)),
+            iconPackMode = IconPackOption.fromKey(json.optString("iconPackMode", base.iconPackMode.key)),
+            customIconPackPackage = json.optString("customIconPackPackage", base.customIconPackPackage),
             iconSizeDp = json.optDouble("iconSizeDp", base.iconSizeDp.toDouble()).toFloat().coerceIn(40f, 68f),
             showLabels = json.optBoolean("showLabels", base.showLabels),
             dockPackages = readList("dockPackages", base.dockPackages),
-            coverHomePackages = readList("coverHomePackages", base.coverHomePackages),
-            unfoldedHomePackages = readList("unfoldedHomePackages", base.unfoldedHomePackages),
+            coverHomePages = readPages("coverHomePages", "coverHomePackages", base.coverHomePages),
+            unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
             hiddenPackages = readList("hiddenPackages", base.hiddenPackages.toList()).toSet(),
         )
     }
@@ -172,6 +214,10 @@ object LauncherBackupManager {
                     put("providerComponent", entry.providerComponent)
                     put("label", entry.label)
                     put("heightDp", entry.heightDp)
+                    put("paneIndex", entry.paneIndex)
+                    put("spanFullWidth", entry.spanFullWidth)
+                    put("pageIndex", entry.pageIndex)
+                    put("placeAtBottom", entry.placeAtBottom)
                 },
             )
         }
@@ -188,6 +234,10 @@ object LauncherBackupManager {
                     providerComponent = provider,
                     label = obj.optString("label", "Widget"),
                     heightDp = obj.optInt("heightDp", 180).coerceIn(96, 360),
+                    paneIndex = obj.optInt("paneIndex", 0).coerceIn(0, 1),
+                    spanFullWidth = obj.optBoolean("spanFullWidth", false),
+                    pageIndex = obj.optInt("pageIndex", 0).coerceAtLeast(0),
+                    placeAtBottom = obj.optBoolean("placeAtBottom", false),
                 ),
             )
         }

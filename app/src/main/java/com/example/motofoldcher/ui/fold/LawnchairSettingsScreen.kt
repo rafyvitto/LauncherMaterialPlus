@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,14 +77,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
+import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
+import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import kotlin.math.roundToInt
@@ -95,16 +102,16 @@ enum class SettingsDestination(
     val keywords: String,
 ) {
     THEME(
-        title = "Theme & Design",
-        subtitle = "Liquid Glass, Material 3 Expressive, Material You Lite",
+        title = "Theme & Icon Pack",
+        subtitle = "Liquid Glass, Material 3 Expressive, Material You & Icon Pack",
         icon = Icons.Default.Palette,
-        keywords = "theme liquid glass expressive material you lite dynamic color icon shape size dark light scrim highlight bounce",
+        keywords = "theme liquid glass expressive material you lite dynamic color icon pack shape size dark light scrim highlight bounce welcome setup",
     ),
     HOME_SCREEN(
-        title = "Home & Movable Layout",
-        subtitle = "Movable icons & widgets, drag-drop, resize, grid & glance",
+        title = "Home & Search Bar",
+        subtitle = "Google Search bar, movable icons & widgets, hero clock, grid",
         icon = Icons.Default.Home,
-        keywords = "home movable drag drop resize widget grid columns glance search qsb labels page dots lock haptics guides",
+        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget grid columns glance clock media labels page dots lock",
     ),
     FOLDABLE(
         title = "Foldable screen",
@@ -676,6 +683,47 @@ private fun ThemeDesignSettingsContent(
         }
 
         HorizontalDivider()
+        Text("Icon pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        var installedPacks by remember { mutableStateOf<List<InstalledIconPack>>(emptyList()) }
+        LaunchedEffect(Unit) {
+            installedPacks = AppIconCache.discoverInstalledIconPacks(context)
+        }
+        IconPackOption.entries
+            .filter { it != IconPackOption.CUSTOM_PACK || installedPacks.isNotEmpty() }
+            .forEach { packMode ->
+                RadioOptionRow(
+                    label = "${packMode.label} — ${packMode.description}",
+                    selected = settings.iconPackMode == packMode,
+                    onClick = {
+                        onUpdate { cur ->
+                            val firstPack = if (packMode == IconPackOption.CUSTOM_PACK && cur.customIconPackPackage.isBlank()) {
+                                installedPacks.firstOrNull()?.packageName.orEmpty()
+                            } else {
+                                cur.customIconPackPackage
+                            }
+                            cur.copy(iconPackMode = packMode, customIconPackPackage = firstPack)
+                        }
+                    },
+                )
+            }
+        if (settings.iconPackMode == IconPackOption.CUSTOM_PACK && installedPacks.isNotEmpty()) {
+            installedPacks.forEach { pack ->
+                RadioOptionRow(
+                    label = "Pack: ${pack.label}",
+                    selected = settings.customIconPackPackage == pack.packageName,
+                    onClick = {
+                        onUpdate {
+                            it.copy(
+                                iconPackMode = IconPackOption.CUSTOM_PACK,
+                                customIconPackPackage = pack.packageName,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+
+        HorizontalDivider()
         Text("Icon shape & size", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         IconShapeOption.entries.forEach { shape ->
             RadioOptionRow(
@@ -695,6 +743,14 @@ private fun ThemeDesignSettingsContent(
         }
 
         HorizontalDivider()
+        FilledTonalButton(
+            onClick = { onUpdate { it.copy(hasCompletedOnboarding = false) } },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Run Welcome Setup Wizard again")
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -708,7 +764,7 @@ private fun ThemeDesignSettingsContent(
                 Text("Default launcher")
             }
             FilledTonalButton(
-                onClick = { onUpdate { LauncherSettings() } },
+                onClick = { onUpdate { LauncherSettings(hasCompletedOnboarding = true) } },
                 modifier = Modifier.weight(1f),
             ) {
                 Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -774,24 +830,77 @@ private fun HomeScreenSettingsContent(
         }
 
         HorizontalDivider()
+        Text("Home Search Bar (Lawnchair QSB)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        SwitchPreferenceRow(
+            title = "Show search bar on home screen",
+            subtitle = "Enable or hide the Google / Launcher search bar pill",
+            checked = settings.showSearchBar,
+            onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
+        )
+        if (settings.showSearchBar) {
+            Text("Search provider", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SearchBarProvider.entries.forEach { provider ->
+                RadioOptionRow(
+                    label = "${provider.label} — ${provider.subtitle}",
+                    selected = settings.searchBarProvider == provider,
+                    onClick = { onUpdate { it.copy(searchBarProvider = provider) } },
+                )
+            }
+            Text("Search bar position", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SearchBarPlacement.entries.forEach { placement ->
+                RadioOptionRow(
+                    label = "${placement.label} — ${placement.description}",
+                    selected = settings.searchBarPlacement == placement,
+                    onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
+                )
+            }
+            Text("Search bar shape & surface", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SearchBarCornerStyle.entries.forEach { style ->
+                RadioOptionRow(
+                    label = style.label,
+                    selected = settings.searchBarCornerStyle == style,
+                    onClick = { onUpdate { it.copy(searchBarCornerStyle = style) } },
+                )
+            }
+            SwitchPreferenceRow(
+                title = "Voice search button",
+                subtitle = "Show microphone shortcut on the search pill",
+                checked = settings.showSearchVoice,
+                onCheckedChange = { checked -> onUpdate { it.copy(showSearchVoice = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Google Lens button",
+                subtitle = "Show Lens camera shortcut next to voice search",
+                checked = settings.showSearchLens,
+                onCheckedChange = { checked -> onUpdate { it.copy(showSearchLens = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "App Pair quick button",
+                subtitle = "Show foldable split-screen shortcut inside the search bar",
+                checked = settings.showSearchAppPair,
+                onCheckedChange = { checked -> onUpdate { it.copy(showSearchAppPair = checked) } },
+            )
+        }
+
+        HorizontalDivider()
         Text("Home elements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwitchPreferenceRow(
-            title = "At a Glance",
-            subtitle = "Minimal date and calendar shortcut at the top of the workspace",
+            title = "Hero Clock, Battery & Media cards",
+            subtitle = "Show large Clock + Battery pill & split Media card at top of page 1",
+            checked = settings.showHeroCards,
+            onCheckedChange = { checked -> onUpdate { it.copy(showHeroCards = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "At a Glance (Minimal date)",
+            subtitle = "Shown when Hero Cards are disabled",
             checked = settings.showAtAGlance,
             onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlance = checked) } },
         )
         SwitchPreferenceRow(
-            title = "Show posture line in At a Glance",
-            subtitle = "Display Cover / Unfolded layout name beneath the date",
+            title = "Show posture line in header",
+            subtitle = "Display Cover / Unfolded layout name badge",
             checked = settings.showAtAGlancePosture,
             onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlancePosture = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Search bar (QSB)",
-            subtitle = "Show search pill below the dock",
-            checked = settings.showSearchBar,
-            onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
         )
         SwitchPreferenceRow(
             title = "Page indicator dots",
@@ -1079,7 +1188,7 @@ private fun AppPickerDropdown(
 }
 
 @Composable
-private fun SwitchPreferenceRow(
+internal fun SwitchPreferenceRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -1103,7 +1212,7 @@ private fun SwitchPreferenceRow(
 }
 
 @Composable
-private fun RadioOptionRow(
+internal fun RadioOptionRow(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
