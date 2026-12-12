@@ -35,13 +35,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Splitscreen
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -73,9 +80,11 @@ import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
+import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionState
+import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.Posture
 import com.rafyvitto.MotoFoldcher.fold.foldFixedHalfTransform
@@ -92,13 +101,18 @@ data class AppItem(
     val icon: Drawable,
 )
 
-const val COVER_DOCK_SLOTS = 4
-const val UNFOLDED_DOCK_SLOTS = 7
+private fun IconShapeOption.toComposeShape(): Shape = when (this) {
+    IconShapeOption.SYSTEM -> RectangleShape
+    IconShapeOption.CIRCLE -> CircleShape
+    IconShapeOption.SQUIRCLE -> RoundedCornerShape(percent = 34)
+    IconShapeOption.ROUNDED_SQUARE -> RoundedCornerShape(percent = 22)
+}
 
 @Composable
 fun AtAGlanceHeader(
     screenState: FoldScreenState,
     homeLayout: FoldHomeLayout,
+    onOpenWidgets: () -> Unit,
     onOpenSettings: () -> Unit,
     onTriggerAppPair: () -> Unit,
 ) {
@@ -132,25 +146,31 @@ fun AtAGlanceHeader(
             FilledTonalIconButton(onClick = onTriggerAppPair) {
                 Icon(Icons.Default.Splitscreen, contentDescription = "Launch App Pair")
             }
+            FilledTonalIconButton(onClick = onOpenWidgets) {
+                Icon(Icons.Default.Widgets, contentDescription = "Add Widgets")
+            }
             FilledTonalIconButton(onClick = onOpenSettings) {
-                Icon(Icons.Default.Settings, contentDescription = "Foldable & Home Settings")
+                Icon(Icons.Default.Settings, contentDescription = "Launcher Settings")
             }
         }
     }
 }
 
 @Composable
-fun LawnchairSearchPill(onClick: () -> Unit) {
+fun LawnchairSearchPill(
+    onOpenSearch: () -> Unit,
+    onOpenWidgets: () -> Unit,
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .height(48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            .clickable(onClick = onOpenSearch),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -160,18 +180,102 @@ fun LawnchairSearchPill(onClick: () -> Unit) {
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Search apps & web...",
+                text = "Search apps...",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
+                modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onOpenWidgets) {
+                Icon(
+                    imageVector = Icons.Default.Widgets,
+                    contentDescription = "Widgets",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lawnchair home long-press menu sheet (Wallpaper, Widgets, Home settings, Foldable screen).
+ */
+@Composable
+fun HomeOptionsSheet(
+    onOpenWidgets: () -> Unit,
+    onOpenWallpaper: () -> Unit,
+    onOpenFoldSettings: () -> Unit,
+    onOpenHomeSettings: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Home options",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+        HomeMenuRow(
+            icon = Icons.Default.Widgets,
+            title = "Widgets",
+            subtitle = "Add and resize widgets on the home screen",
+            onClick = onOpenWidgets,
+        )
+        HomeMenuRow(
+            icon = Icons.Default.Wallpaper,
+            title = "Wallpaper & style",
+            subtitle = "Change system home screen wallpaper",
+            onClick = onOpenWallpaper,
+        )
+        HomeMenuRow(
+            icon = Icons.Default.DevicesFold,
+            title = "Foldable screen settings",
+            subtitle = "Layouts, dock merge, drawer & unfold animations",
+            onClick = onOpenFoldSettings,
+        )
+        HomeMenuRow(
+            icon = Icons.Default.Settings,
+            title = "Launcher settings",
+            subtitle = "General, home grid, dock, drawer & gestures",
+            onClick = onOpenHomeSettings,
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun HomeMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 /**
  * Adaptive home screen workspace implementing Lawnchair #7400's four large-screen layouts
- * (Two pages, Expand, Same as cover, Independent) plus paged cover screen with
- * after-fold landing page memory.
+ * plus hosted Android AppWidgets and paged cover screen.
  */
 @Composable
 fun FoldableWorkspace(
@@ -179,22 +283,31 @@ fun FoldableWorkspace(
     screenState: FoldScreenState,
     settings: LauncherSettings,
     transition: FoldTransitionState,
+    widgetController: LauncherWidgetController,
+    onResizeWidget: (Int, Int) -> Unit,
+    onRemoveWidget: (Int) -> Unit,
     onLaunchApp: (String) -> Unit,
     onToggleDockPin: (String) -> Unit,
     modifier: Modifier = Modifier,
     onToggleHomePin: ((String, Boolean) -> Unit)? = null,
+    onHideApp: ((String) -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val appByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
 
-    val coverApps = remember(allApps, settings.coverHomePackages) {
-        val resolved = settings.coverHomePackages.mapNotNull { appByPkg[it] }
-        resolved.ifEmpty { allApps.take(24) }
+    val coverApps = remember(allApps, settings.coverHomePackages, settings.hiddenPackages) {
+        val resolved = settings.coverHomePackages
+            .filterNot { settings.hiddenPackages.contains(it) }
+            .mapNotNull { appByPkg[it] }
+        resolved.ifEmpty { allApps.filterNot { settings.hiddenPackages.contains(it.packageName) }.take(24) }
     }
-    val unfoldedApps = remember(allApps, settings.unfoldedHomePackages, coverApps, settings.homeLayout) {
+    val unfoldedApps = remember(allApps, settings.unfoldedHomePackages, coverApps, settings.homeLayout, settings.hiddenPackages) {
         if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
-            settings.unfoldedHomePackages.mapNotNull { appByPkg[it] }.ifEmpty { coverApps }
+            settings.unfoldedHomePackages
+                .filterNot { settings.hiddenPackages.contains(it) }
+                .mapNotNull { appByPkg[it] }
+                .ifEmpty { coverApps }
         } else {
             coverApps
         }
@@ -214,14 +327,12 @@ fun FoldableWorkspace(
         pageCount = { coverPages.size },
     )
 
-    // Keep currentCoverPage synced as the user swipes on the cover screen
     LaunchedEffect(coverPagerState.currentPage, screenState.isLargeScreen) {
         if (!screenState.isLargeScreen) {
             currentCoverPage = coverPagerState.currentPage
         }
     }
 
-    // Apply FoldAfterFold when folding from large screen back to cover
     LaunchedEffect(screenState.isLargeScreen) {
         if (previousLarge && !screenState.isLargeScreen) {
             val targetPage = FoldPagePairs.coverLandingPage(
@@ -237,6 +348,21 @@ fun FoldableWorkspace(
 
     if (!screenState.isLargeScreen) {
         Column(modifier = modifier) {
+            if (settings.pinnedWidgets.isNotEmpty() && coverPagerState.currentPage == 0) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 10.dp),
+                ) {
+                    settings.pinnedWidgets.take(2).forEach { widget ->
+                        HostedWidgetCard(
+                            entry = widget,
+                            controller = widgetController,
+                            onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                            onRemove = { onRemoveWidget(widget.appWidgetId) },
+                        )
+                    }
+                }
+            }
             HorizontalPager(
                 state = coverPagerState,
                 modifier = Modifier.weight(1f),
@@ -253,10 +379,11 @@ fun FoldableWorkspace(
                     onAppClick = onLaunchApp,
                     onToggleDockPin = onToggleDockPin,
                     onToggleHomePin = onToggleHomePin,
+                    onHideApp = onHideApp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (coverPages.size > 1) {
+            if (settings.showPageIndicator && coverPages.size > 1) {
                 PageDotsRow(
                     pageCount = coverPages.size,
                     activeIndex = coverPagerState.currentPage,
@@ -269,41 +396,71 @@ fun FoldableWorkspace(
     // Unfolded / Large screen layouts
     when (settings.homeLayout) {
         FoldHomeLayout.MIRROR -> {
-            // Exact cover layout scaled up cleanly
             val activeApps = coverPages.getOrElse(currentCoverPage) { coverApps }
-            AppGridPane(
-                apps = activeApps,
-                columns = settings.coverColumns,
-                settings = settings,
-                iconSizeDp = (settings.iconSizeDp * 1.18f).coerceAtMost(72f),
-                transition = transition,
-                paneXStart = 0f,
-                paneXWidth = 1f,
-                isUnfoldedContext = true,
-                onAppClick = onLaunchApp,
-                onToggleDockPin = onToggleDockPin,
-                onToggleHomePin = onToggleHomePin,
+            Column(
                 modifier = modifier
                     .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.55f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f))
                     .padding(10.dp),
-            )
+            ) {
+                if (settings.pinnedWidgets.isNotEmpty()) {
+                    HostedWidgetCard(
+                        entry = settings.pinnedWidgets.first(),
+                        controller = widgetController,
+                        onResize = { newHeight -> onResizeWidget(settings.pinnedWidgets.first().appWidgetId, newHeight) },
+                        onRemove = { onRemoveWidget(settings.pinnedWidgets.first().appWidgetId) },
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
+                AppGridPane(
+                    apps = activeApps,
+                    columns = settings.coverColumns,
+                    settings = settings,
+                    iconSizeDp = (settings.iconSizeDp * 1.18f).coerceAtMost(72f),
+                    transition = transition,
+                    paneXStart = 0f,
+                    paneXWidth = 1f,
+                    isUnfoldedContext = true,
+                    onAppClick = onLaunchApp,
+                    onToggleDockPin = onToggleDockPin,
+                    onToggleHomePin = onToggleHomePin,
+                    onHideApp = onHideApp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         FoldHomeLayout.EXPAND -> {
-            // One wide grid spanning across both halves; items stay in order
             val totalCols = settings.unfoldedColumns * 2
             val expandedPages = remember(coverApps, totalCols) {
                 coverApps.chunked(totalCols * 3).ifEmpty { listOf(emptyList()) }
             }
             val pagerState = rememberPagerState(pageCount = { expandedPages.size })
-            val isEvenEnd = if (settings.pageOrder == com.rafyvitto.MotoFoldcher.fold.FoldPageOrder.READING) {
+            val isEvenEnd = if (settings.pageOrder == FoldPageOrder.READING) {
                 isRtl
             } else {
                 screenState.isMovingHalfLeftUpright
             }
             val fixedIsLeft = !screenState.isMovingHalfLeftNow
             Column(modifier = modifier) {
+                if (settings.pinnedWidgets.isNotEmpty() && pagerState.currentPage == 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        settings.pinnedWidgets.take(2).forEach { widget ->
+                            HostedWidgetCard(
+                                entry = widget,
+                                controller = widgetController,
+                                onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                                onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
@@ -316,7 +473,7 @@ fun FoldableWorkspace(
                             },
                         )
                         .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.50f))
                         .padding(10.dp),
                 ) { pageIdx ->
                     val pageApps = expandedPages[pageIdx]
@@ -324,7 +481,6 @@ fun FoldableWorkspace(
                         if (!isEvenEnd || pageApps.size <= settings.unfoldedColumns) {
                             pageApps
                         } else {
-                            // Swap half-rows when even cover page sits on physical right
                             pageApps.chunked(totalCols).flatMap { row ->
                                 val firstHalf = row.take(settings.unfoldedColumns)
                                 val secondHalf = row.drop(settings.unfoldedColumns)
@@ -347,10 +503,11 @@ fun FoldableWorkspace(
                         },
                         onToggleDockPin = onToggleDockPin,
                         onToggleHomePin = onToggleHomePin,
+                        onHideApp = onHideApp,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                if (expandedPages.size > 1) {
+                if (settings.showPageIndicator && expandedPages.size > 1) {
                     PageDotsRow(pageCount = expandedPages.size, activeIndex = pagerState.currentPage)
                 }
             }
@@ -390,51 +547,81 @@ fun FoldableWorkspace(
             }
 
             Row(modifier = modifier) {
-                AppGridPane(
-                    apps = panes.getOrElse(leftPageIdx) { emptyList() },
-                    columns = settings.unfoldedColumns,
-                    settings = settings,
-                    iconSizeDp = settings.iconSizeDp,
-                    transition = transition,
-                    paneXStart = 0f,
-                    paneXWidth = 0.48f,
-                    isUnfoldedContext = true,
-                    onAppClick = { pkg ->
-                        lastTouchedLargePage = leftPageIdx
-                        onLaunchApp(pkg)
-                    },
-                    onToggleDockPin = onToggleDockPin,
-                    onToggleHomePin = onToggleHomePin,
+                Column(
                     modifier = leftModifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.50f))
                         .padding(8.dp),
-                )
+                ) {
+                    val leftWidget = settings.pinnedWidgets.getOrNull(if (leftPageIdx == 0) 0 else 1)
+                    if (leftWidget != null && leftPageIdx <= 1) {
+                        HostedWidgetCard(
+                            entry = leftWidget,
+                            controller = widgetController,
+                            onResize = { newHeight -> onResizeWidget(leftWidget.appWidgetId, newHeight) },
+                            onRemove = { onRemoveWidget(leftWidget.appWidgetId) },
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    AppGridPane(
+                        apps = panes.getOrElse(leftPageIdx) { emptyList() },
+                        columns = settings.unfoldedColumns,
+                        settings = settings,
+                        iconSizeDp = settings.iconSizeDp,
+                        transition = transition,
+                        paneXStart = 0f,
+                        paneXWidth = 0.48f,
+                        isUnfoldedContext = true,
+                        onAppClick = { pkg ->
+                            lastTouchedLargePage = leftPageIdx
+                            onLaunchApp(pkg)
+                        },
+                        onToggleDockPin = onToggleDockPin,
+                        onToggleHomePin = onToggleHomePin,
+                        onHideApp = onHideApp,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 Spacer(modifier = Modifier.width(18.dp))
-                AppGridPane(
-                    apps = panes.getOrElse(rightPageIdx) { emptyList() },
-                    columns = settings.unfoldedColumns,
-                    settings = settings,
-                    iconSizeDp = settings.iconSizeDp,
-                    transition = transition,
-                    paneXStart = 0.52f,
-                    paneXWidth = 0.48f,
-                    isUnfoldedContext = true,
-                    onAppClick = { pkg ->
-                        lastTouchedLargePage = rightPageIdx
-                        onLaunchApp(pkg)
-                    },
-                    onToggleDockPin = onToggleDockPin,
-                    onToggleHomePin = onToggleHomePin,
+                Column(
                     modifier = rightModifier
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.50f))
                         .padding(8.dp),
-                )
+                ) {
+                    val rightWidget = settings.pinnedWidgets.getOrNull(if (rightPageIdx == 0) 0 else 1)
+                    if (rightWidget != null && rightPageIdx <= 1) {
+                        HostedWidgetCard(
+                            entry = rightWidget,
+                            controller = widgetController,
+                            onResize = { newHeight -> onResizeWidget(rightWidget.appWidgetId, newHeight) },
+                            onRemove = { onRemoveWidget(rightWidget.appWidgetId) },
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    AppGridPane(
+                        apps = panes.getOrElse(rightPageIdx) { emptyList() },
+                        columns = settings.unfoldedColumns,
+                        settings = settings,
+                        iconSizeDp = settings.iconSizeDp,
+                        transition = transition,
+                        paneXStart = 0.52f,
+                        paneXWidth = 0.48f,
+                        isUnfoldedContext = true,
+                        onAppClick = { pkg ->
+                            lastTouchedLargePage = rightPageIdx
+                            onLaunchApp(pkg)
+                        },
+                        onToggleDockPin = onToggleDockPin,
+                        onToggleHomePin = onToggleHomePin,
+                        onHideApp = onHideApp,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -467,20 +654,20 @@ private fun PageDotsRow(pageCount: Int, activeIndex: Int) {
 
 /**
  * Persistent horizontal dock supporting [FoldDockMode.MERGE], [FoldDockMode.SAME],
- * and cover-screen truncation without ever deleting hidden dock items.
+ * configurable cover dock slot count, and optional container pill background.
  */
 @Composable
 fun FoldableBottomDock(
     dockApps: List<AppItem>,
     screenState: FoldScreenState,
-    dockMode: FoldDockMode,
-    iconSizeDp: Float,
+    settings: LauncherSettings,
     transition: FoldTransitionState,
     onAppClick: (String) -> Unit,
     onOpenDrawer: () -> Unit,
 ) {
-    if (screenState.isLargeScreen && dockMode == FoldDockMode.SIDE) {
-        // Vertical Side Dock handles items along the outer edge; bottom shows a compact drawer trigger
+    if (!settings.showDock) return
+
+    if (screenState.isLargeScreen && settings.dockMode == FoldDockMode.SIDE) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
@@ -495,42 +682,47 @@ fun FoldableBottomDock(
         return
     }
 
-    val visibleApps = remember(dockApps, screenState.isLargeScreen, dockMode, screenState.isMovingHalfLeftNow) {
-        if (!screenState.isLargeScreen || dockMode == FoldDockMode.SAME) {
-            dockApps.take(COVER_DOCK_SLOTS)
+    val coverSlots = settings.coverDockSlots.coerceIn(3, 5)
+    val unfoldedSlots = (coverSlots + 3).coerceAtMost(8)
+
+    val visibleApps = remember(dockApps, screenState.isLargeScreen, settings.dockMode, screenState.isMovingHalfLeftNow, coverSlots) {
+        if (!screenState.isLargeScreen || settings.dockMode == FoldDockMode.SAME) {
+            dockApps.take(coverSlots)
         } else {
-            val layout = FoldDockLayout(
-                coverIcons = COVER_DOCK_SLOTS,
-                dockIcons = UNFOLDED_DOCK_SLOTS,
+            FoldDockLayout(
+                coverIcons = coverSlots,
+                dockIcons = unfoldedSlots,
                 isMovingHalfLeft = screenState.isMovingHalfLeftNow,
                 isSide = false,
-            )
-            layout.arrangeHorizontal(dockApps)
+            ).arrangeHorizontal(dockApps)
         }
     }
 
     val hiddenExtraCount = if (!screenState.isLargeScreen) {
-        (dockApps.size - COVER_DOCK_SLOTS).coerceAtLeast(0)
+        (dockApps.size - coverSlots).coerceAtLeast(0)
     } else {
         0
     }
 
-    val dockModifier = if (screenState.isLargeScreen && dockMode == FoldDockMode.MERGE) {
+    val dockModifier = if (screenState.isLargeScreen && settings.dockMode == FoldDockMode.MERGE) {
         val isMovingLeft = screenState.isMovingHalfLeftNow
-        if (isMovingLeft) {
-            Modifier.foldFixedHalfTransform(transition, isLeftPane = false)
-        } else {
-            Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
-        }
+        Modifier.foldFixedHalfTransform(transition, isLeftPane = !isMovingLeft)
     } else {
         Modifier
+    }
+
+    val shape = settings.iconShape.toComposeShape()
+    val containerColor = if (settings.showDockBackground) {
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
+    } else {
+        Color.Transparent
     }
 
     Row(
         modifier = dockModifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(containerColor)
             .padding(vertical = 10.dp, horizontal = 14.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
@@ -546,8 +738,8 @@ fun FoldableBottomDock(
                 contentDescription = app.label,
                 modifier = Modifier
                     .foldWaveItemEffect(transition, normX)
-                    .size((iconSizeDp * 0.88f).dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size((settings.iconSizeDp * 0.88f).dp)
+                    .clip(shape)
                     .clickable { onAppClick(app.packageName) },
             )
         }
@@ -585,25 +777,33 @@ fun FoldableBottomDock(
 fun FoldableSideDock(
     dockApps: List<AppItem>,
     screenState: FoldScreenState,
-    iconSizeDp: Float,
+    settings: LauncherSettings,
     transition: FoldTransitionState,
     onAppClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val orderedApps = remember(dockApps, screenState.isMovingHalfLeftNow) {
+    val coverSlots = settings.coverDockSlots.coerceIn(3, 5)
+    val orderedApps = remember(dockApps, screenState.isMovingHalfLeftNow, coverSlots) {
         FoldDockLayout(
-            coverIcons = COVER_DOCK_SLOTS,
-            dockIcons = UNFOLDED_DOCK_SLOTS,
+            coverIcons = coverSlots,
+            dockIcons = (coverSlots + 3).coerceAtMost(8),
             isMovingHalfLeft = screenState.isMovingHalfLeftNow,
             isSide = true,
         ).arrangeSide(dockApps)
+    }
+
+    val shape = settings.iconShape.toComposeShape()
+    val containerColor = if (settings.showDockBackground) {
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f)
+    } else {
+        Color.Transparent
     }
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(containerColor)
             .padding(vertical = 14.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.SpaceEvenly,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -617,8 +817,8 @@ fun FoldableSideDock(
                 contentDescription = app.label,
                 modifier = Modifier
                     .foldWaveItemEffect(transition, if (screenState.isMovingHalfLeftNow) 0.94f else 0.06f)
-                    .size((iconSizeDp * 0.82f).dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size((settings.iconSizeDp * 0.82f).dp)
+                    .clip(shape)
                     .clickable { onAppClick(app.packageName) },
             )
         }
@@ -626,8 +826,8 @@ fun FoldableSideDock(
 }
 
 /**
- * Adaptive App Drawer implementing [FoldDrawerLayout.EXPAND], [FoldDrawerLayout.PAGES],
- * and [FoldDrawerLayout.BIG_ICONS].
+ * Lawnchair App Drawer with app suggestions, hidden apps filtering, top/bottom search bar,
+ * and foldable [FoldDrawerLayout] modes.
  */
 @Composable
 fun FoldableAppDrawer(
@@ -638,21 +838,32 @@ fun FoldableAppDrawer(
     onAppClick: (String) -> Unit,
     onToggleDockPin: (String) -> Unit,
     onToggleHomePin: ((String, Boolean) -> Unit)? = null,
+    onHideApp: ((String) -> Unit)? = null,
+    onOpenSettings: () -> Unit,
     onClose: () -> Unit,
 ) {
     val configuration = LocalConfiguration.current
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     var query by remember { mutableStateOf("") }
-    val filteredApps = remember(apps, query) {
-        if (query.isBlank()) apps
-        else apps.filter { it.label.contains(query, ignoreCase = true) }
+
+    val visibleApps = remember(apps, settings.hiddenPackages) {
+        apps.filterNot { settings.hiddenPackages.contains(it.packageName) }
+    }
+    val filteredApps = remember(visibleApps, query) {
+        if (query.isBlank()) visibleApps
+        else visibleApps.filter { it.label.contains(query, ignoreCase = true) }
+    }
+    val appByPkg = remember(visibleApps) { visibleApps.associateBy { it.packageName } }
+    val suggestionApps = remember(visibleApps, settings.recentPackages, appByPkg) {
+        val recents = settings.recentPackages.mapNotNull { appByPkg[it] }
+        (recents + visibleApps).distinctBy { it.packageName }.take(if (screenState.isLargeScreen) 6 else 4)
     }
 
     val effectiveColumns = when {
         !screenState.isLargeScreen -> settings.coverColumns
         settings.drawerLayout == FoldDrawerLayout.BIG_ICONS -> settings.coverColumns
         settings.drawerLayout == FoldDrawerLayout.PAGES -> settings.unfoldedColumns
-        else -> (settings.unfoldedColumns * 2).coerceAtLeast(6)
+        else -> settings.drawerExpandedColumns.coerceAtLeast(5)
     }
     val effectiveIconSize = if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.BIG_ICONS) {
         (settings.iconSizeDp * 1.24f).coerceAtMost(74f)
@@ -660,9 +871,37 @@ fun FoldableAppDrawer(
         settings.iconSizeDp
     }
 
+    val searchField: @Composable () -> Unit = {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search ${visibleApps.size} apps...") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                Row {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                    IconButton(onClick = { if (query.isNotEmpty()) query = "" else onClose() }) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+            },
+            shape = CircleShape,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(
+                onGo = {
+                    filteredApps.firstOrNull()?.let { onAppClick(it.packageName) }
+                },
+            ),
+        )
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background.copy(alpha = 0.97f),
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
     ) {
         Column(
             modifier = Modifier
@@ -670,27 +909,49 @@ fun FoldableAppDrawer(
                 .systemBarsPadding()
                 .padding(16.dp),
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search ${apps.size} apps...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    IconButton(onClick = { if (query.isNotEmpty()) query = "" else onClose() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+            if (!settings.drawerSearchAtBottom) {
+                searchField()
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            if (settings.drawerShowSuggestions && query.isBlank() && suggestionApps.isNotEmpty()) {
+                Text(
+                    text = "Suggestions",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(vertical = 8.dp, horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    suggestionApps.forEach { app ->
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            LawnchairAppTile(
+                                app = app,
+                                iconSizeDp = (effectiveIconSize * 0.9f).coerceAtLeast(40f),
+                                iconShape = settings.iconShape,
+                                showLabel = settings.showLabels,
+                                isPinnedDock = settings.dockPackages.contains(app.packageName),
+                                isPinnedHome = settings.coverHomePackages.contains(app.packageName),
+                                showHomePinOption = onToggleHomePin != null && !settings.lockDesktop,
+                                showHideOption = onHideApp != null,
+                                homePinTargetLabel = "Home",
+                                onClick = { onAppClick(app.packageName) },
+                                onToggleDockPin = { onToggleDockPin(app.packageName) },
+                                onToggleHomePin = { onToggleHomePin?.invoke(app.packageName, false) },
+                                onHideApp = { onHideApp?.invoke(app.packageName) },
+                            )
+                        }
                     }
-                },
-                shape = CircleShape,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(
-                    onGo = {
-                        filteredApps.firstOrNull()?.let { onAppClick(it.packageName) }
-                    },
-                ),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            }
 
             if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES && query.isBlank()) {
                 val perPane = (effectiveColumns * 4).coerceAtLeast(8)
@@ -728,6 +989,7 @@ fun FoldableAppDrawer(
                             onAppClick = onAppClick,
                             onToggleDockPin = onToggleDockPin,
                             onToggleHomePin = onToggleHomePin,
+                            onHideApp = onHideApp,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -748,6 +1010,7 @@ fun FoldableAppDrawer(
                             onAppClick = onAppClick,
                             onToggleDockPin = onToggleDockPin,
                             onToggleHomePin = onToggleHomePin,
+                            onHideApp = onHideApp,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -759,7 +1022,9 @@ fun FoldableAppDrawer(
                 }
                 if (pairCount > 1) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -792,8 +1057,14 @@ fun FoldableAppDrawer(
                     onAppClick = onAppClick,
                     onToggleDockPin = onToggleDockPin,
                     onToggleHomePin = onToggleHomePin,
+                    onHideApp = onHideApp,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            if (settings.drawerSearchAtBottom) {
+                Spacer(modifier = Modifier.height(14.dp))
+                searchField()
             }
         }
     }
@@ -813,6 +1084,7 @@ fun AppGridPane(
     onToggleDockPin: (String) -> Unit,
     onToggleHomePin: ((String, Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
+    onHideApp: ((String) -> Unit)? = null,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
@@ -833,10 +1105,12 @@ fun AppGridPane(
             LawnchairAppTile(
                 app = app,
                 iconSizeDp = iconSizeDp,
+                iconShape = settings.iconShape,
                 showLabel = settings.showLabels,
                 isPinnedDock = settings.dockPackages.contains(app.packageName),
                 isPinnedHome = isPinnedToHome,
-                showHomePinOption = onToggleHomePin != null,
+                showHomePinOption = onToggleHomePin != null && !settings.lockDesktop,
+                showHideOption = onHideApp != null,
                 homePinTargetLabel = if (isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
                     "Unfolded Home"
                 } else {
@@ -850,6 +1124,7 @@ fun AppGridPane(
                         isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT,
                     )
                 },
+                onHideApp = { onHideApp?.invoke(app.packageName) },
                 modifier = Modifier.foldWaveItemEffect(transition, normX),
             )
         }
@@ -861,14 +1136,17 @@ fun AppGridPane(
 fun LawnchairAppTile(
     app: AppItem,
     iconSizeDp: Float,
+    iconShape: IconShapeOption,
     showLabel: Boolean,
     isPinnedDock: Boolean,
     isPinnedHome: Boolean,
     showHomePinOption: Boolean,
+    showHideOption: Boolean,
     homePinTargetLabel: String,
     onClick: () -> Unit,
     onToggleDockPin: () -> Unit,
     onToggleHomePin: () -> Unit,
+    onHideApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -876,6 +1154,7 @@ fun LawnchairAppTile(
     val bitmap = remember(app.packageName) {
         app.icon.toBitmap(width = 128, height = 128).asImageBitmap()
     }
+    val shape = remember(iconShape) { iconShape.toComposeShape() }
 
     Box(contentAlignment = Alignment.Center) {
         Column(
@@ -891,7 +1170,9 @@ fun LawnchairAppTile(
             Image(
                 bitmap = bitmap,
                 contentDescription = app.label,
-                modifier = Modifier.size(iconSizeDp.dp),
+                modifier = Modifier
+                    .size(iconSizeDp.dp)
+                    .clip(shape),
             )
             if (showLabel) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -922,6 +1203,15 @@ fun LawnchairAppTile(
                     onClick = {
                         showMenu = false
                         onToggleHomePin()
+                    },
+                )
+            }
+            if (showHideOption) {
+                DropdownMenuItem(
+                    text = { Text("Hide app") },
+                    onClick = {
+                        showMenu = false
+                        onHideApp()
                     },
                 )
             }

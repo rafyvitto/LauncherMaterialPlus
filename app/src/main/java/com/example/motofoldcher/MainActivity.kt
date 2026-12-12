@@ -1,5 +1,6 @@
 package com.rafyvitto.MotoFoldcher
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -10,11 +11,16 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -44,8 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.WaveFoldOverlay
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldScreenState
@@ -56,28 +66,49 @@ import com.rafyvitto.MotoFoldcher.ui.fold.AppItem
 import com.rafyvitto.MotoFoldcher.ui.fold.AtAGlanceHeader
 import com.rafyvitto.MotoFoldcher.ui.fold.FoldableAppDrawer
 import com.rafyvitto.MotoFoldcher.ui.fold.FoldableBottomDock
-import com.rafyvitto.MotoFoldcher.ui.fold.FoldableSettingsSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.FoldableSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.FoldableWorkspace
+import com.rafyvitto.MotoFoldcher.ui.fold.HomeOptionsSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSearchPill
+import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
+import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
+import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
+import com.rafyvitto.MotoFoldcher.ui.fold.rememberLauncherWidgetController
+import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         val installedApps = loadInstalledApps(this)
 
         setContent {
             val context = LocalContext.current
-            val colorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicDarkColorScheme(context)
-            } else {
-                darkColorScheme()
+            val defaultPackages = remember(installedApps) { installedApps.map { it.packageName } }
+            val settings by remember(context, defaultPackages) {
+                context.observeLauncherSettings(defaultPackages)
+            }.collectAsState(initial = LauncherSettings())
+
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (settings.darkTheme) {
+                DarkThemeOption.SYSTEM -> systemDark
+                DarkThemeOption.DARK -> true
+                DarkThemeOption.LIGHT -> false
+            }
+
+            val colorScheme = when {
+                settings.useDynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                }
+                useDark -> darkColorScheme()
+                else -> lightColorScheme()
             }
 
             MaterialTheme(colorScheme = colorScheme) {
                 LawnchairFoldableHome(
                     apps = installedApps,
+                    settings = settings,
                     onLaunchApp = { pkg -> launchSingleApp(this, pkg) },
                     onLaunchAppPair = { pkg1, pkg2 -> launchSplitScreenPair(this, pkg1, pkg2) },
                 )
@@ -90,16 +121,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun LawnchairFoldableHome(
     apps: List<AppItem>,
+    settings: LauncherSettings,
     onLaunchApp: (String) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val defaultPackages = remember(apps) { apps.map { it.packageName } }
-
-    val settings by remember(context, defaultPackages) {
-        context.observeLauncherSettings(defaultPackages)
-    }.collectAsState(initial = LauncherSettings())
 
     val screenState = rememberFoldScreenState()
     val hingeAngleState = rememberHingeAngleState(
@@ -113,11 +140,40 @@ fun LawnchairFoldableHome(
         replayTrigger = replayTrigger,
     )
 
+    val widgetController = rememberLauncherWidgetController()
     var isDrawerOpen by remember { mutableStateOf(false) }
+    var isHomeMenuOpen by remember { mutableStateOf(false) }
+    var isWidgetPickerOpen by remember { mutableStateOf(false) }
+    var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
+
+    val addWidget = rememberWidgetAdder(controller = widgetController) { newEntry ->
+        isWidgetPickerOpen = false
+        scope.launch {
+            context.updateLauncherSettings(
+                current = settings,
+                transform = { cur ->
+                    cur.copy(pinnedWidgets = cur.pinnedWidgets + newEntry)
+                },
+            )
+        }
+    }
 
     BackHandler(enabled = isDrawerOpen) {
         isDrawerOpen = false
+    }
+
+    val recordAndLaunchApp: (String) -> Unit = { pkg ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = settings,
+                transform = { cur ->
+                    val updatedRecents = (listOf(pkg) + cur.recentPackages.filterNot { it == pkg }).take(8)
+                    cur.copy(recentPackages = updatedRecents)
+                },
+            )
+        }
+        onLaunchApp(pkg)
     }
 
     val appByPkg = remember(apps) { apps.associateBy { it.packageName } }
@@ -126,32 +182,77 @@ fun LawnchairFoldableHome(
     }
 
     val toggleDockPin: (String) -> Unit = { pkg ->
+        if (!settings.lockDesktop) {
+            scope.launch {
+                context.updateLauncherSettings(
+                    current = settings,
+                    transform = { cur ->
+                        val updated = cur.dockPackages.toMutableList()
+                        if (updated.contains(pkg)) updated.remove(pkg) else updated.add(pkg)
+                        cur.copy(dockPackages = updated)
+                    },
+                )
+            }
+        } else {
+            Toast.makeText(context, "Desktop is locked", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val toggleHomePin: (String, Boolean) -> Unit = { pkg, forUnfolded ->
+        if (!settings.lockDesktop) {
+            scope.launch {
+                context.updateLauncherSettings(
+                    current = settings,
+                    transform = { cur ->
+                        if (forUnfolded) {
+                            val updated = cur.unfoldedHomePackages.toMutableList()
+                            if (updated.contains(pkg)) updated.remove(pkg) else updated.add(pkg)
+                            cur.copy(unfoldedHomePackages = updated)
+                        } else {
+                            val updated = cur.coverHomePackages.toMutableList()
+                            if (updated.contains(pkg)) updated.remove(pkg) else updated.add(pkg)
+                            cur.copy(coverHomePackages = updated)
+                        }
+                    },
+                )
+            }
+        } else {
+            Toast.makeText(context, "Desktop is locked", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val hideApp: (String) -> Unit = { pkg ->
         scope.launch {
             context.updateLauncherSettings(
                 current = settings,
                 transform = { cur ->
-                    val updated = cur.dockPackages.toMutableList()
-                    if (updated.contains(pkg)) updated.remove(pkg) else updated.add(pkg)
-                    cur.copy(dockPackages = updated)
+                    cur.copy(hiddenPackages = cur.hiddenPackages + pkg)
                 },
             )
         }
     }
 
-    val toggleHomePin: (String, Boolean) -> Unit = { pkg, forUnfolded ->
+    val resizeWidget: (Int, Int) -> Unit = { widgetId, newHeight ->
         scope.launch {
             context.updateLauncherSettings(
                 current = settings,
                 transform = { cur ->
-                    if (forUnfolded) {
-                        val updated = cur.unfoldedHomePackages.toMutableList()
-                        if (updated.contains(pkg)) updated.remove(pkg) else updated.add(pkg)
-                        cur.copy(unfoldedHomePackages = updated)
-                    } else {
-                        val updated = cur.coverHomePackages.toMutableList()
-                        if (updated.contains(pkg)) updated.remove(pkg) else updated.add(pkg)
-                        cur.copy(coverHomePackages = updated)
-                    }
+                    cur.copy(
+                        pinnedWidgets = cur.pinnedWidgets.map {
+                            if (it.appWidgetId == widgetId) it.copy(heightDp = newHeight) else it
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    val removeWidget: (Int) -> Unit = { widgetId ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = settings,
+                transform = { cur ->
+                    cur.copy(pinnedWidgets = cur.pinnedWidgets.filterNot { it.appWidgetId == widgetId })
                 },
             )
         }
@@ -160,10 +261,26 @@ fun LawnchairFoldableHome(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E1116))
+            .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
             .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = { isHomeMenuOpen = true },
+                )
+            }
+            .pointerInput(settings.swipeDownAction) {
                 detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount < -35) isDrawerOpen = true
+                    when {
+                        dragAmount < -35 -> isDrawerOpen = true
+                        dragAmount > 40 -> when (settings.swipeDownAction) {
+                            SwipeDownAction.NOTIFICATIONS -> expandNotificationShade(context)
+                            SwipeDownAction.SEARCH -> isDrawerOpen = true
+                            SwipeDownAction.SETTINGS -> {
+                                settingsOpenDestination = null
+                                isSettingsOpen = true
+                            }
+                            SwipeDownAction.NONE -> Unit
+                        }
+                    }
                 }
             },
     ) {
@@ -173,18 +290,29 @@ fun LawnchairFoldableHome(
                 .systemBarsPadding()
                 .padding(16.dp),
         ) {
-            AtAGlanceHeader(
-                screenState = screenState,
-                homeLayout = settings.homeLayout,
-                onOpenSettings = { isSettingsOpen = true },
-                onTriggerAppPair = {
-                    if (apps.size >= 2) onLaunchAppPair(apps[0].packageName, apps[1].packageName)
-                },
-            )
+            if (settings.showAtAGlance) {
+                AtAGlanceHeader(
+                    screenState = screenState,
+                    homeLayout = settings.homeLayout,
+                    onOpenWidgets = { isWidgetPickerOpen = true },
+                    onOpenSettings = {
+                        settingsOpenDestination = null
+                        isSettingsOpen = true
+                    },
+                    onTriggerAppPair = {
+                        val first = settings.appPairFirstPkg.ifEmpty { apps.getOrNull(0)?.packageName.orEmpty() }
+                        val second = settings.appPairSecondPkg.ifEmpty { apps.getOrNull(1)?.packageName.orEmpty() }
+                        if (first.isNotEmpty() && second.isNotEmpty()) {
+                            onLaunchAppPair(first, second)
+                        } else {
+                            Toast.makeText(context, "Select App Pair apps in Launcher Settings", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val showSideDock = screenState.isLargeScreen && settings.dockMode == FoldDockMode.SIDE
+            val showSideDock = settings.showDock && screenState.isLargeScreen && settings.dockMode == FoldDockMode.SIDE
             if (showSideDock) {
                 Row(modifier = Modifier.weight(1f)) {
                     if (screenState.isMovingHalfLeftNow) {
@@ -193,9 +321,13 @@ fun LawnchairFoldableHome(
                             screenState = screenState,
                             settings = settings,
                             transition = transitionState,
-                            onLaunchApp = onLaunchApp,
+                            widgetController = widgetController,
+                            onResizeWidget = resizeWidget,
+                            onRemoveWidget = removeWidget,
+                            onLaunchApp = recordAndLaunchApp,
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
+                            onHideApp = hideApp,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -204,17 +336,17 @@ fun LawnchairFoldableHome(
                         FoldableSideDock(
                             dockApps = dockApps,
                             screenState = screenState,
-                            iconSizeDp = settings.iconSizeDp,
+                            settings = settings,
                             transition = transitionState,
-                            onAppClick = onLaunchApp,
+                            onAppClick = recordAndLaunchApp,
                         )
                     } else {
                         FoldableSideDock(
                             dockApps = dockApps,
                             screenState = screenState,
-                            iconSizeDp = settings.iconSizeDp,
+                            settings = settings,
                             transition = transitionState,
-                            onAppClick = onLaunchApp,
+                            onAppClick = recordAndLaunchApp,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         FoldableWorkspace(
@@ -222,9 +354,13 @@ fun LawnchairFoldableHome(
                             screenState = screenState,
                             settings = settings,
                             transition = transitionState,
-                            onLaunchApp = onLaunchApp,
+                            widgetController = widgetController,
+                            onResizeWidget = resizeWidget,
+                            onRemoveWidget = removeWidget,
+                            onLaunchApp = recordAndLaunchApp,
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
+                            onHideApp = hideApp,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -237,34 +373,42 @@ fun LawnchairFoldableHome(
                     screenState = screenState,
                     settings = settings,
                     transition = transitionState,
-                    onLaunchApp = onLaunchApp,
+                    widgetController = widgetController,
+                    onResizeWidget = resizeWidget,
+                    onRemoveWidget = removeWidget,
+                    onLaunchApp = recordAndLaunchApp,
                     onToggleDockPin = toggleDockPin,
                     onToggleHomePin = toggleHomePin,
+                    onHideApp = hideApp,
                     modifier = Modifier.weight(1f),
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (settings.showSearchBar) {
+                Spacer(modifier = Modifier.height(12.dp))
+                LawnchairSearchPill(
+                    onOpenSearch = { isDrawerOpen = true },
+                    onOpenWidgets = { isWidgetPickerOpen = true },
+                )
+            }
 
-            LawnchairSearchPill(onClick = { isDrawerOpen = true })
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            FoldableBottomDock(
-                dockApps = dockApps,
-                screenState = screenState,
-                dockMode = settings.dockMode,
-                iconSizeDp = settings.iconSizeDp,
-                transition = transitionState,
-                onAppClick = onLaunchApp,
-                onOpenDrawer = { isDrawerOpen = true },
-            )
+            if (settings.showDock) {
+                Spacer(modifier = Modifier.height(10.dp))
+                FoldableBottomDock(
+                    dockApps = dockApps,
+                    screenState = screenState,
+                    settings = settings,
+                    transition = transitionState,
+                    onAppClick = recordAndLaunchApp,
+                    onOpenDrawer = { isDrawerOpen = true },
+                )
+            }
         }
 
         // Light Wave transition overlay
         WaveFoldOverlay(transition = transitionState)
 
-        // Fullscreen Adaptive App Drawer Overlay
+        // Fullscreen Adaptive Lawnchair App Drawer Overlay
         AnimatedVisibility(
             visible = isDrawerOpen,
             enter = slideInVertically(initialOffsetY = { it }),
@@ -277,36 +421,102 @@ fun LawnchairFoldableHome(
                 transition = transitionState,
                 onAppClick = { pkg ->
                     isDrawerOpen = false
-                    onLaunchApp(pkg)
+                    recordAndLaunchApp(pkg)
                 },
                 onToggleDockPin = toggleDockPin,
                 onToggleHomePin = toggleHomePin,
+                onHideApp = hideApp,
+                onOpenSettings = {
+                    isDrawerOpen = false
+                    settingsOpenDestination = SettingsDestination.APP_DRAWER
+                    isSettingsOpen = true
+                },
                 onClose = { isDrawerOpen = false },
             )
         }
 
-        // Foldable Screen & Home Settings Bottom Sheet
-        if (isSettingsOpen) {
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { isSettingsOpen = false },
-                sheetState = sheetState,
-            ) {
-                FoldableSettingsSheet(
-                    settings = settings,
-                    hingeAngleState = hingeAngleState,
-                    onUpdate = { transform ->
-                        scope.launch {
-                            context.updateLauncherSettings(current = settings, transform = transform)
-                        }
+        // Lawnchair Settings Menu Overlay (with separate Foldable Screen sub-menu)
+        AnimatedVisibility(
+            visible = isSettingsOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            LawnchairSettingsOverlay(
+                settings = settings,
+                allApps = apps,
+                screenState = screenState,
+                hingeAngleState = hingeAngleState,
+                initialDestination = settingsOpenDestination,
+                onUpdate = { transform ->
+                    scope.launch {
+                        context.updateLauncherSettings(current = settings, transform = transform)
+                    }
+                },
+                onOpenWidgetPicker = {
+                    isSettingsOpen = false
+                    isWidgetPickerOpen = true
+                },
+                onTryFoldAnimation = {
+                    isSettingsOpen = false
+                    replayTrigger += 1
+                },
+                onClose = { isSettingsOpen = false },
+            )
+        }
+
+        // Home Long-Press Options Bottom Sheet
+        if (isHomeMenuOpen) {
+            ModalBottomSheet(onDismissRequest = { isHomeMenuOpen = false }) {
+                HomeOptionsSheet(
+                    onOpenWidgets = {
+                        isHomeMenuOpen = false
+                        isWidgetPickerOpen = true
                     },
-                    onTryAnimation = {
-                        isSettingsOpen = false
-                        replayTrigger += 1
+                    onOpenWallpaper = {
+                        isHomeMenuOpen = false
+                        val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Set wallpaper")
+                        context.startActivity(chooser)
+                    },
+                    onOpenFoldSettings = {
+                        isHomeMenuOpen = false
+                        settingsOpenDestination = SettingsDestination.FOLDABLE
+                        isSettingsOpen = true
+                    },
+                    onOpenHomeSettings = {
+                        isHomeMenuOpen = false
+                        settingsOpenDestination = null
+                        isSettingsOpen = true
                     },
                 )
             }
         }
+
+        // Lawnchair-style Widget Picker Sheet
+        if (isWidgetPickerOpen) {
+            val pickerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { isWidgetPickerOpen = false },
+                sheetState = pickerSheetState,
+            ) {
+                WidgetPickerSheet(
+                    controller = widgetController,
+                    onSelectWidget = addWidget,
+                    onClose = { isWidgetPickerOpen = false },
+                )
+            }
+        }
+    }
+}
+
+@SuppressLint("WrongConstant")
+private fun expandNotificationShade(context: Context) {
+    try {
+        val statusBarService = context.getSystemService("statusbar") ?: return
+        val statusBarClass = Class.forName("android.app.StatusBarManager")
+        val method = statusBarClass.getMethod("expandNotificationsPanel")
+        method.invoke(statusBarService)
+    } catch (_: Exception) {
+        // Silently ignore if restricted on device
     }
 }
 
