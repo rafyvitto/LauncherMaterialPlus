@@ -23,6 +23,12 @@
             <action android:name="android.intent.action.VOICE_COMMAND" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.ASSIST" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VOICE_ASSIST" />
+        </intent>
+        <intent>
             <action android:name="org.adw.launcher.THEMES" />
         </intent>
         <intent>
@@ -32,7 +38,9 @@
             <action android:name="com.anddoes.launcher.THEME" />
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.android.apps.bard" />
         <package android:name="com.google.ar.lens" />
+        <package android:name="com.google.android.apps.searchlite" />
         <package android:name="com.duckduckgo.mobile.android" />
     </queries>
 
