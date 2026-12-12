@@ -1,0 +1,369 @@
+package com.rafyvitto.MotoFoldcher.ui.fold
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
+import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
+import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
+import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
+import com.rafyvitto.MotoFoldcher.fold.FoldOption
+import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
+import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import kotlin.math.roundToInt
+
+@Composable
+fun FoldableSettingsSheet(
+    settings: LauncherSettings,
+    hingeAngleState: HingeAngleState,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onTryAnimation: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val previewTime = rememberFoldPreviewTime()
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text(
+            text = "Foldable screen",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+        )
+
+        FoldPreviewHeader(
+            homeLayout = settings.homeLayout,
+            transitionStyle = settings.transitionStyle,
+            onTryOnHome = onTryAnimation,
+        )
+
+        SectionHeading("Large screen")
+
+        FoldOptionGridPicker(
+            title = "Home screen",
+            options = FoldHomeLayout.entries,
+            selected = settings.homeLayout,
+            previewAnimation = settings.transitionStyle,
+            previewTime = previewTime,
+            onSelect = { selected -> onUpdate { it.copy(homeLayout = selected) } },
+        )
+
+        val showPageOrder = settings.homeLayout == FoldHomeLayout.PAGES ||
+            settings.homeLayout == FoldHomeLayout.EXPAND ||
+            settings.drawerLayout == FoldDrawerLayout.PAGES
+        AnimatedVisibility(visible = showPageOrder) {
+            FoldOptionGridPicker(
+                title = "Page order",
+                options = FoldPageOrder.entries,
+                selected = settings.pageOrder,
+                previewAnimation = null,
+                previewTime = previewTime,
+                onSelect = { selected -> onUpdate { it.copy(pageOrder = selected) } },
+            )
+        }
+
+        FoldOptionGridPicker(
+            title = "Dock",
+            options = FoldDockMode.entries,
+            selected = settings.dockMode,
+            previewAnimation = null,
+            previewTime = previewTime,
+            onSelect = { selected -> onUpdate { it.copy(dockMode = selected) } },
+        )
+
+        FoldInfoBanner(
+            text = "Extra dock icons are hidden on the cover screen and come back when you unfold. Nothing is deleted when you fold.",
+        )
+
+        FoldOptionGridPicker(
+            title = "App drawer",
+            options = FoldDrawerLayout.entries,
+            selected = settings.drawerLayout,
+            previewAnimation = null,
+            previewTime = previewTime,
+            onSelect = { selected -> onUpdate { it.copy(drawerLayout = selected) } },
+        )
+
+        HorizontalDivider()
+        SectionHeading("Transition")
+
+        FoldOptionGridPicker(
+            title = "Animation",
+            options = FoldTransitionStyle.entries,
+            selected = settings.transitionStyle,
+            previewAnimation = null,
+            previewTime = previewTime,
+            onSelect = { selected -> onUpdate { it.copy(transitionStyle = selected) } },
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Follow hinge angle",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = when {
+                        !hingeAngleState.hasSensor ->
+                            "No hardware hinge sensor detected; transitions play on a 400ms timer."
+                        hingeAngleState.isPostureOnly ->
+                            "This device's hinge sensor reports only open and closed, so the animation plays on a timer."
+                        else ->
+                            "The animation follows your hand and stops when you pause."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.trackHingeAngle,
+                enabled = hingeAngleState.hasSensor && !hingeAngleState.isPostureOnly,
+                onCheckedChange = { checked -> onUpdate { it.copy(trackHingeAngle = checked) } },
+            )
+        }
+
+        HorizontalDivider()
+        SectionHeading("After folding")
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Cover screen opens on",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            FoldAfterFold.entries.forEach { option ->
+                val isSelected = option == settings.afterFold
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(afterFold = option) } },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onUpdate { it.copy(afterFold = option) } },
+                        )
+                        Column(modifier = Modifier.padding(start = 6.dp)) {
+                            Text(option.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                option.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
+        SectionHeading("Grid & icons")
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Icon size: ${settings.iconSizeDp.roundToInt()}dp", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.iconSizeDp,
+                onValueChange = { value -> onUpdate { it.copy(iconSizeDp = value) } },
+                valueRange = 40f..68f,
+            )
+
+            Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.coverColumns.toFloat(),
+                onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
+                valueRange = 3f..5f,
+                steps = 1,
+            )
+
+            Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.unfoldedColumns.toFloat(),
+                onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
+                valueRange = 3f..5f,
+                steps = 1,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Show app labels", style = MaterialTheme.typography.bodyMedium)
+                Switch(
+                    checked = settings.showLabels,
+                    onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun SectionHeading(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
+@Composable
+private fun FoldInfoBanner(text: String) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T : FoldOption> FoldOptionGridPicker(
+    title: String,
+    options: List<T>,
+    selected: T,
+    previewAnimation: FoldTransitionStyle?,
+    previewTime: State<Float>,
+    onSelect: (T) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "$title: ${selected.label}",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = selected.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        val rows = options.chunked(2)
+        rows.forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                pair.forEach { option ->
+                    val isSelected = option == selected
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        border = if (isSelected) {
+                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        } else {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onSelect(option) },
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            FoldPreview(
+                                option = option,
+                                animation = previewAnimation,
+                                timeValue = previewTime.value,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1.45f),
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
