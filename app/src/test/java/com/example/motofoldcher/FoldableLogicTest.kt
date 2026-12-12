@@ -426,4 +426,48 @@ class FoldableLogicTest {
             assertEquals(it, SearchBarLook.fromKey(it.key))
         }
     }
+
+    @Test
+    fun backupArchive_readsOfficialLawnchairXmlAndWallpaperArchive() {
+        val baos = ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(baos).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("lcbkp"))
+            zip.write(byteArrayOf(1, 2, 3))
+            zip.closeEntry()
+
+            val prefsXml = """
+                <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+                <map>
+                    <int name="pref_workspaceColumns" value="5" />
+                    <int name="pref_hotseatColumns" value="5" />
+                    <boolean name="pref_lockDesktop" value="true" />
+                    <boolean name="pref_showIconLabels" value="false" />
+                    <string name="pref_darkTheme">dark</string>
+                </map>
+            """.trimIndent()
+            zip.putNextEntry(java.util.zip.ZipEntry("com.android.launcher3.prefs.xml"))
+            zip.write(prefsXml.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+
+            zip.putNextEntry(java.util.zip.ZipEntry("wallpaper.png"))
+            zip.write(byteArrayOf(9, 8, 7, 6))
+            zip.closeEntry()
+        }
+
+        val parsed = LauncherBackupManager.readBackupArchive(ByteArrayInputStream(baos.toByteArray()))
+        assertNotNull(parsed)
+        parsed!!
+        assertTrue(parsed.manifest.hasSettings)
+        assertTrue(parsed.manifest.hasLayoutAndIcons)
+        assertTrue(parsed.manifest.hasWallpaper)
+        assertArrayEquals(byteArrayOf(9, 8, 7, 6), parsed.wallpaperBytes)
+
+        var restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), parsed.settingsJson!!)
+        restored = LauncherBackupManager.applyLayoutAndIconsJson(restored, parsed.layoutAndIconsJson!!)
+        assertEquals(5, restored.coverColumns)
+        assertEquals(5, restored.coverDockSlots)
+        assertTrue(restored.lockDesktop)
+        assertFalse(restored.showLabels)
+        assertEquals(DarkThemeOption.DARK, restored.darkTheme)
+    }
 }

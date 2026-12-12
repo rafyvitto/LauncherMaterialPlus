@@ -3,6 +3,7 @@ package com.rafyvitto.MotoFoldcher.fold
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -13,12 +14,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.w3c.dom.Element
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import javax.xml.parsers.DocumentBuilderFactory
 
 data class BackupSelection(
     val includeSettings: Boolean = true,
@@ -294,24 +299,54 @@ object LauncherBackupManager {
         }
     }
 
-    fun readBackupArchive(inputStream: InputStream): BackupPayload? {
+    fun readBackupArchive(
+        inputStream: InputStream,
+        cacheDir: File? = null,
+    ): BackupPayload? {
         var manifestJson: JSONObject? = null
         var settingsJson: JSONObject? = null
         var layoutJson: JSONObject? = null
         var widgetsJson: JSONArray? = null
         var wallpaperBytes: ByteArray? = null
 
+        // Fallback buffers for official Lawnchair (.lawnchair) backup archives
+        var lawnchairPrefsXml: ByteArray? = null
+        var lawnchairDbBytes: ByteArray? = null
+        var isOfficialLawnchairArchive = false
+
         ZipInputStream(inputStream).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
+                    val baseName = entry.name.substringAfterLast('/').lowercase()
                     val bytes = zip.readBytes()
-                    when (entry.name) {
-                        ENTRY_MANIFEST -> manifestJson = JSONObject(String(bytes, Charsets.UTF_8))
-                        ENTRY_SETTINGS -> settingsJson = JSONObject(String(bytes, Charsets.UTF_8))
-                        ENTRY_LAYOUT_ICONS -> layoutJson = JSONObject(String(bytes, Charsets.UTF_8))
-                        ENTRY_WIDGETS -> widgetsJson = JSONArray(String(bytes, Charsets.UTF_8))
-                        ENTRY_WALLPAPER -> wallpaperBytes = bytes
+                    when {
+                        baseName == ENTRY_MANIFEST -> {
+                            runCatching { manifestJson = JSONObject(String(bytes, Charsets.UTF_8)) }
+                        }
+                        baseName == ENTRY_SETTINGS -> {
+                            runCatching { settingsJson = JSONObject(String(bytes, Charsets.UTF_8)) }
+                        }
+                        baseName == ENTRY_LAYOUT_ICONS -> {
+                            runCatching { layoutJson = JSONObject(String(bytes, Charsets.UTF_8)) }
+                        }
+                        baseName == ENTRY_WIDGETS -> {
+                            runCatching { widgetsJson = JSONArray(String(bytes, Charsets.UTF_8)) }
+                        }
+                        baseName == ENTRY_WALLPAPER || baseName.startsWith("wallpaper") -> {
+                            if (bytes.isNotEmpty()) wallpaperBytes = bytes
+                        }
+                        baseName == "lcbkp" || baseName.endsWith(".pb") -> {
+                            isOfficialLawnchairArchive = true
+                        }
+                        baseName.endsWith(".xml") && (baseName.contains("pref") || baseName.contains("lawnchair")) -> {
+                            isOfficialLawnchairArchive = true
+                            lawnchairPrefsXml = bytes
+                        }
+                        baseName.endsWith(".db") && baseName.contains("launcher") -> {
+                            isOfficialLawnchairArchive = true
+                            lawnchairDbBytes = bytes
+                        }
                     }
                 }
                 zip.closeEntry()
@@ -319,16 +354,43 @@ object LauncherBackupManager {
             }
         }
 
-        val mJson = manifestJson ?: if (settingsJson != null || layoutJson != null || widgetsJson != null) {
-            JSONObject()
-        } else {
-            return null
+        // Convert official Lawnchair XML preferences & SQLite launcher.db into MotoFoldcher JSON payload
+        if (settingsJson == null && lawnchairPrefsXml != null) {
+            val (parsedSettings, parsedIcons) = parseOfficialLawnchairPrefsXml(lawnchairPrefsXml!!)
+            if (parsedSettings.length() > 0) settingsJson = parsedSettings
+            if (layoutJson == null && parsedIcons.length() > 0) layoutJson = parsedIcons
         }
+
+        if (lawnchairDbBytes != null && cacheDir != null && (layoutJson == null || widgetsJson == null)) {
+            val (dbLayout, dbWidgets) = parseOfficialLawnchairDatabase(lawnchairDbBytes!!, cacheDir)
+            if (dbLayout != null) {
+                if (layoutJson == null) {
+                    layoutJson = dbLayout
+                } else {
+                    dbLayout.keys().forEach { k ->
+                        if (!layoutJson!!.has(k)) layoutJson!!.put(k, dbLayout.get(k))
+                    }
+                }
+            }
+            if (widgetsJson == null && dbWidgets != null && dbWidgets.length() > 0) {
+                widgetsJson = dbWidgets
+            }
+        }
+
+        val hasAnyData = manifestJson != null ||
+            settingsJson != null ||
+            layoutJson != null ||
+            widgetsJson != null ||
+            wallpaperBytes != null
+        if (!hasAnyData) return null
+
+        val mJson = manifestJson ?: JSONObject()
+        val defaultModel = if (isOfficialLawnchairArchive) "Lawnchair backup" else "MotoFoldcher backup"
 
         val manifest = BackupManifest(
             version = mJson.optInt("version", 1),
             createdAtMillis = mJson.optLong("createdAtMillis", System.currentTimeMillis()),
-            deviceModel = mJson.optString("deviceModel", "Unknown device"),
+            deviceModel = mJson.optString("deviceModel").ifBlank { defaultModel },
             isFoldable = mJson.optBoolean("isFoldable", false),
             hasSettings = settingsJson != null,
             hasLayoutAndIcons = layoutJson != null,
@@ -345,6 +407,164 @@ object LauncherBackupManager {
             widgetsJson = widgetsJson,
             wallpaperBytes = wallpaperBytes,
         )
+    }
+
+    private fun parseOfficialLawnchairPrefsXml(xmlBytes: ByteArray): Pair<JSONObject, JSONObject> {
+        val settingsObj = JSONObject()
+        val layoutObj = JSONObject()
+        runCatching {
+            val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(ByteArrayInputStream(xmlBytes))
+            val nodes = doc.documentElement?.childNodes ?: return settingsObj to layoutObj
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i) as? Element ?: continue
+                val tag = el.tagName
+                val name = el.getAttribute("name").orEmpty()
+                val valueAttr = el.getAttribute("value").takeIf { it.isNotEmpty() }
+                when (tag) {
+                    "int" -> {
+                        val v = valueAttr?.toIntOrNull()
+                        if (v != null) {
+                            when {
+                                name.contains("workspaceColumns", true) || name == "pref_workspaceColumns" ->
+                                    settingsObj.put("coverColumns", v.coerceIn(3, 5))
+                                name.contains("dockColumns", true) || name == "pref_hotseatColumns" ->
+                                    settingsObj.put("coverDockSlots", v.coerceIn(3, 5))
+                                name.contains("drawerColumns", true) ->
+                                    settingsObj.put("drawerExpandedColumns", v.coerceIn(5, 8))
+                            }
+                        }
+                    }
+                    "boolean" -> {
+                        val b = valueAttr?.toBooleanStrictOrNull()
+                        if (b != null) {
+                            when {
+                                name.contains("showIconLabels", true) || name.contains("hideAppLabels", true) ->
+                                    layoutObj.put("showLabels", if (name.contains("hide", true)) !b else b)
+                                name.contains("lockDesktop", true) ->
+                                    settingsObj.put("lockDesktop", b)
+                                name.contains("dockSearchBar", true) || name.contains("showSearchBar", true) ->
+                                    settingsObj.put("showSearchBar", b)
+                                name.contains("showDock", true) ->
+                                    settingsObj.put("showDock", b)
+                                name.contains("smartspace", true) || name.contains("atAGlance", true) ->
+                                    settingsObj.put("showAtAGlance", b)
+                                name.contains("suggestions", true) ->
+                                    settingsObj.put("drawerShowSuggestions", b)
+                            }
+                        }
+                    }
+                    "string" -> {
+                        val text = el.textContent.orEmpty().trim().lowercase()
+                        when {
+                            name.contains("themeChoice", true) || name.contains("darkTheme", true) -> {
+                                val themeKey = when {
+                                    text.contains("dark") -> DarkThemeOption.DARK.key
+                                    text.contains("light") -> DarkThemeOption.LIGHT.key
+                                    else -> DarkThemeOption.SYSTEM.key
+                                }
+                                settingsObj.put("darkTheme", themeKey)
+                            }
+                            name.contains("iconShape", true) -> {
+                                val shapeKey = when {
+                                    text.contains("circle") -> IconShapeOption.CIRCLE.key
+                                    text.contains("squircle") -> IconShapeOption.SQUIRCLE.key
+                                    text.contains("rounded") -> IconShapeOption.ROUNDED_SQUARE.key
+                                    else -> IconShapeOption.ROUNDED_SQUARE.key
+                                }
+                                layoutObj.put("iconShape", shapeKey)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return settingsObj to layoutObj
+    }
+
+    private fun parseOfficialLawnchairDatabase(
+        dbBytes: ByteArray,
+        cacheDir: File,
+    ): Pair<JSONObject?, JSONArray?> {
+        val tempFile = File(cacheDir, "lc_restore_${System.currentTimeMillis()}.db")
+        return try {
+            tempFile.writeBytes(dbBytes)
+            val db = SQLiteDatabase.openDatabase(tempFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            val pagesMap = sortedMapOf<Int, MutableList<String>>()
+            val dockList = mutableListOf<String>()
+            val widgetsArr = JSONArray()
+
+            db.use { sqlite ->
+                val cursor = sqlite.rawQuery(
+                    "SELECT container, screen, cellX, cellY, intent, appWidgetProvider, spanY FROM favorites ORDER BY screen ASC, cellY ASC, cellX ASC",
+                    null,
+                )
+                cursor.use { c ->
+                    while (c.moveToNext()) {
+                        val container = c.getInt(0)
+                        val screen = c.getInt(1).coerceAtLeast(0)
+                        val intentStr = if (c.isNull(4)) null else c.getString(4)
+                        val widgetProvider = if (c.isNull(5)) null else c.getString(5)
+                        val spanY = if (c.isNull(6)) 2 else c.getInt(6).coerceIn(1, 5)
+
+                        if (!widgetProvider.isNullOrBlank()) {
+                            widgetsArr.put(
+                                JSONObject().apply {
+                                    put("appWidgetId", -1)
+                                    put("providerComponent", widgetProvider)
+                                    put("label", widgetProvider.substringAfterLast('.').ifBlank { "Widget" })
+                                    put("heightDp", (spanY * 80).coerceIn(110, 320))
+                                    put("paneIndex", screen % 2)
+                                    put("spanFullWidth", false)
+                                    put("pageIndex", screen)
+                                    put("placeAtBottom", false)
+                                },
+                            )
+                        } else if (!intentStr.isNullOrBlank()) {
+                            val pkg = extractPackageFromIntentUri(intentStr)
+                            if (!pkg.isNullOrBlank()) {
+                                if (container == -101) {
+                                    if (!dockList.contains(pkg)) dockList.add(pkg)
+                                } else if (container == -100) {
+                                    val list = pagesMap.getOrPut(screen) { mutableListOf() }
+                                    if (!list.contains(pkg)) list.add(pkg)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val layoutObj = if (pagesMap.isNotEmpty() || dockList.isNotEmpty()) {
+                val pages = pagesMap.values.filter { it.isNotEmpty() }
+                JSONObject().apply {
+                    if (dockList.isNotEmpty()) put("dockPackages", JSONArray(dockList))
+                    if (pages.isNotEmpty()) {
+                        put("coverHomePages", JSONArray(pages.map { JSONArray(it) }))
+                        put("unfoldedHomePages", JSONArray(pages.map { JSONArray(it) }))
+                    }
+                }
+            } else {
+                null
+            }
+            layoutObj to widgetsArr.takeIf { it.length() > 0 }
+        } catch (_: Exception) {
+            null to null
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
+    private fun extractPackageFromIntentUri(intentUri: String): String? {
+        val compMatch = Regex("component=([^/;\"]+/)").find(intentUri)
+        if (compMatch != null) {
+            return compMatch.groupValues[1].removeSuffix("/")
+        }
+        val pkgMatch = Regex("package=([^;\"]+)").find(intentUri)
+        if (pkgMatch != null) {
+            return pkgMatch.groupValues[1]
+        }
+        return null
     }
 
     suspend fun createBackupToUri(
@@ -423,7 +643,9 @@ object LauncherBackupManager {
     suspend fun inspectBackupFromUri(context: Context, uri: Uri): BackupPayload? =
         withContext(Dispatchers.IO) {
             try {
-                context.contentResolver.openInputStream(uri)?.use { readBackupArchive(it) }
+                context.contentResolver.openInputStream(uri)?.use {
+                    readBackupArchive(it, cacheDir = context.cacheDir)
+                }
             } catch (_: Exception) {
                 null
             }
@@ -436,7 +658,7 @@ object LauncherBackupManager {
         selection: BackupSelection,
         widgetController: LauncherWidgetController,
     ): Pair<LauncherSettings, BackupRestoreResult> = withContext(Dispatchers.IO) {
-        var updated = currentSettings
+        var updated = currentSettings.copy(hasCompletedOnboarding = true)
         var restoredSettings = false
         var restoredLayout = false
         var restoredWidgetsCount = 0
@@ -444,12 +666,12 @@ object LauncherBackupManager {
         var restoredWallpaper = false
 
         if (selection.includeSettings && payload.settingsJson != null) {
-            updated = applySettingsJson(updated, payload.settingsJson)
+            updated = applySettingsJson(updated, payload.settingsJson).copy(hasCompletedOnboarding = true)
             restoredSettings = true
         }
 
         if (selection.includeLayoutAndIcons && payload.layoutAndIconsJson != null) {
-            updated = applyLayoutAndIconsJson(updated, payload.layoutAndIconsJson)
+            updated = applyLayoutAndIconsJson(updated, payload.layoutAndIconsJson).copy(hasCompletedOnboarding = true)
             restoredLayout = true
         }
 
@@ -485,7 +707,7 @@ object LauncherBackupManager {
                     skippedWidgetsCount++
                 }
             }
-            updated = updated.copy(pinnedWidgets = rebound)
+            updated = updated.copy(pinnedWidgets = rebound.distinctBy { it.appWidgetId })
         }
 
         if (selection.includeWallpaper && payload.wallpaperBytes != null) {

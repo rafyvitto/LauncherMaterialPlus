@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,8 @@ fun BackupRestoreContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val latestSettings by rememberUpdatedState(settings)
+    val latestOnApplyRestoredSettings by rememberUpdatedState(onApplyRestoredSettings)
 
     var createSelection by remember { mutableStateOf(BackupSelection()) }
     var isWorking by remember { mutableStateOf(false) }
@@ -90,23 +93,26 @@ fun BackupRestoreContent(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             isWorking = true
-            val result = LauncherBackupManager.createBackupToUri(
-                context = context,
-                uri = uri,
-                settings = settings,
-                selection = createSelection,
-                isFoldable = screenState.isDeviceFoldable,
-            )
-            isWorking = false
-            if (result.success) {
-                val note = if (createSelection.includeWallpaper && !result.wallpaperCaptured && result.wallpaperSkippedReason != null) {
-                    " (${result.wallpaperSkippedReason})"
+            try {
+                val result = LauncherBackupManager.createBackupToUri(
+                    context = context,
+                    uri = uri,
+                    settings = latestSettings,
+                    selection = createSelection,
+                    isFoldable = screenState.isDeviceFoldable,
+                )
+                if (result.success) {
+                    val note = if (createSelection.includeWallpaper && !result.wallpaperCaptured && result.wallpaperSkippedReason != null) {
+                        " (${result.wallpaperSkippedReason})"
+                    } else {
+                        ""
+                    }
+                    Toast.makeText(context, "Backup saved$note", Toast.LENGTH_LONG).show()
                 } else {
-                    ""
+                    Toast.makeText(context, result.errorMessage ?: "Failed to save backup", Toast.LENGTH_LONG).show()
                 }
-                Toast.makeText(context, "Backup saved$note", Toast.LENGTH_LONG).show()
-            } else {
-                Toast.makeText(context, result.errorMessage ?: "Failed to save backup", Toast.LENGTH_LONG).show()
+            } finally {
+                isWorking = false
             }
         }
     }
@@ -117,18 +123,23 @@ fun BackupRestoreContent(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             isWorking = true
-            val payload = LauncherBackupManager.inspectBackupFromUri(context, uri)
-            isWorking = false
-            if (payload == null) {
-                Toast.makeText(context, "Invalid or unsupported .lawnchair backup file", Toast.LENGTH_LONG).show()
-            } else {
-                pendingRestorePayload = payload
-                restoreSelection = BackupSelection(
-                    includeSettings = payload.manifest.hasSettings,
-                    includeLayoutAndIcons = payload.manifest.hasLayoutAndIcons,
-                    includeWidgets = payload.manifest.hasWidgets,
-                    includeWallpaper = payload.manifest.hasWallpaper,
-                )
+            try {
+                val payload = LauncherBackupManager.inspectBackupFromUri(context, uri)
+                if (payload == null) {
+                    Toast.makeText(context, "Invalid or unsupported .lawnchair backup file", Toast.LENGTH_LONG).show()
+                } else {
+                    pendingRestorePayload = payload
+                    restoreSelection = BackupSelection(
+                        includeSettings = payload.manifest.hasSettings,
+                        includeLayoutAndIcons = payload.manifest.hasLayoutAndIcons,
+                        includeWidgets = payload.manifest.hasWidgets,
+                        includeWallpaper = payload.manifest.hasWallpaper,
+                    )
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, "Could not read backup: ${e.message}", Toast.LENGTH_LONG).show()
+            } finally {
+                isWorking = false
             }
         }
     }
@@ -395,33 +406,42 @@ fun BackupRestoreContent(
                                     onClick = {
                                         scope.launch {
                                             isWorking = true
-                                            val (restoredSettings, result) = LauncherBackupManager.restoreBackup(
-                                                context = context,
-                                                currentSettings = settings,
-                                                payload = loaded,
-                                                selection = restoreSelection,
-                                                widgetController = widgetController,
-                                            )
-                                            onApplyRestoredSettings(restoredSettings)
-                                            isWorking = false
-                                            pendingRestorePayload = null
+                                            try {
+                                                val (restoredSettings, result) = LauncherBackupManager.restoreBackup(
+                                                    context = context,
+                                                    currentSettings = latestSettings,
+                                                    payload = loaded,
+                                                    selection = restoreSelection,
+                                                    widgetController = widgetController,
+                                                )
+                                                latestOnApplyRestoredSettings(restoredSettings.copy(hasCompletedOnboarding = true))
+                                                pendingRestorePayload = null
 
-                                            val summary = buildList {
-                                                if (result.restoredSettings) add("settings")
-                                                if (result.restoredLayout) add("layout & icons")
-                                                if (result.restoredWidgetsCount > 0) add("${result.restoredWidgetsCount} widget(s)")
-                                                if (result.restoredWallpaper) add("wallpaper")
-                                            }.joinToString(", ")
-                                            val skippedNote = if (result.skippedWidgetsCount > 0) {
-                                                " (${result.skippedWidgetsCount} widget(s) skipped)"
-                                            } else {
-                                                ""
+                                                val summary = buildList {
+                                                    if (result.restoredSettings) add("settings")
+                                                    if (result.restoredLayout) add("layout & icons")
+                                                    if (result.restoredWidgetsCount > 0) add("${result.restoredWidgetsCount} widget(s)")
+                                                    if (result.restoredWallpaper) add("wallpaper")
+                                                }.joinToString(", ")
+                                                val skippedNote = if (result.skippedWidgetsCount > 0) {
+                                                    " (${result.skippedWidgetsCount} widget(s) skipped)"
+                                                } else {
+                                                    ""
+                                                }
+                                                Toast.makeText(
+                                                    context,
+                                                    if (summary.isNotEmpty()) "Restored $summary$skippedNote" else "Nothing restored$skippedNote",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            } catch (e: Exception) {
+                                                Toast.makeText(
+                                                    context,
+                                                    "Restore failed: ${e.message ?: "unknown error"}",
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
+                                            } finally {
+                                                isWorking = false
                                             }
-                                            Toast.makeText(
-                                                context,
-                                                if (summary.isNotEmpty()) "Restored $summary$skippedNote" else "Nothing restored$skippedNote",
-                                                Toast.LENGTH_LONG,
-                                            ).show()
                                         }
                                     },
                                     enabled = !isWorking && (
