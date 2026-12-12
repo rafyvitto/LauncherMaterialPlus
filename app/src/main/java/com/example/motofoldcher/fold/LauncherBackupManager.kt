@@ -214,13 +214,18 @@ object LauncherBackupManager {
             val flat = readList(flatKey, emptyList())
             return if (flat.isNotEmpty()) flat.chunked(12) else fallback
         }
+        fun readDockSlots(key: String, fallback: List<String>): List<String> {
+            val arr = json.optJSONArray(key) ?: return fallback
+            val raw = List(arr.length()) { i -> arr.optString(i).trim() }
+            return HotseatLogic.normalizeSlots(raw, maxSlots = 8)
+        }
         return base.copy(
             iconShape = IconShapeOption.fromKey(json.optString("iconShape", base.iconShape.key)),
             iconPackMode = IconPackOption.fromKey(json.optString("iconPackMode", base.iconPackMode.key)),
             customIconPackPackage = json.optString("customIconPackPackage", base.customIconPackPackage),
             iconSizeDp = json.optDouble("iconSizeDp", base.iconSizeDp.toDouble()).toFloat().coerceIn(40f, 68f),
             showLabels = json.optBoolean("showLabels", base.showLabels),
-            dockPackages = readList("dockPackages", base.dockPackages),
+            dockPackages = readDockSlots("dockPackages", base.dockPackages),
             coverHomePages = readPages("coverHomePages", "coverHomePackages", base.coverHomePages),
             unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
             hiddenPackages = readList("hiddenPackages", base.hiddenPackages.toList()).toSet(),

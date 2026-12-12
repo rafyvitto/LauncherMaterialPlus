@@ -646,6 +646,26 @@ private fun decodePackageList(encoded: String?): List<String> =
 private fun encodePackageList(packages: List<String>): String =
     packages.distinct().joinToString(",")
 
+/** Encodes fixed Hotseat slots preserving empty ("") slot positions (Lawnchair 16-dev style). */
+fun encodeDockSlots(slots: List<String>, maxSlots: Int = 8): String {
+    val seen = HashSet<String>()
+    val normalized = List(maxSlots) { idx ->
+        val raw = slots.getOrElse(idx) { "" }.trim()
+        if (raw.isNotEmpty() && seen.add(raw)) raw else ""
+    }
+    return normalized.joinToString(",")
+}
+
+/** Decodes fixed Hotseat slots preserving empty ("") positions. */
+fun decodeDockSlots(encoded: String, maxSlots: Int = 8): List<String> {
+    val parts = encoded.split(',')
+    val seen = HashSet<String>()
+    return List(maxSlots) { idx ->
+        val raw = parts.getOrElse(idx) { "" }.trim()
+        if (raw.isNotEmpty() && seen.add(raw)) raw else ""
+    }
+}
+
 private fun decodeHomePages(encoded: String?, fallbackPackages: List<String>, perPage: Int): List<List<String>> {
     if (encoded.isNullOrBlank()) {
         return if (fallbackPackages.isEmpty()) emptyList() else fallbackPackages.chunked(perPage.coerceAtLeast(1))
@@ -679,12 +699,18 @@ private fun encodeWidgetList(widgets: List<PinnedWidgetEntry>): String =
 fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flow<LauncherSettings> {
     return launcherDataStore.data.map { prefs ->
         val legacyDockSet = prefs[PrefKeys.DOCK_PACKAGES]
-        val orderedDock = decodePackageList(prefs[PrefKeys.DOCK_ORDER])
+        val rawDockOrder = prefs[PrefKeys.DOCK_ORDER]
         val effectiveDock = when {
-            orderedDock.isNotEmpty() -> orderedDock
-            legacyDockSet != null -> defaultInstalledPackages.filter { legacyDockSet.contains(it) }
-                .ifEmpty { legacyDockSet.toList() }
-            else -> defaultInstalledPackages.take(6)
+            rawDockOrder != null -> decodeDockSlots(rawDockOrder, maxSlots = 8)
+            legacyDockSet != null -> {
+                val ordered = defaultInstalledPackages.filter { legacyDockSet.contains(it) }
+                    .ifEmpty { legacyDockSet.toList() }
+                List(8) { idx -> ordered.getOrElse(idx) { "" } }
+            }
+            else -> {
+                val seeded = defaultInstalledPackages.take(5)
+                List(8) { idx -> seeded.getOrElse(idx) { "" } }
+            }
         }
 
         val coverCols = prefs[PrefKeys.COVER_COLUMNS] ?: 4
@@ -782,8 +808,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.UNFOLDED_COLUMNS] = updated.unfoldedColumns
         prefs[PrefKeys.ICON_SIZE] = updated.iconSizeDp
         prefs[PrefKeys.SHOW_LABELS] = updated.showLabels
-        prefs[PrefKeys.DOCK_PACKAGES] = updated.dockPackages.toSet()
-        prefs[PrefKeys.DOCK_ORDER] = encodePackageList(updated.dockPackages)
+        prefs[PrefKeys.DOCK_PACKAGES] = updated.dockPackages.filter { it.isNotEmpty() }.toSet()
+        prefs[PrefKeys.DOCK_ORDER] = encodeDockSlots(updated.dockPackages, maxSlots = 8)
         prefs[PrefKeys.FOLD_HOME_LAYOUT] = updated.homeLayout.key
         prefs[PrefKeys.FOLD_PAGE_ORDER] = updated.pageOrder.key
         prefs[PrefKeys.FOLD_DOCK_MODE] = updated.dockMode.key

@@ -64,6 +64,18 @@ class FoldDockLayout(
         return fullSlots.filterNotNull()
     }
 
+    /**
+     * Lawnchair 16-dev fixed-slot horizontal Hotseat mapping: returns every visual cell
+     * `0 until dockIcons` paired with its persistent `(rank, packageName)` (where `""` = empty slot).
+     */
+    fun arrangeHorizontalSlots(slots: List<String>): List<Pair<Int, String>> {
+        val normalized = List(dockIcons) { rank -> slots.getOrElse(rank) { "" } }
+        return List(dockIcons) { cellX ->
+            val rank = cellXToRank(cellX).coerceIn(0, dockIcons - 1)
+            rank to normalized[rank]
+        }
+    }
+
     /** Orders [items] into vertical side dock positions according to [rankToCellY]. */
     fun <T> arrangeSide(items: List<T>): List<T> {
         val visible = items.take(dockIcons)
@@ -72,5 +84,17 @@ class FoldDockLayout(
             rankToCellY(rank) to visible[rank]
         }
         return result.sortedBy { it.first }.map { it.second }
+    }
+
+    /**
+     * Lawnchair 16-dev fixed-slot vertical side Hotseat mapping: returns every visual cell
+     * `0 until dockIcons` paired with its persistent `(rank, packageName)` (where `""` = empty slot).
+     */
+    fun arrangeSideSlots(slots: List<String>): List<Pair<Int, String>> {
+        val normalized = List(dockIcons) { rank -> slots.getOrElse(rank) { "" } }
+        return List(dockIcons) { cellY ->
+            val rank = cellYToRank(cellY).coerceIn(0, dockIcons - 1)
+            rank to normalized[rank]
+        }
     }
 }

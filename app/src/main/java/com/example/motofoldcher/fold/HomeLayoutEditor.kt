@@ -85,6 +85,12 @@ object HomeReorderLogic {
         }
     }
 
+    fun removePackageFromPages(
+        pages: List<List<String>>,
+        packageName: String,
+    ): List<List<String>> =
+        pages.map { page -> page.filterNot { it == packageName } }.filter { it.isNotEmpty() }
+
     fun moveWidgetOrder(
         widgets: List<PinnedWidgetEntry>,
         widgetId: Int,
@@ -115,6 +121,117 @@ object HomeReorderLogic {
     }
 }
 
+/** Result of dropping an app onto a fixed Lawnchair 16-dev Hotseat slot. */
+data class HotseatDropResult(
+    val slots: List<String>,
+    val displacedPackage: String? = null,
+)
+
+/**
+ * Pure Lawnchair 16-dev / Launcher3 Hotseat slot manipulation logic:
+ * - Fixed slot array of length [maxSlots] (up to 8; `""` = empty slot)
+ * - Adding to an empty slot places the icon directly into that slot
+ * - Moving within the Hotseat swaps or moves to the exact target slot
+ * - Dropping onto an occupied slot shifts toward the nearest empty visible slot,
+ *   or displaces the occupant cleanly if all visible slots are full
+ * - Removing clears only that icon's slot, preserving muscle memory for every other icon
+ */
+object HotseatLogic {
+
+    fun normalizeSlots(slots: List<String>, maxSlots: Int = 8): List<String> {
+        val seen = HashSet<String>()
+        return List(maxSlots) { idx ->
+            val pkg = slots.getOrElse(idx) { "" }.trim()
+            if (pkg.isNotEmpty() && seen.add(pkg)) pkg else ""
+        }
+    }
+
+    fun removeFromSlots(slots: List<String>, packageName: String, maxSlots: Int = 8): List<String> =
+        normalizeSlots(slots, maxSlots).map { if (it == packageName) "" else it }
+
+    fun placeInSlot(
+        slots: List<String>,
+        packageName: String,
+        targetRank: Int?,
+        visibleSlotCount: Int,
+        maxSlots: Int = 8,
+    ): HotseatDropResult {
+        val safeVisible = visibleSlotCount.coerceIn(1, maxSlots)
+        val mutable = normalizeSlots(slots, maxSlots).toMutableList()
+        val existingRank = mutable.indexOf(packageName)
+
+        // Default target rank: first empty visible slot, or 0
+        val resolvedRank = (targetRank ?: mutable.take(safeVisible).indexOfFirst { it.isEmpty() }.takeIf { it >= 0 } ?: 0)
+            .coerceIn(0, maxSlots - 1)
+
+        // Reordering within the dock: swap source & destination directly (Launcher3 Hotseat behavior)
+        if (existingRank >= 0) {
+            if (existingRank == resolvedRank) return HotseatDropResult(mutable.toList())
+            val occupant = mutable[resolvedRank]
+            mutable[resolvedRank] = packageName
+            mutable[existingRank] = occupant
+            return HotseatDropResult(mutable.toList())
+        }
+
+        // Empty target slot: place directly
+        if (mutable[resolvedRank].isEmpty()) {
+            mutable[resolvedRank] = packageName
+            return HotseatDropResult(mutable.toList())
+        }
+
+        // Occupied target slot: find nearest empty visible slot and shift toward it
+        val emptyVisible = (0 until safeVisible)
+            .filter { mutable[it].isEmpty() }
+            .minByOrNull { kotlin.math.abs(it - resolvedRank) }
+
+        if (emptyVisible != null) {
+            if (emptyVisible > resolvedRank) {
+                for (i in emptyVisible downTo resolvedRank + 1) {
+                    mutable[i] = mutable[i - 1]
+                }
+            } else {
+                for (i in emptyVisible until resolvedRank) {
+                    mutable[i] = mutable[i + 1]
+                }
+            }
+            mutable[resolvedRank] = packageName
+            return HotseatDropResult(mutable.toList())
+        }
+
+        // All visible slots are full: check hidden unfolded slots first, else displace target slot
+        val emptyHidden = (safeVisible until maxSlots).firstOrNull { mutable[it].isEmpty() }
+        val displaced = mutable[resolvedRank]
+        mutable[resolvedRank] = packageName
+        return if (emptyHidden != null) {
+            mutable[emptyHidden] = displaced
+            HotseatDropResult(mutable.toList(), displacedPackage = null)
+        } else {
+            HotseatDropResult(mutable.toList(), displacedPackage = displaced)
+        }
+    }
+
+    fun togglePin(
+        slots: List<String>,
+        packageName: String,
+        visibleSlotCount: Int,
+        maxSlots: Int = 8,
+    ): Pair<List<String>, Boolean> {
+        val normalized = normalizeSlots(slots, maxSlots)
+        return if (normalized.contains(packageName)) {
+            removeFromSlots(normalized, packageName, maxSlots) to false
+        } else {
+            val res = placeInSlot(
+                slots = normalized,
+                packageName = packageName,
+                targetRank = null,
+                visibleSlotCount = visibleSlotCount,
+                maxSlots = maxSlots,
+            )
+            res.slots to true
+        }
+    }
+}
+
 @Stable
 class HomeDragState {
     var draggingPkg by mutableStateOf<String?>(null)
@@ -129,6 +246,8 @@ class HomeDragState {
     var pointerInRoot by mutableStateOf(Offset.Zero)
     var hoveredTargetPkg by mutableStateOf<String?>(null)
     var hoveredOverDock by mutableStateOf(false)
+    var hoveredDockRank by mutableStateOf<Int?>(null)
+    var hoveredOverRemove by mutableStateOf(false)
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
 
@@ -139,7 +258,9 @@ class HomeDragState {
 
     val homeItemBounds = mutableStateMapOf<String, Rect>()
     val dockItemBounds = mutableStateMapOf<String, Rect>()
+    val dockSlotBounds = mutableStateMapOf<Int, Rect>()
     var dockContainerBounds by mutableStateOf<Rect?>(null)
+    var removeTargetBounds by mutableStateOf<Rect?>(null)
     var workspaceBounds by mutableStateOf<Rect?>(null)
 
     val isDraggingAnything: Boolean
@@ -161,6 +282,8 @@ class HomeDragState {
         pointerInRoot = startPosInRoot
         hoveredTargetPkg = null
         hoveredOverDock = false
+        hoveredDockRank = null
+        hoveredOverRemove = false
     }
 
     fun startWidgetDrag(
@@ -175,6 +298,7 @@ class HomeDragState {
         draggingWidgetLabel = label
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
+        hoveredOverRemove = false
         updatePointer(startPosInRoot)
     }
 
@@ -189,26 +313,48 @@ class HomeDragState {
         draggingWidgetLabel = widget.label
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
+        hoveredOverRemove = false
         updatePointer(startPosInRoot)
     }
 
     fun updatePointer(posInRoot: Offset) {
         pointerInRoot = posInRoot
+
+        // Top Lawnchair 16-dev Remove drop target (for Home/Dock apps and existing widgets)
+        val removeRect = removeTargetBounds
+        hoveredOverRemove = removeRect != null &&
+            draggingPickerWidget == null &&
+            !draggingFromDrawer &&
+            removeRect.inflate(24f).contains(posInRoot)
+
         val dockRect = dockContainerBounds
-        val overDock = if (dockRect != null) {
+        val overDock = if (!hoveredOverRemove && dockRect != null) {
             if (dockRect.width >= dockRect.height) {
-                // Horizontal bottom dock: generous band from slightly above dock down to screen bottom
                 posInRoot.y >= dockRect.top - 96f &&
                     posInRoot.x >= dockRect.left - 48f &&
                     posInRoot.x <= dockRect.right + 48f
             } else {
-                // Vertical side dock
                 dockRect.inflate(64f).contains(posInRoot)
             }
         } else {
             false
         }
         hoveredOverDock = overDock
+
+        hoveredDockRank = if (overDock && dockSlotBounds.isNotEmpty()) {
+            dockSlotBounds.entries
+                .firstOrNull { (_, rect) -> rect.inflate(14f).contains(posInRoot) }
+                ?.key
+                ?: dockSlotBounds.entries
+                    .minByOrNull { (_, rect) ->
+                        val dx = posInRoot.x - rect.center.x
+                        val dy = posInRoot.y - rect.center.y
+                        dx * dx + dy * dy
+                    }
+                    ?.key
+        } else {
+            null
+        }
 
         val ws = workspaceBounds
         if (ws != null) {
@@ -237,5 +383,7 @@ class HomeDragState {
         draggingPickerWidget = null
         hoveredTargetPkg = null
         hoveredOverDock = false
+        hoveredDockRank = null
+        hoveredOverRemove = false
     }
 }

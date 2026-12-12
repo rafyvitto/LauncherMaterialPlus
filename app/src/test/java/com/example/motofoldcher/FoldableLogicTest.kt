@@ -15,12 +15,15 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
+import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.decodeDockSlots
+import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
@@ -330,7 +333,10 @@ class FoldableLogicTest {
         )
         assertEquals(listOf("com.inner.one"), restored.unfoldedHomePackages)
         assertEquals(listOf(listOf("com.inner.one")), restored.unfoldedHomePages)
-        assertEquals(listOf("com.app.a", "com.app.b", "com.app.c"), restored.dockPackages)
+        assertEquals(
+            HotseatLogic.normalizeSlots(listOf("com.app.a", "com.app.b", "com.app.c")),
+            restored.dockPackages,
+        )
         assertEquals(setOf("com.hidden.app"), restored.hiddenPackages)
         assertEquals(DoubleTapAction.APP_PAIR, restored.doubleTapAction)
         assertEquals(1, restoredWidgets.size)
@@ -553,5 +559,43 @@ class FoldableLogicTest {
         assertEquals(1, widgetsRestored.size)
         assertEquals(2, widgetsRestored[0].spanCols)
         assertEquals(3, widgetsRestored[0].spanRows)
+    }
+
+    @Test
+    fun hotseatLogic_handlesFixedSlotsAddRemoveSwapAndDisplacement() {
+        // Start with 3 apps and 2 empty slots on a 5-slot cover dock
+        val initial = listOf("phone", "", "browser", "", "camera", "", "", "")
+
+        // Encode & decode preserves exact empty slot indices
+        val decoded = decodeDockSlots(encodeDockSlots(initial))
+        assertEquals(initial, decoded)
+
+        // Placing into an empty slot puts it directly there
+        val addedEmpty = HotseatLogic.placeInSlot(initial, "mail", targetRank = 1, visibleSlotCount = 5)
+        assertEquals("mail", addedEmpty.slots[1])
+        assertEquals(null, addedEmpty.displacedPackage)
+
+        // Swapping two items inside the dock
+        val swapped = HotseatLogic.placeInSlot(addedEmpty.slots, "phone", targetRank = 4, visibleSlotCount = 5)
+        assertEquals("phone", swapped.slots[4])
+        assertEquals("camera", swapped.slots[0])
+
+        // Removing clears ONLY that item's slot, preserving every other slot's position
+        val removed = HotseatLogic.removeFromSlots(swapped.slots, "browser")
+        assertEquals("", removed[2])
+        assertEquals("camera", removed[0])
+        assertEquals("phone", removed[4])
+
+        // Dropping onto an occupied slot shifts into nearest empty slot without losing any app
+        val shifted = HotseatLogic.placeInSlot(removed, "maps", targetRank = 1, visibleSlotCount = 5)
+        assertEquals("maps", shifted.slots[1])
+        assertEquals("mail", shifted.slots[2])
+        assertEquals(null, shifted.displacedPackage)
+
+        // Fixed-slot FoldDockLayout maps all 8 unfolded slots without dropping empty slots
+        val foldLayout = FoldDockLayout(coverIcons = 5, dockIcons = 8, isMovingHalfLeft = true)
+        val visualSlots = foldLayout.arrangeHorizontalSlots(shifted.slots)
+        assertEquals(8, visualSlots.size)
+        assertEquals(setOf(0, 1, 2, 3, 4, 5, 6, 7), visualSlots.map { it.first }.toSet())
     }
 }

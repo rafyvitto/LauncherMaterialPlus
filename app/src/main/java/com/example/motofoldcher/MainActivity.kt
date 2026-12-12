@@ -1,7 +1,10 @@
 package com.rafyvitto.MotoFoldcher
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.ActivityOptions
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -72,6 +75,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
+import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
@@ -82,6 +86,7 @@ import com.rafyvitto.MotoFoldcher.fold.rememberFoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldTransitionState
 import com.rafyvitto.MotoFoldcher.fold.rememberHingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
+import com.rafyvitto.MotoFoldcher.ui.fold.DeleteDropTargetBar
 import com.rafyvitto.MotoFoldcher.ui.fold.DraggingItemOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAppDrawer
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAtAGlance
@@ -103,12 +108,25 @@ import kotlin.math.abs
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        const val REQUEST_CODE_CONFIGURE_WIDGET = 1091
+    }
+
     private var homeReturnSignal by mutableIntStateOf(0)
+    private var widgetConfigVersion by mutableIntStateOf(0)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             homeReturnSignal++
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CODE_CONFIGURE_WIDGET && resultCode == RESULT_OK) {
+            widgetConfigVersion++
         }
     }
 
@@ -159,6 +177,7 @@ class MainActivity : ComponentActivity() {
                         apps = installedApps,
                         settings = settings,
                         homeReturnSignal = homeReturnSignal,
+                        widgetConfigVersion = widgetConfigVersion,
                         onLaunchApp = { pkg -> launchSingleApp(this, pkg) },
                         onLaunchAppPair = { pkg1, pkg2 -> launchSplitScreenPair(this, pkg1, pkg2) },
                     )
@@ -174,6 +193,7 @@ fun ExpressiveFoldableHome(
     apps: List<AppInfo>,
     settings: LauncherSettings,
     homeReturnSignal: Int,
+    widgetConfigVersion: Int = 0,
     onLaunchApp: (String) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
@@ -222,6 +242,47 @@ fun ExpressiveFoldableHome(
         widgetController.loadWidgetGroupsAsync()
     }
 
+    val configureWidget: (Int) -> Unit = { appWidgetId ->
+        val activity = context as? Activity
+        if (activity != null) {
+            try {
+                val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                        )
+                        .toBundle()
+                } else {
+                    ActivityOptions.makeBasic().toBundle()
+                }
+                widgetController.appWidgetHost.startAppWidgetConfigureActivityForResult(
+                    activity,
+                    appWidgetId,
+                    0,
+                    MainActivity.REQUEST_CODE_CONFIGURE_WIDGET,
+                    options,
+                )
+            } catch (_: Exception) {
+                val info = widgetController.appWidgetManager.getAppWidgetInfo(appWidgetId)
+                val cn = info?.configure
+                if (cn != null) {
+                    try {
+                        @Suppress("DEPRECATION")
+                        activity.startActivityForResult(
+                            Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                                component = cn
+                                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                            },
+                            MainActivity.REQUEST_CODE_CONFIGURE_WIDGET,
+                        )
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Unable to open widget settings", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
     val addWidgetAt = rememberWidgetAdder(controller = widgetController) { newEntry ->
         isWidgetPickerOpen = false
         isOverviewMode = false
@@ -233,7 +294,16 @@ fun ExpressiveFoldableHome(
                 },
             )
         }
-        Toast.makeText(context, "${newEntry.label} added to page ${newEntry.pageIndex + 1}", Toast.LENGTH_SHORT).show()
+        val info = widgetController.appWidgetManager.getAppWidgetInfo(newEntry.appWidgetId)
+        val requiresInitialConfig = info?.configure != null && (
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) == 0
+            )
+        if (requiresInitialConfig) {
+            configureWidget(newEntry.appWidgetId)
+        } else {
+            Toast.makeText(context, "${newEntry.label} added to page ${newEntry.pageIndex + 1}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     BackHandler(enabled = isDrawerOpen || isOverviewMode || isWidgetPickerOpen || resizingWidgetId != null) {
@@ -269,29 +339,31 @@ fun ExpressiveFoldableHome(
     }
 
     val appByPkg = remember(apps) { apps.associateBy { it.packageName } }
-    val dockApps = remember(apps, settings.dockPackages, appByPkg) {
-        settings.dockPackages.mapNotNull { appByPkg[it] }.ifEmpty { apps.take(5) }
-    }
 
     val toggleDockPin: (String) -> Unit = { pkg ->
         val curSnap = latestSettings
         if (!curSnap.lockDesktop) {
+            val coverSlots = curSnap.coverDockSlots.coerceIn(3, 5)
+            val visibleSlots = if (screenState.isLargeScreen && curSnap.dockMode != FoldDockMode.SAME) {
+                (coverSlots + 3).coerceAtMost(8)
+            } else {
+                coverSlots
+            }
             val removing = curSnap.dockPackages.contains(pkg)
             scope.launch {
                 context.updateLauncherSettings(
                     current = latestSettings,
                     transform = { cur ->
-                        val updated = cur.dockPackages.toMutableList()
-                        if (updated.contains(pkg)) {
-                            updated.remove(pkg)
-                            cur.copy(dockPackages = updated)
-                        } else {
-                            updated.add(0, pkg)
-                            cur.copy(
-                                dockPackages = updated.distinct(),
-                                showDock = true,
-                            )
-                        }
+                        val (updatedSlots, added) = HotseatLogic.togglePin(
+                            slots = cur.dockPackages,
+                            packageName = pkg,
+                            visibleSlotCount = visibleSlots,
+                            maxSlots = 8,
+                        )
+                        cur.copy(
+                            dockPackages = updatedSlots,
+                            showDock = if (added) true else cur.showDock,
+                        )
                     },
                 )
             }
@@ -482,57 +554,121 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
-        { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
-            if (!fromDock && toDock) {
-                Toast.makeText(context, "Added to dock", Toast.LENGTH_SHORT).show()
-            }
-            scope.launch {
-                context.updateLauncherSettings(
-                    current = latestSettings,
-                    transform = { cur ->
-                        val useUnfoldedList = inUnfolded && cur.homeLayout == FoldHomeLayout.INDEPENDENT
-                        val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
-                        val maxPerPage = if (inUnfolded) (cur.unfoldedColumns * 4).coerceAtLeast(8) else (cur.coverColumns * 4).coerceAtLeast(8)
-                        val dockList = cur.dockPackages
+    val handleHotseatDrop: (
+        draggedPkg: String,
+        targetPkg: String?,
+        targetPage: Int,
+        targetDockRank: Int?,
+        fromDock: Boolean,
+        fromDrawer: Boolean,
+        toDock: Boolean,
+        toRemove: Boolean,
+        inUnfolded: Boolean,
+    ) -> Unit = { draggedPkg, targetPkg, targetPage, targetDockRank, fromDock, fromDrawer, toDock, toRemove, inUnfolded ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    val useUnfoldedList = inUnfolded && cur.homeLayout == FoldHomeLayout.INDEPENDENT
+                    val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
+                    val maxPerPage = if (inUnfolded) (cur.unfoldedColumns * 4).coerceAtLeast(8) else (cur.coverColumns * 4).coerceAtLeast(8)
+                    val coverSlots = cur.coverDockSlots.coerceIn(3, 5)
+                    val visibleDockSlots = if (inUnfolded && cur.dockMode != FoldDockMode.SAME) {
+                        (coverSlots + 3).coerceAtMost(8)
+                    } else {
+                        coverSlots
+                    }
 
-                        when {
-                            fromDock && toDock -> {
-                                val updatedDock = if (targetPkg != null) {
-                                    HomeReorderLogic.reorderPackage(dockList, draggedPkg, targetPkg)
-                                } else {
-                                    dockList
-                                }
-                                cur.copy(dockPackages = updatedDock)
+                    when {
+                        // Lawnchair 16-dev top "Remove" drop target
+                        toRemove -> {
+                            if (fromDock) {
+                                cur.copy(dockPackages = HotseatLogic.removeFromSlots(cur.dockPackages, draggedPkg))
+                            } else {
+                                val pruned = HomeReorderLogic.removePackageFromPages(homePages, draggedPkg)
+                                if (useUnfoldedList) cur.copy(unfoldedHomePages = pruned)
+                                else cur.copy(coverHomePages = pruned)
                             }
-                            !fromDock && toDock -> {
-                                val mutableDock = dockList.filterNot { it == draggedPkg }.toMutableList()
-                                val insertIdx = if (targetPkg != null) {
-                                    mutableDock.indexOf(targetPkg).let { if (it >= 0) it else 0 }
-                                } else {
-                                    0
+                        }
+
+                        // Dropped onto a Hotseat dock slot (from Dock, Home, or App Drawer)
+                        toDock -> {
+                            val dropRes = HotseatLogic.placeInSlot(
+                                slots = cur.dockPackages,
+                                packageName = draggedPkg,
+                                targetRank = targetDockRank,
+                                visibleSlotCount = visibleDockSlots,
+                                maxSlots = 8,
+                            )
+                            // Moving Home -> Dock removes it from Home (and puts any displaced full-dock app back onto Home!)
+                            var updatedPages = homePages
+                            if (!fromDock && !fromDrawer) {
+                                updatedPages = HomeReorderLogic.removePackageFromPages(updatedPages, draggedPkg)
+                                if (dropRes.displacedPackage != null) {
+                                    updatedPages = HomeReorderLogic.movePackageToPage(
+                                        pages = updatedPages,
+                                        draggedPkg = dropRes.displacedPackage,
+                                        targetPage = targetPage,
+                                        targetPkg = null,
+                                        maxPerPage = maxPerPage,
+                                    )
                                 }
-                                mutableDock.add(insertIdx.coerceIn(0, mutableDock.size), draggedPkg)
+                            }
+                            if (useUnfoldedList) {
                                 cur.copy(
-                                    dockPackages = mutableDock.distinct(),
+                                    dockPackages = dropRes.slots,
+                                    unfoldedHomePages = updatedPages,
+                                    showDock = true,
+                                )
+                            } else {
+                                cur.copy(
+                                    dockPackages = dropRes.slots,
+                                    coverHomePages = updatedPages,
                                     showDock = true,
                                 )
                             }
-                            else -> {
-                                val updatedPages = HomeReorderLogic.movePackageToPage(
-                                    pages = homePages,
-                                    draggedPkg = draggedPkg,
-                                    targetPage = targetPage,
-                                    targetPkg = targetPkg,
-                                    maxPerPage = maxPerPage,
+                        }
+
+                        // Dropped onto Home screen (from Home, App Drawer, or dragged OUT of Dock!)
+                        else -> {
+                            val updatedPages = HomeReorderLogic.movePackageToPage(
+                                pages = homePages,
+                                draggedPkg = draggedPkg,
+                                targetPage = targetPage,
+                                targetPkg = targetPkg,
+                                maxPerPage = maxPerPage,
+                            )
+                            val updatedDock = if (fromDock) {
+                                HotseatLogic.removeFromSlots(cur.dockPackages, draggedPkg)
+                            } else {
+                                cur.dockPackages
+                            }
+                            if (useUnfoldedList) {
+                                cur.copy(
+                                    unfoldedHomePages = updatedPages,
+                                    dockPackages = updatedDock,
                                 )
-                                if (useUnfoldedList) cur.copy(unfoldedHomePages = updatedPages)
-                                else cur.copy(coverHomePages = updatedPages)
+                            } else {
+                                cur.copy(
+                                    coverHomePages = updatedPages,
+                                    dockPackages = updatedDock,
+                                )
                             }
                         }
-                    },
-                )
-            }
+                    }
+                },
+            )
+        }
+        when {
+            toRemove -> Toast.makeText(context, if (fromDock) "Removed from dock" else "Removed from home", Toast.LENGTH_SHORT).show()
+            !fromDock && toDock -> Toast.makeText(context, "Added to dock", Toast.LENGTH_SHORT).show()
+            fromDock && !toDock -> Toast.makeText(context, "Moved from dock to home", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
+        { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
+            handleHotseatDrop(draggedPkg, targetPkg, targetPage, null, fromDock, false, toDock, false, inUnfolded)
         }
 
     val swipeThresholdPx = with(density) { 32.dp.toPx() }
@@ -541,8 +677,9 @@ fun ExpressiveFoldableHome(
     val latestOverviewMode by rememberUpdatedState(isOverviewMode)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
     val latestScreenState by rememberUpdatedState(screenState)
-    val latestHandleDropAppMove by rememberUpdatedState(handleDropAppMove)
+    val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
     val latestDropWidget by rememberUpdatedState(dropWidget)
+    val latestRemoveWidget by rememberUpdatedState(removeWidget)
     val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
 
     Box(
@@ -567,21 +704,34 @@ fun ExpressiveFoldableHome(
                                 change.consume()
                                 val dragged = dragState.draggingPkg!!
                                 val fromDock = dragState.draggingFromDock
+                                val fromDrawer = dragState.draggingFromDrawer
                                 val target = dragState.hoveredTargetPkg
                                 val toDock = dragState.hoveredOverDock
+                                val dockRank = dragState.hoveredDockRank
+                                val toRemove = dragState.hoveredOverRemove
                                 val unfolded = dragState.draggingInUnfolded
                                 val paneIdx = dragState.hoveredPaneIndex
                                 val isSplitPages = latestScreenState.isLargeScreen &&
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
                                         latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
-                                val resolvedPage = if (!toDock) {
+                                val resolvedPage = if (!toDock && !toRemove) {
                                     dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
                                 } else {
                                     latestActiveHomePage
                                 }
                                 dragState.clear()
 
-                                latestHandleDropAppMove(dragged, target, resolvedPage, fromDock, toDock, unfolded)
+                                latestHandleHotseatDrop(
+                                    dragged,
+                                    target,
+                                    resolvedPage,
+                                    dockRank,
+                                    fromDock,
+                                    fromDrawer,
+                                    toDock,
+                                    toRemove,
+                                    unfolded,
+                                )
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -591,11 +741,12 @@ fun ExpressiveFoldableHome(
                             continue
                         }
 
-                        // 2. Track & finalize any active existing widget drag
+                        // 2. Track & finalize any active existing widget drag (or drop onto Remove bar)
                         if (dragState.draggingWidgetId != null) {
                             dragState.updatePointer(change.position)
                             if (!change.pressed) {
                                 val widgetId = dragState.draggingWidgetId!!
+                                val toRemove = dragState.hoveredOverRemove
                                 val paneIdx = dragState.hoveredPaneIndex
                                 val placeBottom = dragState.hoveredPlaceAtBottom
                                 val isSplitPages = latestScreenState.isLargeScreen &&
@@ -604,7 +755,13 @@ fun ExpressiveFoldableHome(
                                 val resolvedPage = dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
                                 dragState.clear()
 
-                                latestDropWidget(widgetId, resolvedPage, paneIdx, placeBottom)
+                                if (toRemove) {
+                                    widgetController.deleteId(widgetId)
+                                    latestRemoveWidget(widgetId)
+                                    Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    latestDropWidget(widgetId, resolvedPage, paneIdx, placeBottom)
+                                }
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -762,6 +919,8 @@ fun ExpressiveFoldableHome(
                             onLaunchAppPair = triggerAppPair,
                             onOpenSearchSettings = openSearchSettings,
                             resizingWidgetId = resizingWidgetId,
+                            widgetConfigVersion = widgetConfigVersion,
+                            onConfigureWidget = configureWidget,
                             onStartResizeWidget = { id ->
                                 isOverviewMode = false
                                 resizingWidgetId = id
@@ -774,22 +933,28 @@ fun ExpressiveFoldableHome(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         LawnchairSideDock(
-                            dockApps = dockApps,
+                            dockSlots = settings.dockPackages,
+                            appByPkg = appByPkg,
                             screenState = screenState,
                             settings = settings,
                             transition = transitionState,
                             dragState = dragState,
+                            activeHomePage = activeHomePage,
                             onAppClick = recordAndLaunchApp,
+                            onDropAppMove = handleDropAppMove,
                             onToggleDockPin = toggleDockPin,
                         )
                     } else {
                         LawnchairSideDock(
-                            dockApps = dockApps,
+                            dockSlots = settings.dockPackages,
+                            appByPkg = appByPkg,
                             screenState = screenState,
                             settings = settings,
                             transition = transitionState,
                             dragState = dragState,
+                            activeHomePage = activeHomePage,
                             onAppClick = recordAndLaunchApp,
+                            onDropAppMove = handleDropAppMove,
                             onToggleDockPin = toggleDockPin,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
@@ -820,6 +985,8 @@ fun ExpressiveFoldableHome(
                             onLaunchAppPair = triggerAppPair,
                             onOpenSearchSettings = openSearchSettings,
                             resizingWidgetId = resizingWidgetId,
+                            widgetConfigVersion = widgetConfigVersion,
+                            onConfigureWidget = configureWidget,
                             onStartResizeWidget = { id ->
                                 isOverviewMode = false
                                 resizingWidgetId = id
@@ -860,6 +1027,8 @@ fun ExpressiveFoldableHome(
                     onLaunchAppPair = triggerAppPair,
                     onOpenSearchSettings = openSearchSettings,
                     resizingWidgetId = resizingWidgetId,
+                    widgetConfigVersion = widgetConfigVersion,
+                    onConfigureWidget = configureWidget,
                     onStartResizeWidget = { id ->
                         isOverviewMode = false
                         resizingWidgetId = id
@@ -912,7 +1081,8 @@ fun ExpressiveFoldableHome(
                 ) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LawnchairDock(
-                        dockApps = dockApps,
+                        dockSlots = settings.dockPackages,
+                        appByPkg = appByPkg,
                         screenState = screenState,
                         settings = settings,
                         transition = transitionState,
@@ -935,6 +1105,15 @@ fun ExpressiveFoldableHome(
                 }
             }
         }
+
+        // Lawnchair 16-dev top "Remove" drop target bar while dragging Home/Dock apps or widgets
+        DeleteDropTargetBar(
+            dragState = dragState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .systemBarsPadding()
+                .padding(top = 8.dp),
+        )
 
         // Light Wave transition overlay
         WaveFoldOverlay(transition = transitionState)
