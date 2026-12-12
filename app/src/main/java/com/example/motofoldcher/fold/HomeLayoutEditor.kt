@@ -176,7 +176,20 @@ class HomeDragState {
 
     fun updatePointer(posInRoot: Offset) {
         pointerInRoot = posInRoot
-        val overDock = dockContainerBounds?.inflate(36f)?.contains(posInRoot) == true
+        val dockRect = dockContainerBounds
+        val overDock = if (dockRect != null) {
+            if (dockRect.width >= dockRect.height) {
+                // Horizontal bottom dock: generous band from slightly above dock down to screen bottom
+                posInRoot.y >= dockRect.top - 96f &&
+                    posInRoot.x >= dockRect.left - 48f &&
+                    posInRoot.x <= dockRect.right + 48f
+            } else {
+                // Vertical side dock
+                dockRect.inflate(64f).contains(posInRoot)
+            }
+        } else {
+            false
+        }
         hoveredOverDock = overDock
 
         val ws = workspaceBounds

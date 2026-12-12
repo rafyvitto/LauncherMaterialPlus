@@ -209,6 +209,11 @@ fun ExpressiveFoldableHome(
         }
     }
 
+    // Pre-warm lightweight widget metadata off-thread so Widget Picker opens instantly
+    LaunchedEffect(widgetController) {
+        widgetController.loadWidgetGroupsAsync()
+    }
+
     val addWidget = rememberWidgetAdder(controller = widgetController) { newEntry ->
         isWidgetPickerOpen = false
         isOverviewMode = false
@@ -242,7 +247,7 @@ fun ExpressiveFoldableHome(
     val recordAndLaunchApp: (String) -> Unit = { pkg ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     val updatedRecents = (listOf(pkg) + cur.recentPackages.filterNot { it == pkg }).take(8)
                     cur.copy(recentPackages = updatedRecents)
@@ -258,34 +263,49 @@ fun ExpressiveFoldableHome(
     }
 
     val toggleDockPin: (String) -> Unit = { pkg ->
-        if (!settings.lockDesktop) {
+        val curSnap = latestSettings
+        if (!curSnap.lockDesktop) {
+            val removing = curSnap.dockPackages.contains(pkg)
             scope.launch {
                 context.updateLauncherSettings(
-                    current = settings,
+                    current = latestSettings,
                     transform = { cur ->
                         val updated = cur.dockPackages.toMutableList()
-                        if (updated.contains(pkg)) updated.remove(pkg) else updated.add(0, pkg)
-                        cur.copy(dockPackages = updated)
+                        if (updated.contains(pkg)) {
+                            updated.remove(pkg)
+                            cur.copy(dockPackages = updated)
+                        } else {
+                            updated.add(0, pkg)
+                            cur.copy(
+                                dockPackages = updated.distinct(),
+                                showDock = true,
+                            )
+                        }
                     },
                 )
             }
+            Toast.makeText(
+                context,
+                if (removing) "Removed from dock" else "Pinned to dock",
+                Toast.LENGTH_SHORT,
+            ).show()
         } else {
             Toast.makeText(context, "Desktop is locked", Toast.LENGTH_SHORT).show()
         }
     }
 
     val toggleHomePin: (String, Boolean) -> Unit = { pkg, forUnfolded ->
-        if (!settings.lockDesktop) {
+        if (!latestSettings.lockDesktop) {
             scope.launch {
                 context.updateLauncherSettings(
-                    current = settings,
+                    current = latestSettings,
                     transform = { cur ->
                         if (forUnfolded) {
                             cur.copy(
                                 unfoldedHomePages = HomeReorderLogic.togglePackageInPages(
                                     cur.unfoldedHomePages,
                                     pkg,
-                                    targetPage = activeHomePage,
+                                    targetPage = latestActiveHomePage,
                                 ),
                             )
                         } else {
@@ -293,7 +313,7 @@ fun ExpressiveFoldableHome(
                                 coverHomePages = HomeReorderLogic.togglePackageInPages(
                                     cur.coverHomePages,
                                     pkg,
-                                    targetPage = activeHomePage,
+                                    targetPage = latestActiveHomePage,
                                 ),
                             )
                         }
@@ -308,7 +328,7 @@ fun ExpressiveFoldableHome(
     val hideApp: (String) -> Unit = { pkg ->
         scope.launch {
             context.updateLauncherSettings(
-                current = settings,
+                current = latestSettings,
                 transform = { cur ->
                     cur.copy(hiddenPackages = cur.hiddenPackages + pkg)
                 },
@@ -448,13 +468,17 @@ fun ExpressiveFoldableHome(
                                 cur.copy(dockPackages = updatedDock)
                             }
                             !fromDock && toDock -> {
-                                val updatedDock = if (!dockList.contains(draggedPkg)) listOf(draggedPkg) + dockList else dockList
-                                val reorderedDock = if (targetPkg != null) {
-                                    HomeReorderLogic.reorderPackage(updatedDock, draggedPkg, targetPkg)
+                                val mutableDock = dockList.filterNot { it == draggedPkg }.toMutableList()
+                                val insertIdx = if (targetPkg != null) {
+                                    mutableDock.indexOf(targetPkg).let { if (it >= 0) it else 0 }
                                 } else {
-                                    updatedDock
+                                    0
                                 }
-                                cur.copy(dockPackages = reorderedDock)
+                                mutableDock.add(insertIdx.coerceIn(0, mutableDock.size), draggedPkg)
+                                cur.copy(
+                                    dockPackages = mutableDock.distinct(),
+                                    showDock = true,
+                                )
                             }
                             else -> {
                                 val updatedPages = HomeReorderLogic.movePackageToPage(
@@ -863,14 +887,14 @@ fun ExpressiveFoldableHome(
                 initialDestination = settingsOpenDestination,
                 onUpdate = { transform ->
                     scope.launch {
-                        context.updateLauncherSettings(current = settings, transform = transform)
+                        context.updateLauncherSettings(current = latestSettings, transform = transform)
                     }
                 },
                 onResetLayoutOrder = {
                     val defaults = apps.map { it.packageName }
                     scope.launch {
                         context.updateLauncherSettings(
-                            current = settings,
+                            current = latestSettings,
                             transform = { cur ->
                                 cur.copy(
                                     coverHomePages = listOf(defaults.take(12)),
