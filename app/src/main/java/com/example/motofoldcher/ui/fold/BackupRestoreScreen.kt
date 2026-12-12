@@ -1,0 +1,473 @@
+package com.rafyvitto.MotoFoldcher.ui.fold
+
+import android.app.WallpaperManager
+import android.graphics.BitmapFactory
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.RestorePage
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.rafyvitto.MotoFoldcher.fold.BackupPayload
+import com.rafyvitto.MotoFoldcher.fold.BackupSelection
+import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
+import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
+import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun BackupRestoreContent(
+    settings: LauncherSettings,
+    screenState: FoldScreenState,
+    widgetController: LauncherWidgetController,
+    onApplyRestoredSettings: (LauncherSettings) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var createSelection by remember { mutableStateOf(BackupSelection()) }
+    var isWorking by remember { mutableStateOf(false) }
+
+    var pendingRestorePayload by remember { mutableStateOf<BackupPayload?>(null) }
+    var restoreSelection by remember { mutableStateOf(BackupSelection()) }
+
+    val hasLiveWallpaper = remember(context) {
+        try {
+            WallpaperManager.getInstance(context).wallpaperInfo != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    val createDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isWorking = true
+            val result = LauncherBackupManager.createBackupToUri(
+                context = context,
+                uri = uri,
+                settings = settings,
+                selection = createSelection,
+                isFoldable = screenState.isDeviceFoldable,
+            )
+            isWorking = false
+            if (result.success) {
+                val note = if (createSelection.includeWallpaper && !result.wallpaperCaptured && result.wallpaperSkippedReason != null) {
+                    " (${result.wallpaperSkippedReason})"
+                } else {
+                    ""
+                }
+                Toast.makeText(context, "Backup saved$note", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(context, result.errorMessage ?: "Failed to save backup", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isWorking = true
+            val payload = LauncherBackupManager.inspectBackupFromUri(context, uri)
+            isWorking = false
+            if (payload == null) {
+                Toast.makeText(context, "Invalid or unsupported .lawnchair backup file", Toast.LENGTH_LONG).show()
+            } else {
+                pendingRestorePayload = payload
+                restoreSelection = BackupSelection(
+                    includeSettings = payload.manifest.hasSettings,
+                    includeLayoutAndIcons = payload.manifest.hasLayoutAndIcons,
+                    includeWidgets = payload.manifest.hasWidgets,
+                    includeWallpaper = payload.manifest.hasWallpaper,
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Create Backup Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Backup,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Column {
+                        Text(
+                            text = "Create backup",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Export a .lawnchair archive of your launcher configuration",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // Current layout snapshot summary
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Current snapshot",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Home: ${settings.homeLayout.label} • Cover ${settings.coverColumns} cols • Dock ${settings.dockPackages.size} apps",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            text = "Icons: ${settings.iconShape.label} (${settings.iconSizeDp.toInt()}dp) • Widgets: ${settings.pinnedWidgets.size}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                BackupCheckboxRow(
+                    title = "Home screen layout & icons",
+                    subtitle = "Cover & independent unfolded pages, dock order, icon shape/size, hidden apps",
+                    checked = createSelection.includeLayoutAndIcons,
+                    onCheckedChange = { createSelection = createSelection.copy(includeLayoutAndIcons = it) },
+                )
+                BackupCheckboxRow(
+                    title = "Settings",
+                    subtitle = "General, home, dock, drawer, gestures & foldable screen settings",
+                    checked = createSelection.includeSettings,
+                    onCheckedChange = { createSelection = createSelection.copy(includeSettings = it) },
+                )
+                BackupCheckboxRow(
+                    title = "Widgets (${settings.pinnedWidgets.size})",
+                    subtitle = "Widget providers and heights on your home screen",
+                    checked = createSelection.includeWidgets,
+                    onCheckedChange = { createSelection = createSelection.copy(includeWidgets = it) },
+                )
+                BackupCheckboxRow(
+                    title = "Wallpaper",
+                    subtitle = if (hasLiveWallpaper) {
+                        "Live wallpaper active (static image backup unavailable)"
+                    } else {
+                        "Current static home wallpaper (if readable by system permissions)"
+                    },
+                    checked = createSelection.includeWallpaper,
+                    onCheckedChange = { createSelection = createSelection.copy(includeWallpaper = it) },
+                )
+
+                val anythingSelected = createSelection.includeLayoutAndIcons ||
+                    createSelection.includeSettings ||
+                    createSelection.includeWidgets ||
+                    createSelection.includeWallpaper
+
+                Button(
+                    onClick = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        createDocumentLauncher.launch("MotoFoldcher-$stamp.lawnchair")
+                    },
+                    enabled = anythingSelected && !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isWorking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text("Save .lawnchair backup")
+                }
+            }
+        }
+
+        HorizontalDivider()
+
+        // Restore Backup Card
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.RestorePage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Column {
+                        Text(
+                            text = "Restore backup",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Load a previously saved .lawnchair backup file",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                FilledTonalButton(
+                    onClick = { openDocumentLauncher.launch(arrayOf("*/*")) },
+                    enabled = !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Choose .lawnchair backup file")
+                }
+
+                val loaded = pendingRestorePayload
+                AnimatedVisibility(visible = loaded != null) {
+                    if (loaded != null) {
+                        val dateStr = remember(loaded.manifest.createdAtMillis) {
+                            SimpleDateFormat("MMM d, yyyy • h:mm a", Locale.getDefault())
+                                .format(Date(loaded.manifest.createdAtMillis))
+                        }
+                        val wallpaperPreview = remember(loaded.wallpaperBytes) {
+                            loaded.wallpaperBytes?.let { bytes ->
+                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                            }
+                        }
+
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(14.dp),
+                        ) {
+                            Text(
+                                text = "Backup details",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "${loaded.manifest.deviceModel} • $dateStr",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (wallpaperPreview != null) {
+                                Image(
+                                    bitmap = wallpaperPreview,
+                                    contentDescription = "Backed up wallpaper",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .clip(RoundedCornerShape(12.dp)),
+                                )
+                            } else if (loaded.manifest.wallpaperNote != null) {
+                                Text(
+                                    text = loaded.manifest.wallpaperNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            if (loaded.manifest.hasLayoutAndIcons) {
+                                BackupCheckboxRow(
+                                    title = "Layout & icons",
+                                    subtitle = "Home grids, dock apps, icon shape/size & hidden apps",
+                                    checked = restoreSelection.includeLayoutAndIcons,
+                                    onCheckedChange = { restoreSelection = restoreSelection.copy(includeLayoutAndIcons = it) },
+                                )
+                            }
+                            if (loaded.manifest.hasSettings) {
+                                BackupCheckboxRow(
+                                    title = "Settings",
+                                    subtitle = "Launcher preferences & foldable screen configuration",
+                                    checked = restoreSelection.includeSettings,
+                                    onCheckedChange = { restoreSelection = restoreSelection.copy(includeSettings = it) },
+                                )
+                            }
+                            if (loaded.manifest.hasWidgets) {
+                                BackupCheckboxRow(
+                                    title = "Widgets (${loaded.manifest.widgetCount})",
+                                    subtitle = "Re-binds installed widget providers on home",
+                                    checked = restoreSelection.includeWidgets,
+                                    onCheckedChange = { restoreSelection = restoreSelection.copy(includeWidgets = it) },
+                                )
+                            }
+                            if (loaded.manifest.hasWallpaper) {
+                                BackupCheckboxRow(
+                                    title = "Wallpaper",
+                                    subtitle = "Applies backed-up wallpaper to home screen",
+                                    checked = restoreSelection.includeWallpaper,
+                                    onCheckedChange = { restoreSelection = restoreSelection.copy(includeWallpaper = it) },
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = { pendingRestorePayload = null },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Cancel")
+                                }
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            isWorking = true
+                                            val (restoredSettings, result) = LauncherBackupManager.restoreBackup(
+                                                context = context,
+                                                currentSettings = settings,
+                                                payload = loaded,
+                                                selection = restoreSelection,
+                                                widgetController = widgetController,
+                                            )
+                                            onApplyRestoredSettings(restoredSettings)
+                                            isWorking = false
+                                            pendingRestorePayload = null
+
+                                            val summary = buildList {
+                                                if (result.restoredSettings) add("settings")
+                                                if (result.restoredLayout) add("layout & icons")
+                                                if (result.restoredWidgetsCount > 0) add("${result.restoredWidgetsCount} widget(s)")
+                                                if (result.restoredWallpaper) add("wallpaper")
+                                            }.joinToString(", ")
+                                            val skippedNote = if (result.skippedWidgetsCount > 0) {
+                                                " (${result.skippedWidgetsCount} widget(s) skipped)"
+                                            } else {
+                                                ""
+                                            }
+                                            Toast.makeText(
+                                                context,
+                                                if (summary.isNotEmpty()) "Restored $summary$skippedNote" else "Nothing restored$skippedNote",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                    },
+                                    enabled = !isWorking && (
+                                        restoreSelection.includeSettings ||
+                                            restoreSelection.includeLayoutAndIcons ||
+                                            restoreSelection.includeWidgets ||
+                                            restoreSelection.includeWallpaper
+                                        ),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Restore")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun BackupCheckboxRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Column(modifier = Modifier.padding(start = 6.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
