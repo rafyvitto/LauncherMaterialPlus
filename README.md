@@ -23,35 +23,43 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair**-style custom
 
 ## Screenshots
 
-### Theme, Home, Dock, App Drawer & Gestures
+### Settings Hub, Theme, Home, Dock, App Drawer, Gestures & About
 
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/01-theme-design-system.jpg" width="240" alt="Theme &amp; Design System" /><br />
+      <img src="docs/screenshots/00-launcher-settings.jpg" width="210" alt="Launcher Settings Hub" /><br />
+      <sub><b>Launcher Settings</b><br />Searchable settings dashboard</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/01-theme-design-system.jpg" width="210" alt="Theme &amp; Design System" /><br />
       <sub><b>Theme &amp; Design System</b><br />Liquid Glass, Expressive &amp; Lite</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/02-theme-accent-color-style.jpg" width="240" alt="Accent Color &amp; Color Style" /><br />
+      <img src="docs/screenshots/02-theme-accent-color-style.jpg" width="210" alt="Accent Color &amp; Color Style" /><br />
       <sub><b>Accent Color &amp; Color Style</b><br />Swatches, Expressive &amp; AMOLED</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/03-home-search-bar.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
+      <img src="docs/screenshots/03-home-search-bar.jpg" width="210" alt="Home &amp; Search Bar Settings" /><br />
       <sub><b>Home &amp; Search Bar</b><br />Movable items &amp; live QSB preview</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/08-dock-style-color.jpg" width="240" alt="Dock Style &amp; Color" /><br />
+      <img src="docs/screenshots/08-dock-style-color.jpg" width="210" alt="Dock Style &amp; Color" /><br />
       <sub><b>Dock Customization</b><br />Frosted Glass, tint &amp; opacity</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/09-app-drawer-style-color.jpg" width="240" alt="App Drawer Style &amp; Color" /><br />
+      <img src="docs/screenshots/09-app-drawer-style-color.jpg" width="210" alt="App Drawer Style &amp; Color" /><br />
       <sub><b>App Drawer</b><br />Surface style, tint &amp; suggestions</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
+      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="210" alt="Gestures &amp; App Pair" /><br />
       <sub><b>Gestures &amp; App Pair</b><br />Swipe anywhere &amp; custom actions</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/11-about-credits.jpg" width="210" alt="About &amp; Credits" /><br />
+      <sub><b>About &amp; Credits</b><br />GitHub profile, repo &amp; credits</sub>
     </td>
   </tr>
 </table>
