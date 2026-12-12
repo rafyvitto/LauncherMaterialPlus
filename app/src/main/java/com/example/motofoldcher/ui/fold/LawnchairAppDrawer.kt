@@ -85,9 +85,13 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
+import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
+import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
+import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import kotlinx.coroutines.launch
 
 /**
@@ -334,10 +338,36 @@ fun LawnchairAppDrawer(
         }
     }
 
-    val sheetColor = when {
-        spec.glass -> MaterialTheme.colorScheme.surface.copy(alpha = (settings.glassOpacity + 0.42f).coerceIn(0.62f, 0.90f))
-        spec.accentChrome -> accent.sheet.copy(alpha = 0.97f)
-        else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
+    val defaultThemeSheetBase = when {
+        spec.accentChrome -> accent.sheet
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val drawerBaseColor = resolveCustomSurfaceColor(
+        tint = settings.drawerBackgroundColor,
+        fallback = defaultThemeSheetBase,
+    )
+    val sheetColor = when (settings.drawerSurfaceStyle) {
+        SurfaceStyleOption.MATCH_THEME -> when {
+            settings.drawerBackgroundColor != SurfaceTintOption.THEME_SURFACE ->
+                drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.35f, 1f))
+            spec.glass ->
+                drawerBaseColor.copy(alpha = (settings.glassOpacity + 0.42f).coerceIn(0.55f, 0.92f))
+            spec.accentChrome ->
+                drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.45f, 0.98f))
+            else ->
+                drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.45f, 0.99f))
+        }
+        SurfaceStyleOption.SOLID ->
+            drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.82f, 1f))
+        SurfaceStyleOption.FROSTED_GLASS ->
+            drawerBaseColor.copy(alpha = (settings.drawerBackgroundAlpha * 0.72f).coerceIn(0.32f, 0.82f))
+        SurfaceStyleOption.TRANSPARENT ->
+            drawerBaseColor.copy(alpha = 0.14f)
+    }
+    val sheetContentColor = when {
+        settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT -> Color.White
+        settings.drawerBackgroundColor != SurfaceTintOption.THEME_SURFACE -> contentColorForSurface(drawerBaseColor)
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Surface(
@@ -351,6 +381,7 @@ fun LawnchairAppDrawer(
                 }
             },
         color = sheetColor,
+        contentColor = sheetContentColor,
     ) {
         Column(
             modifier = Modifier

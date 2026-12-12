@@ -43,6 +43,7 @@ import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
+import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -513,4 +514,24 @@ private data class SchemeParams(
     val tSat: Float,
     val surfaceSat: Float,
 )
+
+/** Resolves a [SurfaceTintOption] against the active Material 3 color scheme. */
+@Composable
+fun resolveCustomSurfaceColor(
+    tint: SurfaceTintOption,
+    fallback: Color = MaterialTheme.colorScheme.surfaceContainer,
+): Color {
+    val cs = MaterialTheme.colorScheme
+    return when (tint) {
+        SurfaceTintOption.THEME_SURFACE -> fallback
+        SurfaceTintOption.PRIMARY_CONTAINER -> cs.primaryContainer
+        SurfaceTintOption.SECONDARY_CONTAINER -> cs.secondaryContainer
+        else -> Color(tint.previewColorArgb)
+    }
+}
+
+/** High-contrast foreground color (text/icons) for an arbitrary custom surface color. */
+fun contentColorForSurface(surfaceColor: Color): Color =
+    if (surfaceColor.luminance() > 0.45f) Color(0xFF1A1C1E) else Color(0xFFF3F4F6)
+
 

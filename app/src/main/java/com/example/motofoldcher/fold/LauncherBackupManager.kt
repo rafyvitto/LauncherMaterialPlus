@@ -107,10 +107,16 @@ object LauncherBackupManager {
         put("showDock", settings.showDock)
         put("showDockBackground", settings.showDockBackground)
         put("coverDockSlots", settings.coverDockSlots)
+        put("dockSurfaceStyle", settings.dockSurfaceStyle.key)
+        put("dockBackgroundColor", settings.dockBackgroundColor.key)
+        put("dockBackgroundAlpha", settings.dockBackgroundAlpha.toDouble())
         put("drawerShowSuggestions", settings.drawerShowSuggestions)
         put("drawerSearchAtBottom", settings.drawerSearchAtBottom)
         put("drawerShowFastScroller", settings.drawerShowFastScroller)
         put("drawerExpandedColumns", settings.drawerExpandedColumns)
+        put("drawerSurfaceStyle", settings.drawerSurfaceStyle.key)
+        put("drawerBackgroundColor", settings.drawerBackgroundColor.key)
+        put("drawerBackgroundAlpha", settings.drawerBackgroundAlpha.toDouble())
         put("swipeDownAction", settings.swipeDownAction.key)
         put("doubleTapAction", settings.doubleTapAction.key)
         put("appPairFirstPkg", settings.appPairFirstPkg)
@@ -148,10 +154,16 @@ object LauncherBackupManager {
         showDock = json.optBoolean("showDock", base.showDock),
         showDockBackground = json.optBoolean("showDockBackground", base.showDockBackground),
         coverDockSlots = json.optInt("coverDockSlots", base.coverDockSlots).coerceIn(3, 5),
+        dockSurfaceStyle = SurfaceStyleOption.fromKey(json.optString("dockSurfaceStyle", base.dockSurfaceStyle.key)),
+        dockBackgroundColor = SurfaceTintOption.fromKey(json.optString("dockBackgroundColor", base.dockBackgroundColor.key)),
+        dockBackgroundAlpha = json.optDouble("dockBackgroundAlpha", base.dockBackgroundAlpha.toDouble()).toFloat().coerceIn(0.15f, 1f),
         drawerShowSuggestions = json.optBoolean("drawerShowSuggestions", base.drawerShowSuggestions),
         drawerSearchAtBottom = json.optBoolean("drawerSearchAtBottom", base.drawerSearchAtBottom),
         drawerShowFastScroller = json.optBoolean("drawerShowFastScroller", base.drawerShowFastScroller),
         drawerExpandedColumns = json.optInt("drawerExpandedColumns", base.drawerExpandedColumns).coerceIn(5, 8),
+        drawerSurfaceStyle = SurfaceStyleOption.fromKey(json.optString("drawerSurfaceStyle", base.drawerSurfaceStyle.key)),
+        drawerBackgroundColor = SurfaceTintOption.fromKey(json.optString("drawerBackgroundColor", base.drawerBackgroundColor.key)),
+        drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.25f, 1f),
         swipeDownAction = SwipeDownAction.fromKey(json.optString("swipeDownAction", base.swipeDownAction.key)),
         doubleTapAction = DoubleTapAction.fromKey(json.optString("doubleTapAction", base.doubleTapAction.key)),
         appPairFirstPkg = json.optString("appPairFirstPkg", base.appPairFirstPkg),
@@ -227,6 +239,8 @@ object LauncherBackupManager {
                     put("spanFullWidth", entry.spanFullWidth)
                     put("pageIndex", entry.pageIndex)
                     put("placeAtBottom", entry.placeAtBottom)
+                    put("spanCols", entry.spanCols)
+                    put("spanRows", entry.spanRows)
                 },
             )
         }
@@ -237,16 +251,19 @@ object LauncherBackupManager {
             val obj = arr.optJSONObject(i) ?: continue
             val provider = obj.optString("providerComponent")
             if (provider.isBlank()) continue
+            val h = obj.optInt("heightDp", 180).coerceIn(72, 520)
             add(
                 PinnedWidgetEntry(
                     appWidgetId = obj.optInt("appWidgetId", -1),
                     providerComponent = provider,
                     label = obj.optString("label", "Widget"),
-                    heightDp = obj.optInt("heightDp", 180).coerceIn(96, 360),
+                    heightDp = h,
                     paneIndex = obj.optInt("paneIndex", 0).coerceIn(0, 1),
                     spanFullWidth = obj.optBoolean("spanFullWidth", false),
                     pageIndex = obj.optInt("pageIndex", 0).coerceAtLeast(0),
                     placeAtBottom = obj.optBoolean("placeAtBottom", false),
+                    spanCols = obj.optInt("spanCols", 4).coerceIn(1, 8),
+                    spanRows = obj.optInt("spanRows", ((h + 40) / 88).coerceIn(1, 5)).coerceIn(1, 5),
                 ),
             )
         }

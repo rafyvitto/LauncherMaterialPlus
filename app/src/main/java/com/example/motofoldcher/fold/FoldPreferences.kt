@@ -397,6 +397,46 @@ enum class ColorStyleOption(
     }
 }
 
+/** Background material style for the Dock and App Drawer surfaces. */
+enum class SurfaceStyleOption(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    MATCH_THEME("match_theme", "Match Theme", "Follows your active Material 3 or Liquid Glass style"),
+    SOLID("solid", "Solid", "Opaque clean surface with crisp contrast"),
+    FROSTED_GLASS("frosted_glass", "Frosted Glass", "Translucent glass backdrop with specular edge"),
+    TRANSPARENT("transparent", "Transparent", "No container backdrop, icons float over wallpaper"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SurfaceStyleOption = entries.find { it.key == key } ?: MATCH_THEME
+    }
+}
+
+/** Custom background color swatch for the Dock and App Drawer. */
+enum class SurfaceTintOption(
+    val key: String,
+    val label: String,
+    val previewColorArgb: Long,
+) {
+    THEME_SURFACE("theme_surface", "Theme Surface", 0x00000000L),
+    PRIMARY_CONTAINER("primary_container", "Accent Tint", 0x00000001L),
+    SECONDARY_CONTAINER("secondary_container", "Secondary Tint", 0x00000002L),
+    PURE_BLACK("pure_black", "Pure Black", 0xFF000000L),
+    CHARCOAL("charcoal", "Charcoal", 0xFF1A1C20L),
+    WARM_CREAM("warm_cream", "Warm Cream", 0xFFF5EFE6L),
+    FROST_WHITE("frost_white", "Frost White", 0xFFFFFFFFL),
+    NAVY("navy", "Midnight Navy", 0xFF121C34L),
+    FOREST("forest", "Deep Forest", 0xFF13261CL),
+    TERRACOTTA("terracotta", "Warm Clay", 0xFF3E241BL),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SurfaceTintOption = entries.find { it.key == key } ?: THEME_SURFACE
+    }
+}
+
 /** Persisted Android AppWidget instance pinned to the launcher home screen. */
 data class PinnedWidgetEntry(
     val appWidgetId: Int,
@@ -407,9 +447,11 @@ data class PinnedWidgetEntry(
     val spanFullWidth: Boolean = false,
     val pageIndex: Int = 0,
     val placeAtBottom: Boolean = false,
+    val spanCols: Int = 4,
+    val spanRows: Int = 2,
 ) {
     fun encode(): String =
-        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom"
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -421,15 +463,19 @@ data class PinnedWidgetEntry(
             val full = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false
             val page = parts.getOrNull(6)?.toIntOrNull() ?: 0
             val bottom = parts.getOrNull(7)?.toBooleanStrictOrNull() ?: false
+            val cols = parts.getOrNull(8)?.toIntOrNull() ?: if (full) 4 else 4
+            val rows = parts.getOrNull(9)?.toIntOrNull() ?: ((h + 40) / 88).coerceIn(1, 5)
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
                 label = parts[2],
-                heightDp = h.coerceIn(96, 360),
+                heightDp = h.coerceIn(72, 520),
                 paneIndex = pane.coerceIn(0, 1),
                 spanFullWidth = full,
                 pageIndex = page.coerceAtLeast(0),
                 placeAtBottom = bottom,
+                spanCols = cols.coerceIn(1, 8),
+                spanRows = rows.coerceIn(1, 5),
             )
         }
     }
@@ -495,11 +541,17 @@ object PrefKeys {
     val SHOW_DOCK = booleanPreferencesKey("lc_show_dock")
     val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("lc_show_dock_bg")
     val COVER_DOCK_SLOTS = intPreferencesKey("lc_cover_dock_slots")
+    val DOCK_SURFACE_STYLE = stringPreferencesKey("lc_dock_surface_style")
+    val DOCK_BG_COLOR = stringPreferencesKey("lc_dock_bg_color")
+    val DOCK_BG_ALPHA = floatPreferencesKey("lc_dock_bg_alpha")
 
     val DRAWER_SHOW_SUGGESTIONS = booleanPreferencesKey("lc_drawer_suggestions")
     val DRAWER_SEARCH_BOTTOM = booleanPreferencesKey("lc_drawer_search_bottom")
-    val DRAWER_FAST_SCROLLER = booleanPreferencesKey("lc_drawer_fast_scroller")
+    val DRAWER_FAST_SCROLLER = booleanPreferencesKey("lc_drawer_az_rail")
     val DRAWER_COLUMNS_EXPANDED = intPreferencesKey("lc_drawer_cols_expanded")
+    val DRAWER_SURFACE_STYLE = stringPreferencesKey("lc_drawer_surface_style")
+    val DRAWER_BG_COLOR = stringPreferencesKey("lc_drawer_bg_color")
+    val DRAWER_BG_ALPHA = floatPreferencesKey("lc_drawer_bg_alpha")
     val HIDDEN_PACKAGES = stringSetPreferencesKey("lc_hidden_packages")
     val RECENT_PACKAGES = stringPreferencesKey("lc_recent_packages")
 
@@ -563,11 +615,17 @@ data class LauncherSettings(
     val showDock: Boolean = true,
     val showDockBackground: Boolean = false,
     val coverDockSlots: Int = 5,
+    val dockSurfaceStyle: SurfaceStyleOption = SurfaceStyleOption.MATCH_THEME,
+    val dockBackgroundColor: SurfaceTintOption = SurfaceTintOption.THEME_SURFACE,
+    val dockBackgroundAlpha: Float = 0.86f,
     // App drawer
     val drawerShowSuggestions: Boolean = true,
     val drawerSearchAtBottom: Boolean = false,
-    val drawerShowFastScroller: Boolean = true,
+    val drawerShowFastScroller: Boolean = false,
     val drawerExpandedColumns: Int = 6,
+    val drawerSurfaceStyle: SurfaceStyleOption = SurfaceStyleOption.MATCH_THEME,
+    val drawerBackgroundColor: SurfaceTintOption = SurfaceTintOption.THEME_SURFACE,
+    val drawerBackgroundAlpha: Float = 0.96f,
     val hiddenPackages: Set<String> = emptySet(),
     val recentPackages: List<String> = emptyList(),
     // Gestures & App Pair
@@ -693,10 +751,16 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             showDock = prefs[PrefKeys.SHOW_DOCK] ?: true,
             showDockBackground = prefs[PrefKeys.SHOW_DOCK_BACKGROUND] ?: false,
             coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 5).coerceIn(3, 5),
+            dockSurfaceStyle = SurfaceStyleOption.fromKey(prefs[PrefKeys.DOCK_SURFACE_STYLE]),
+            dockBackgroundColor = SurfaceTintOption.fromKey(prefs[PrefKeys.DOCK_BG_COLOR]),
+            dockBackgroundAlpha = (prefs[PrefKeys.DOCK_BG_ALPHA] ?: 0.86f).coerceIn(0.15f, 1f),
             drawerShowSuggestions = prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] ?: true,
             drawerSearchAtBottom = prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] ?: false,
-            drawerShowFastScroller = prefs[PrefKeys.DRAWER_FAST_SCROLLER] ?: true,
+            drawerShowFastScroller = prefs[PrefKeys.DRAWER_FAST_SCROLLER] ?: false,
             drawerExpandedColumns = (prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] ?: 6).coerceIn(5, 8),
+            drawerSurfaceStyle = SurfaceStyleOption.fromKey(prefs[PrefKeys.DRAWER_SURFACE_STYLE]),
+            drawerBackgroundColor = SurfaceTintOption.fromKey(prefs[PrefKeys.DRAWER_BG_COLOR]),
+            drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.96f).coerceIn(0.25f, 1f),
             hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
             recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
             swipeDownAction = SwipeDownAction.fromKey(prefs[PrefKeys.SWIPE_DOWN_ACTION]),
@@ -766,11 +830,17 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.SHOW_DOCK] = updated.showDock
         prefs[PrefKeys.SHOW_DOCK_BACKGROUND] = updated.showDockBackground
         prefs[PrefKeys.COVER_DOCK_SLOTS] = updated.coverDockSlots
+        prefs[PrefKeys.DOCK_SURFACE_STYLE] = updated.dockSurfaceStyle.key
+        prefs[PrefKeys.DOCK_BG_COLOR] = updated.dockBackgroundColor.key
+        prefs[PrefKeys.DOCK_BG_ALPHA] = updated.dockBackgroundAlpha
 
         prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] = updated.drawerShowSuggestions
         prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] = updated.drawerSearchAtBottom
         prefs[PrefKeys.DRAWER_FAST_SCROLLER] = updated.drawerShowFastScroller
         prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] = updated.drawerExpandedColumns
+        prefs[PrefKeys.DRAWER_SURFACE_STYLE] = updated.drawerSurfaceStyle.key
+        prefs[PrefKeys.DRAWER_BG_COLOR] = updated.drawerBackgroundColor.key
+        prefs[PrefKeys.DRAWER_BG_ALPHA] = updated.drawerBackgroundAlpha
         prefs[PrefKeys.HIDDEN_PACKAGES] = updated.hiddenPackages
         prefs[PrefKeys.RECENT_PACKAGES] = encodePackageList(updated.recentPackages.take(8))
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import com.rafyvitto.MotoFoldcher.ui.fold.AvailableWidgetItem
 
 /**
  * Pure reorder utilities for movable home icons (including across pages / new page),
@@ -123,6 +124,7 @@ class HomeDragState {
 
     var draggingWidgetId by mutableStateOf<Int?>(null)
     var draggingWidgetLabel by mutableStateOf<String>("")
+    var draggingPickerWidget by mutableStateOf<AvailableWidgetItem?>(null)
 
     var pointerInRoot by mutableStateOf(Offset.Zero)
     var hoveredTargetPkg by mutableStateOf<String?>(null)
@@ -141,7 +143,7 @@ class HomeDragState {
     var workspaceBounds by mutableStateOf<Rect?>(null)
 
     val isDraggingAnything: Boolean
-        get() = draggingPkg != null || draggingWidgetId != null
+        get() = draggingPkg != null || draggingWidgetId != null || draggingPickerWidget != null
 
     fun startDrag(
         packageName: String,
@@ -151,6 +153,7 @@ class HomeDragState {
         startPosInRoot: Offset,
     ) {
         draggingWidgetId = null
+        draggingPickerWidget = null
         draggingPkg = packageName
         draggingFromDock = fromDock
         draggingFromDrawer = fromDrawer
@@ -167,8 +170,23 @@ class HomeDragState {
         startPosInRoot: Offset,
     ) {
         draggingPkg = null
+        draggingPickerWidget = null
         draggingWidgetId = widgetId
         draggingWidgetLabel = label
+        draggingInUnfolded = unfolded
+        pointerInRoot = startPosInRoot
+        updatePointer(startPosInRoot)
+    }
+
+    fun startPickerWidgetDrag(
+        widget: AvailableWidgetItem,
+        unfolded: Boolean,
+        startPosInRoot: Offset,
+    ) {
+        draggingPkg = null
+        draggingWidgetId = null
+        draggingPickerWidget = widget
+        draggingWidgetLabel = widget.label
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         updatePointer(startPosInRoot)
@@ -216,6 +234,7 @@ class HomeDragState {
         draggingFromDrawer = false
         draggingWidgetId = null
         draggingWidgetLabel = ""
+        draggingPickerWidget = null
         hoveredTargetPkg = null
         hoveredOverDock = false
     }

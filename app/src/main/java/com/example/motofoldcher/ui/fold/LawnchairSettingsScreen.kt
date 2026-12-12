@@ -98,6 +98,10 @@ import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
+import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
+import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
+import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
@@ -1147,10 +1151,55 @@ private fun DockSettingsContent(
         )
         SwitchPreferenceRow(
             title = "Dock background panel",
-            subtitle = "Show Liquid Glass / Expressive pill behind dock icons",
-            checked = settings.showDockBackground,
-            onCheckedChange = { checked -> onUpdate { it.copy(showDockBackground = checked) } },
+            subtitle = "Show a styled backdrop behind dock icons",
+            checked = settings.showDockBackground || settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME,
+            onCheckedChange = { checked ->
+                onUpdate {
+                    it.copy(
+                        showDockBackground = checked,
+                        dockSurfaceStyle = if (checked && it.dockSurfaceStyle == SurfaceStyleOption.TRANSPARENT) {
+                            SurfaceStyleOption.MATCH_THEME
+                        } else if (!checked) {
+                            SurfaceStyleOption.TRANSPARENT
+                        } else {
+                            it.dockSurfaceStyle
+                        },
+                    )
+                }
+            },
         )
+        SurfaceAppearanceSection(
+            sectionTitle = "Dock background style & color",
+            selectedStyle = settings.dockSurfaceStyle,
+            selectedTint = settings.dockBackgroundColor,
+            alpha = settings.dockBackgroundAlpha,
+            alphaRange = 0.15f..1f,
+            onSelectStyle = { style ->
+                onUpdate {
+                    it.copy(
+                        dockSurfaceStyle = style,
+                        showDockBackground = style != SurfaceStyleOption.TRANSPARENT,
+                    )
+                }
+            },
+            onSelectTint = { tint ->
+                onUpdate {
+                    it.copy(
+                        dockBackgroundColor = tint,
+                        showDockBackground = if (tint != SurfaceTintOption.THEME_SURFACE) true else it.showDockBackground,
+                        dockSurfaceStyle = if (tint != SurfaceTintOption.THEME_SURFACE && it.dockSurfaceStyle == SurfaceStyleOption.TRANSPARENT) {
+                            SurfaceStyleOption.SOLID
+                        } else {
+                            it.dockSurfaceStyle
+                        },
+                    )
+                }
+            },
+            onAlphaChange = { value ->
+                onUpdate { it.copy(dockBackgroundAlpha = value) }
+            },
+        )
+        HorizontalDivider()
         Column {
             Text("Cover dock icon slots: ${settings.coverDockSlots}", style = MaterialTheme.typography.bodyMedium)
             Slider(
@@ -1182,6 +1231,17 @@ private fun AppDrawerSettingsContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        SurfaceAppearanceSection(
+            sectionTitle = "App drawer background style & color",
+            selectedStyle = settings.drawerSurfaceStyle,
+            selectedTint = settings.drawerBackgroundColor,
+            alpha = settings.drawerBackgroundAlpha,
+            alphaRange = 0.25f..1f,
+            onSelectStyle = { style -> onUpdate { it.copy(drawerSurfaceStyle = style) } },
+            onSelectTint = { tint -> onUpdate { it.copy(drawerBackgroundColor = tint) } },
+            onAlphaChange = { value -> onUpdate { it.copy(drawerBackgroundAlpha = value) } },
+        )
+        HorizontalDivider()
         SwitchPreferenceRow(
             title = "App suggestions",
             subtitle = "Show recent and suggested apps at the top of the drawer",
@@ -1416,6 +1476,133 @@ internal fun RadioOptionRow(
             RadioButton(selected = selected, onClick = onClick)
             Spacer(modifier = Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SurfaceAppearanceSection(
+    sectionTitle: String,
+    selectedStyle: SurfaceStyleOption,
+    selectedTint: SurfaceTintOption,
+    alpha: Float,
+    alphaRange: ClosedFloatingPointRange<Float>,
+    onSelectStyle: (SurfaceStyleOption) -> Unit,
+    onSelectTint: (SurfaceTintOption) -> Unit,
+    onAlphaChange: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = sectionTitle,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+        )
+
+        SurfaceStyleOption.entries.forEach { style ->
+            val selected = selectedStyle == style
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectStyle(style) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(style.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            style.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(selected = selected, onClick = { onSelectStyle(style) })
+                }
+            }
+        }
+
+        if (selectedStyle != SurfaceStyleOption.TRANSPARENT) {
+            Text(
+                text = "Background color — ${selectedTint.label}",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                SurfaceTintOption.entries.forEach { tint ->
+                    val swatchColor = resolveCustomSurfaceColor(
+                        tint = tint,
+                        fallback = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    )
+                    val isSelected = selectedTint == tint
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(64.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onSelectTint(tint) }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = tint.label,
+                                    tint = contentColorForSurface(swatchColor),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = tint.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Column {
+                Text(
+                    text = "Background opacity: ${(alpha * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Slider(
+                    value = alpha.coerceIn(alphaRange.start, alphaRange.endInclusive),
+                    onValueChange = onAlphaChange,
+                    valueRange = alphaRange,
+                )
+            }
         }
     }
 }

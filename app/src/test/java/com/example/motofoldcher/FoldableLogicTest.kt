@@ -25,6 +25,8 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
+import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -469,5 +471,87 @@ class FoldableLogicTest {
         assertTrue(restored.lockDesktop)
         assertFalse(restored.showLabels)
         assertEquals(DarkThemeOption.DARK, restored.darkTheme)
+    }
+
+    @Test
+    fun foldDockLayout_arrangeHorizontal_preservesAllItemsWithoutDuplicatesWhenPartiallyFilled() {
+        val layout = FoldDockLayout(
+            coverIcons = 5,
+            dockIcons = 8,
+            isMovingHalfLeft = true,
+            isSide = false,
+        )
+        // 6 items in an 8-slot dock (common after pinning a new app to a 5-slot cover dock!)
+        val items = listOf("new_pinned", "phone", "messages", "browser", "camera", "extra1")
+        val arranged = layout.arrangeHorizontal(items)
+        assertEquals(items.size, arranged.size)
+        assertEquals(items.toSet(), arranged.toSet())
+        // Cover items stay in order on the right, extra item sits on the moving left half
+        assertEquals("extra1", arranged.first())
+        assertEquals(listOf("new_pinned", "phone", "messages", "browser", "camera"), arranged.drop(1))
+    }
+
+    @Test
+    fun pinnedWidgetEntry_roundTripsGridSpansAndDecodesLegacyFormats() {
+        val entry = PinnedWidgetEntry(
+            appWidgetId = 42,
+            providerComponent = "com.example/.ClockWidget",
+            label = "Clock",
+            heightDp = 264,
+            paneIndex = 1,
+            spanFullWidth = false,
+            pageIndex = 2,
+            placeAtBottom = true,
+            spanCols = 3,
+            spanRows = 3,
+        )
+        val decoded = PinnedWidgetEntry.decode(entry.encode())
+        assertNotNull(decoded)
+        assertEquals(entry, decoded)
+
+        // Legacy 8-field format still decodes cleanly with sensible default spans
+        val legacyDecoded = PinnedWidgetEntry.decode("7|com.a/.W|Weather|180|0|false|1|false")
+        assertNotNull(legacyDecoded)
+        assertEquals(7, legacyDecoded!!.appWidgetId)
+        assertEquals(4, legacyDecoded.spanCols)
+        assertEquals(2, legacyDecoded.spanRows)
+    }
+
+    @Test
+    fun surfaceStyleAndTint_roundTripAndHideAZRailByDefault() {
+        assertFalse(LauncherSettings().drawerShowFastScroller)
+        SurfaceStyleOption.entries.forEach {
+            assertEquals(it, SurfaceStyleOption.fromKey(it.key))
+        }
+        SurfaceTintOption.entries.forEach {
+            assertEquals(it, SurfaceTintOption.fromKey(it.key))
+        }
+
+        val styled = LauncherSettings(
+            dockSurfaceStyle = SurfaceStyleOption.FROSTED_GLASS,
+            dockBackgroundColor = SurfaceTintOption.NAVY,
+            dockBackgroundAlpha = 0.72f,
+            drawerSurfaceStyle = SurfaceStyleOption.SOLID,
+            drawerBackgroundColor = SurfaceTintOption.CHARCOAL,
+            drawerBackgroundAlpha = 0.94f,
+            pinnedWidgets = listOf(
+                PinnedWidgetEntry(99, "com.w/.W", "Calendar", heightDp = 240, spanCols = 2, spanRows = 3),
+            ),
+        )
+        val settingsJson = LauncherBackupManager.encodeSettingsJson(styled)
+        val restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), settingsJson)
+        assertEquals(SurfaceStyleOption.FROSTED_GLASS, restored.dockSurfaceStyle)
+        assertEquals(SurfaceTintOption.NAVY, restored.dockBackgroundColor)
+        assertEquals(0.72f, restored.dockBackgroundAlpha, 0.01f)
+        assertEquals(SurfaceStyleOption.SOLID, restored.drawerSurfaceStyle)
+        assertEquals(SurfaceTintOption.CHARCOAL, restored.drawerBackgroundColor)
+        assertEquals(0.94f, restored.drawerBackgroundAlpha, 0.01f)
+
+        val widgetsRestored = LauncherBackupManager.decodeWidgetsJson(
+            LauncherBackupManager.encodeWidgetsJson(styled.pinnedWidgets),
+        )
+        assertEquals(1, widgetsRestored.size)
+        assertEquals(2, widgetsRestored[0].spanCols)
+        assertEquals(3, widgetsRestored[0].spanRows)
     }
 }

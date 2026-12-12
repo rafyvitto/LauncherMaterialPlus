@@ -132,14 +132,18 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
+import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.foldFixedHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldMovingHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldWaveItemEffect
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
+import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
+import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -646,6 +650,10 @@ fun LawnchairWorkspace(
     onExitOverview: () -> Unit = {},
     onLaunchAppPair: () -> Unit = {},
     onOpenSearchSettings: (() -> Unit)? = null,
+    resizingWidgetId: Int? = null,
+    onStartResizeWidget: (Int) -> Unit = {},
+    onFinishResizeWidget: () -> Unit = {},
+    onResizeWidgetGrid: (Int, Int, Int, Int) -> Unit = { id, _, _, h -> onResizeWidget(id, h) },
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -774,6 +782,10 @@ fun LawnchairWorkspace(
     val frameShape = RoundedCornerShape(spec.cardRadius)
     val overviewBorder = if (isOverviewMode) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null
     val overviewBg = if (isOverviewMode) Color.White.copy(alpha = 0.08f) else Color.Transparent
+    val isDraggingWidget = dragState.draggingWidgetId != null || dragState.draggingPickerWidget != null
+    val workspaceHeightDp = dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
+    val maxGridRows = 5
+    val cellRowHeightDp = ((workspaceHeightDp - 24f) / maxGridRows).toInt().coerceIn(72, 118)
 
     val overviewFrameModifier = Modifier
         .onGloballyPositioned { coords -> dragState.workspaceBounds = coords.boundsInRoot() }
@@ -807,12 +819,12 @@ fun LawnchairWorkspace(
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         if (pageIndex >= coverPages.size) {
-                            NewPageDropZone(isWidget = dragState.draggingWidgetId != null)
+                            NewPageDropZone(isWidget = isDraggingWidget)
                         } else {
                             val pageWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIndex }
                             val topWidgets = pageWidgets.filterNot { it.placeAtBottom }
                             val bottomWidgets = pageWidgets.filter { it.placeAtBottom }
-                            val showWidgetGuides = dragState.draggingWidgetId != null
+                            val showWidgetGuides = isDraggingWidget
 
                             Box(modifier = Modifier.fillMaxSize()) {
                                 Column(modifier = Modifier.fillMaxSize()) {
@@ -841,6 +853,13 @@ fun LawnchairWorkspace(
                                                     onSwapPane = {},
                                                     onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                                                     onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                                    maxCols = settings.coverColumns,
+                                                    maxRows = maxGridRows,
+                                                    cellRowHeightDp = cellRowHeightDp,
+                                                    isResizing = resizingWidgetId == widget.appWidgetId,
+                                                    onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                                                    onFinishResize = onFinishResizeWidget,
+                                                    onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                                                 )
                                             }
                                         }
@@ -889,6 +908,13 @@ fun LawnchairWorkspace(
                                                     onSwapPane = {},
                                                     onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                                                     onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                                    maxCols = settings.coverColumns,
+                                                    maxRows = maxGridRows,
+                                                    cellRowHeightDp = cellRowHeightDp,
+                                                    isResizing = resizingWidgetId == widget.appWidgetId,
+                                                    onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                                                    onFinishResize = onFinishResizeWidget,
+                                                    onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                                                 )
                                             }
                                         }
@@ -955,6 +981,13 @@ fun LawnchairWorkspace(
                                     onSwapPane = {},
                                     onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                                     onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                    maxCols = settings.coverColumns,
+                                    maxRows = maxGridRows,
+                                    cellRowHeightDp = cellRowHeightDp,
+                                    isResizing = resizingWidgetId == widget.appWidgetId,
+                                    onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                                    onFinishResize = onFinishResizeWidget,
+                                    onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                                     modifier = Modifier.padding(bottom = 8.dp),
                                 )
                             }
@@ -995,6 +1028,13 @@ fun LawnchairWorkspace(
                                     onSwapPane = {},
                                     onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                                     onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                    maxCols = settings.coverColumns,
+                                    maxRows = maxGridRows,
+                                    cellRowHeightDp = cellRowHeightDp,
+                                    isResizing = resizingWidgetId == widget.appWidgetId,
+                                    onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                                    onFinishResize = onFinishResizeWidget,
+                                    onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                                     modifier = Modifier.padding(top = 8.dp),
                                 )
                             }
@@ -1039,7 +1079,7 @@ fun LawnchairWorkspace(
                                 modifier = Modifier.fillMaxSize(),
                             ) { pageIdx ->
                                 if (pageIdx >= expandedPages.size) {
-                                    NewPageDropZone(isWidget = dragState.draggingWidgetId != null)
+                                    NewPageDropZone(isWidget = isDraggingWidget)
                                 } else {
                                     val pageApps = expandedPages[pageIdx]
                                     val orderedApps = remember(pageApps, isEvenEnd) {
@@ -1080,6 +1120,13 @@ fun LawnchairWorkspace(
                                                         onSwapPane = {},
                                                         onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                                                         onRemove = { onRemoveWidget(widget.appWidgetId) },
+                                                        maxCols = totalCols,
+                                                        maxRows = maxGridRows,
+                                                        cellRowHeightDp = cellRowHeightDp,
+                                                        isResizing = resizingWidgetId == widget.appWidgetId,
+                                                        onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                                                        onFinishResize = onFinishResizeWidget,
+                                                        onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                                                         modifier = Modifier.weight(1f),
                                                     )
                                                 }
@@ -1171,7 +1218,7 @@ fun LawnchairWorkspace(
                             modifier = Modifier.weight(1f),
                         ) { spreadIdx ->
                             if (spreadIdx >= baseSpreadCount) {
-                                NewPageDropZone(isWidget = dragState.draggingWidgetId != null)
+                                NewPageDropZone(isWidget = isDraggingWidget)
                             } else {
                                 val basePage = spreadIdx * 2
                                 val (leftPageIdx, rightPageIdx) = FoldPagePairs.orderedPair(
@@ -1222,6 +1269,12 @@ fun LawnchairWorkspace(
                                         onSwapWidgetPane = onSwapWidgetPane,
                                         onResizeWidget = onResizeWidget,
                                         onRemoveWidget = onRemoveWidget,
+                                        maxGridRows = maxGridRows,
+                                        cellRowHeightDp = cellRowHeightDp,
+                                        resizingWidgetId = resizingWidgetId,
+                                        onStartResizeWidget = onStartResizeWidget,
+                                        onFinishResizeWidget = onFinishResizeWidget,
+                                        onResizeWidgetGrid = onResizeWidgetGrid,
                                         onLaunchApp = { pkg ->
                                             lastTouchedLargePage = leftPageIdx
                                             onLaunchApp(pkg)
@@ -1261,6 +1314,12 @@ fun LawnchairWorkspace(
                                         onSwapWidgetPane = onSwapWidgetPane,
                                         onResizeWidget = onResizeWidget,
                                         onRemoveWidget = onRemoveWidget,
+                                        maxGridRows = maxGridRows,
+                                        cellRowHeightDp = cellRowHeightDp,
+                                        resizingWidgetId = resizingWidgetId,
+                                        onStartResizeWidget = onStartResizeWidget,
+                                        onFinishResizeWidget = onFinishResizeWidget,
+                                        onResizeWidgetGrid = onResizeWidgetGrid,
                                         onLaunchApp = { pkg ->
                                             lastTouchedLargePage = rightPageIdx
                                             onLaunchApp(pkg)
@@ -1332,6 +1391,12 @@ private fun UnfoldedSplitPane(
     onSwapWidgetPane: (Int) -> Unit,
     onResizeWidget: (Int, Int) -> Unit,
     onRemoveWidget: (Int) -> Unit,
+    maxGridRows: Int,
+    cellRowHeightDp: Int,
+    resizingWidgetId: Int?,
+    onStartResizeWidget: (Int) -> Unit,
+    onFinishResizeWidget: () -> Unit,
+    onResizeWidgetGrid: (Int, Int, Int, Int) -> Unit,
     onLaunchApp: (String) -> Unit,
     onShowMenu: (AppInfo) -> Unit,
     onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
@@ -1342,7 +1407,8 @@ private fun UnfoldedSplitPane(
     modifier: Modifier = Modifier,
 ) {
     val spec = LocalThemeSpec.current
-    val isHoveredWidgetPane = dragState.draggingWidgetId != null && dragState.hoveredPaneIndex == paneIndex
+    val isDraggingWidget = dragState.draggingWidgetId != null || dragState.draggingPickerWidget != null
+    val isHoveredWidgetPane = isDraggingWidget && dragState.hoveredPaneIndex == paneIndex
     Surface(
         modifier = modifier
             .then(paneModifier)
@@ -1379,6 +1445,13 @@ private fun UnfoldedSplitPane(
                         onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
                         onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                         onRemove = { onRemoveWidget(widget.appWidgetId) },
+                        maxCols = settings.unfoldedColumns,
+                        maxRows = maxGridRows,
+                        cellRowHeightDp = cellRowHeightDp,
+                        isResizing = resizingWidgetId == widget.appWidgetId,
+                        onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                        onFinishResize = onFinishResizeWidget,
+                        onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
                 }
@@ -1422,6 +1495,13 @@ private fun UnfoldedSplitPane(
                         onSwapPane = { onSwapWidgetPane(widget.appWidgetId) },
                         onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
                         onRemove = { onRemoveWidget(widget.appWidgetId) },
+                        maxCols = settings.unfoldedColumns,
+                        maxRows = maxGridRows,
+                        cellRowHeightDp = cellRowHeightDp,
+                        isResizing = resizingWidgetId == widget.appWidgetId,
+                        onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                        onFinishResize = onFinishResizeWidget,
+                        onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
@@ -1639,7 +1719,8 @@ fun LawnchairDock(
     onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
     onToggleDockPin: (String) -> Unit,
 ) {
-    if (!settings.showDock) return
+    val isDraggingApp = dragState.draggingPkg != null
+    if (!settings.showDock && !isDraggingApp) return
     if (screenState.isLargeScreen && settings.dockMode == FoldDockMode.SIDE) return
 
     val spec = LocalThemeSpec.current
@@ -1670,79 +1751,114 @@ fun LawnchairDock(
     }
 
     val dockShape = RoundedCornerShape(spec.dockRadius)
-    val showDockPanel = settings.showDockBackground && !spec.lite
-    val isDraggingApp = dragState.draggingPkg != null
     val isDockDropHovered = isDraggingApp && dragState.hoveredOverDock
 
-    val content: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .padding(vertical = 6.dp, horizontal = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val totalSlots = visibleApps.size.coerceAtLeast(1)
-            val canDragDock = settings.allowMovableItems && !settings.lockDesktop
-            if (visibleApps.isEmpty()) {
-                Text(
-                    text = if (isDraggingApp) "Drop app to pin to dock" else "",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            } else {
-                visibleApps.forEachIndexed { index, app ->
-                    val normX = (index + 0.5f) / totalSlots
-                    val isDragged = dragState.draggingPkg == app.packageName
-                    val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && dragState.hoveredOverDock
+    val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
+        settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE
+    val showDockPanel = settings.dockSurfaceStyle != SurfaceStyleOption.TRANSPARENT &&
+        (settings.showDockBackground || hasCustomDockStyle)
 
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .onGloballyPositioned { coords ->
-                                dragState.dockItemBounds[app.packageName] = coords.boundsInRoot()
-                            }
-                            .draggableTilePointer(
-                                packageName = app.packageName,
-                                fromDock = true,
-                                inUnfolded = screenState.isLargeScreen,
-                                canDrag = canDragDock,
-                                dragHapticsEnabled = settings.dragHapticsEnabled,
-                                haptics = haptics,
-                                boundsLookup = { dragState.dockItemBounds[app.packageName] },
-                                dragState = dragState,
-                                onTap = { onAppClick(app.packageName) },
-                                onShowMenu = { menuApp = app },
-                                onDrop = { target, toDock ->
-                                    val resolvedToDock = toDock || dragState.dockContainerBounds == null
-                                    onDropAppMove(app.packageName, target, activeHomePage, true, resolvedToDock, screenState.isLargeScreen)
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        FastAppIconTile(
-                            app = app,
-                            iconSizeDp = settings.iconSizeDp,
-                            iconShape = settings.iconShape,
-                            showLabel = false,
-                            onWallpaper = true,
-                            onClick = {},
-                            onLongClick = null,
-                            interactive = false,
-                            iconPackMode = settings.iconPackMode,
-                            customIconPackPackage = settings.customIconPackPackage,
+    val defaultDockBase = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer
+    val dockBaseColor = resolveCustomSurfaceColor(settings.dockBackgroundColor, fallback = defaultDockBase)
+    val dockResolvedColor = when (settings.dockSurfaceStyle) {
+        SurfaceStyleOption.MATCH_THEME -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.25f, 1f))
+        SurfaceStyleOption.SOLID -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.82f, 1f))
+        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = (settings.dockBackgroundAlpha * 0.65f).coerceIn(0.24f, 0.78f))
+        SurfaceStyleOption.TRANSPARENT -> Color.Transparent
+    }
+    val dockContentColor = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE) {
+        contentColorForSurface(dockBaseColor)
+    } else {
+        if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface
+    }
+
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (isDraggingApp && !dragState.draggingFromDock) {
+                Text(
+                    text = if (isDockDropHovered) "Release to pin to Dock" else "Drop here to add to Dock",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isDockDropHovered) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        Color.White
+                    },
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 68.dp)
+                    .padding(vertical = 6.dp, horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val totalSlots = visibleApps.size.coerceAtLeast(1)
+                val canDragDock = settings.allowMovableItems && !settings.lockDesktop
+                if (visibleApps.isEmpty()) {
+                    Text(
+                        text = if (isDraggingApp) "Drop app to pin to dock" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                } else {
+                    visibleApps.forEachIndexed { index, app ->
+                        val normX = (index + 0.5f) / totalSlots
+                        val isDragged = dragState.draggingPkg == app.packageName
+                        val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && dragState.hoveredOverDock
+
+                        Box(
                             modifier = Modifier
-                                .foldWaveItemEffect(transition, normX)
-                                .alpha(if (isDragged) 0.25f else 1f)
-                                .then(
-                                    if (isHoveredTarget) {
-                                        Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                    } else {
-                                        Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    dragState.dockItemBounds[app.packageName] = coords.boundsInRoot()
+                                }
+                                .draggableTilePointer(
+                                    packageName = app.packageName,
+                                    fromDock = true,
+                                    inUnfolded = screenState.isLargeScreen,
+                                    canDrag = canDragDock,
+                                    dragHapticsEnabled = settings.dragHapticsEnabled,
+                                    haptics = haptics,
+                                    boundsLookup = { dragState.dockItemBounds[app.packageName] },
+                                    dragState = dragState,
+                                    onTap = { onAppClick(app.packageName) },
+                                    onShowMenu = { menuApp = app },
+                                    onDrop = { target, toDock ->
+                                        val resolvedToDock = toDock || dragState.dockContainerBounds == null
+                                        onDropAppMove(app.packageName, target, activeHomePage, true, resolvedToDock, screenState.isLargeScreen)
                                     },
                                 ),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            FastAppIconTile(
+                                app = app,
+                                iconSizeDp = settings.iconSizeDp,
+                                iconShape = settings.iconShape,
+                                showLabel = false,
+                                onWallpaper = true,
+                                onClick = {},
+                                onLongClick = null,
+                                interactive = false,
+                                iconPackMode = settings.iconPackMode,
+                                customIconPackPackage = settings.customIconPackPackage,
+                                modifier = Modifier
+                                    .foldWaveItemEffect(transition, normX)
+                                    .alpha(if (isDragged) 0.25f else 1f)
+                                    .then(
+                                        if (isHoveredTarget) {
+                                            Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                        }
                     }
                 }
             }
@@ -1761,9 +1877,9 @@ fun LawnchairDock(
                         .clip(dockShape)
                         .background(
                             if (isDockDropHovered) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.30f)
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.34f)
                             },
                         )
                         .border(
@@ -1771,7 +1887,7 @@ fun LawnchairDock(
                             color = if (isDockDropHovered) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
                             },
                             shape = dockShape,
                         )
@@ -1781,14 +1897,48 @@ fun LawnchairDock(
             ),
     ) {
         if (showDockPanel && !isDraggingApp) {
-            ThemedPanel(
-                shape = dockShape,
-                settings = settings,
-                expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                content()
+            when (settings.dockSurfaceStyle) {
+                SurfaceStyleOption.FROSTED_GLASS -> {
+                    Surface(
+                        shape = dockShape,
+                        color = dockResolvedColor,
+                        contentColor = dockContentColor,
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassEdge(dockShape, enabled = true, strength = 0.85f, rimAlpha = 0.28f),
+                    ) {
+                        content()
+                    }
+                }
+                SurfaceStyleOption.SOLID -> {
+                    Surface(
+                        shape = dockShape,
+                        color = dockResolvedColor,
+                        contentColor = dockContentColor,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        content()
+                    }
+                }
+                SurfaceStyleOption.MATCH_THEME -> {
+                    ThemedPanel(
+                        shape = dockShape,
+                        settings = settings,
+                        expressiveColor = dockBaseColor,
+                        contentColor = dockContentColor,
+                        alphaOverride = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE || settings.dockBackgroundAlpha < 0.99f) {
+                            settings.dockBackgroundAlpha
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        content()
+                    }
+                }
+                SurfaceStyleOption.TRANSPARENT -> content()
             }
         } else {
             content()
@@ -1836,6 +1986,19 @@ fun LawnchairSideDock(
     val dockShape = RoundedCornerShape(spec.dockRadius)
     val isDockDropHovered = dragState?.draggingPkg != null && dragState.hoveredOverDock
 
+    val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
+        settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE
+    val showDockPanel = settings.dockSurfaceStyle != SurfaceStyleOption.TRANSPARENT &&
+        (settings.showDockBackground || hasCustomDockStyle)
+    val defaultDockBase = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer
+    val dockBaseColor = resolveCustomSurfaceColor(settings.dockBackgroundColor, fallback = defaultDockBase)
+    val dockAlpha = when (settings.dockSurfaceStyle) {
+        SurfaceStyleOption.TRANSPARENT -> 0f
+        SurfaceStyleOption.FROSTED_GLASS -> (settings.dockBackgroundAlpha * 0.65f).coerceIn(0.24f, 0.78f)
+        SurfaceStyleOption.SOLID -> settings.dockBackgroundAlpha.coerceIn(0.82f, 1f)
+        SurfaceStyleOption.MATCH_THEME -> if (showDockPanel) settings.dockBackgroundAlpha else 0f
+    }
+
     Box(
         modifier = modifier
             .width((settings.iconSizeDp + 24f).dp)
@@ -1859,9 +2022,9 @@ fun LawnchairSideDock(
         ThemedPanel(
             shape = dockShape,
             settings = settings,
-            expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-            alphaOverride = if (settings.showDockBackground && !spec.lite) null else 0f,
+            expressiveColor = dockBaseColor,
+            contentColor = contentColorForSurface(dockBaseColor),
+            alphaOverride = if (showDockPanel) dockAlpha else 0f,
             modifier = Modifier.fillMaxHeight(),
         ) {
             Column(
@@ -2051,13 +2214,14 @@ fun DraggingItemOverlay(
         return
     }
 
-    if (dragState.draggingWidgetId != null) {
+    val pickerWidget = dragState.draggingPickerWidget
+    if (dragState.draggingWidgetId != null || pickerWidget != null) {
         val density = LocalDensity.current
-        val halfW = with(density) { 100.dp.toPx() }
-        val halfH = with(density) { 28.dp.toPx() }
+        val halfW = with(density) { 108.dp.toPx() }
+        val halfH = with(density) { 30.dp.toPx() }
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
             tonalElevation = 8.dp,
             border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
             modifier = Modifier
@@ -2067,7 +2231,7 @@ fun DraggingItemOverlay(
                         (dragState.pointerInRoot.y - halfH).roundToInt(),
                     )
                 }
-                .width(200.dp),
+                .width(216.dp),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -2081,17 +2245,18 @@ fun DraggingItemOverlay(
                 )
                 Column {
                     Text(
-                        text = dragState.draggingWidgetLabel,
+                        text = pickerWidget?.label ?: dragState.draggingWidgetLabel,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val spanHint = pickerWidget?.spanText?.let { "$it • " }.orEmpty()
                     Text(
-                        text = if (dragState.hoveredPlaceAtBottom) "Drop: Bottom of page" else "Drop: Top of page",
+                        text = "$spanHint${if (dragState.hoveredPlaceAtBottom) "Drop: Bottom of page" else "Drop: Top of page"}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                     )
                 }
             }

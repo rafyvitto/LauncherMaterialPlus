@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -17,9 +18,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,18 +30,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -49,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -194,6 +200,7 @@ fun ExpressiveFoldableHome(
     var isDrawerOpen by remember { mutableStateOf(false) }
     var isOverviewMode by remember { mutableStateOf(false) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
+    var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
@@ -206,6 +213,7 @@ fun ExpressiveFoldableHome(
             isSettingsOpen = false
             isOverviewMode = false
             isWidgetPickerOpen = false
+            resizingWidgetId = null
         }
     }
 
@@ -214,21 +222,24 @@ fun ExpressiveFoldableHome(
         widgetController.loadWidgetGroupsAsync()
     }
 
-    val addWidget = rememberWidgetAdder(controller = widgetController) { newEntry ->
+    val addWidgetAt = rememberWidgetAdder(controller = widgetController) { newEntry ->
         isWidgetPickerOpen = false
         isOverviewMode = false
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    cur.copy(pinnedWidgets = cur.pinnedWidgets + newEntry.copy(pageIndex = latestActiveHomePage))
+                    cur.copy(pinnedWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId } + newEntry)
                 },
             )
         }
+        Toast.makeText(context, "${newEntry.label} added to page ${newEntry.pageIndex + 1}", Toast.LENGTH_SHORT).show()
     }
 
-    BackHandler(enabled = isDrawerOpen || isOverviewMode) {
+    BackHandler(enabled = isDrawerOpen || isOverviewMode || isWidgetPickerOpen || resizingWidgetId != null) {
         when {
+            resizingWidgetId != null -> resizingWidgetId = null
+            isWidgetPickerOpen -> isWidgetPickerOpen = false
             isDrawerOpen -> isDrawerOpen = false
             isOverviewMode -> isOverviewMode = false
         }
@@ -436,7 +447,31 @@ fun ExpressiveFoldableHome(
         }
     }
 
+    val resizeWidgetGrid: (Int, Int, Int, Int) -> Unit = { widgetId, spanCols, spanRows, heightDp ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    cur.copy(
+                        pinnedWidgets = cur.pinnedWidgets.map {
+                            if (it.appWidgetId == widgetId) {
+                                it.copy(
+                                    spanCols = spanCols.coerceIn(1, 8),
+                                    spanRows = spanRows.coerceIn(1, 5),
+                                    heightDp = heightDp.coerceIn(72, 520),
+                                )
+                            } else {
+                                it
+                            }
+                        },
+                    )
+                },
+            )
+        }
+    }
+
     val removeWidget: (Int) -> Unit = { widgetId ->
+        if (resizingWidgetId == widgetId) resizingWidgetId = null
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
@@ -449,6 +484,9 @@ fun ExpressiveFoldableHome(
 
     val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
         { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
+            if (!fromDock && toDock) {
+                Toast.makeText(context, "Added to dock", Toast.LENGTH_SHORT).show()
+            }
             scope.launch {
                 context.updateLauncherSettings(
                     current = latestSettings,
@@ -501,25 +539,30 @@ fun ExpressiveFoldableHome(
     val latestDrawerOpen by rememberUpdatedState(isDrawerOpen)
     val latestSettingsOpen by rememberUpdatedState(isSettingsOpen)
     val latestOverviewMode by rememberUpdatedState(isOverviewMode)
+    val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
     val latestScreenState by rememberUpdatedState(screenState)
     val latestHandleDropAppMove by rememberUpdatedState(handleDropAppMove)
     val latestDropWidget by rememberUpdatedState(dropWidget)
+    val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
-            // Persistent root gesture handler (keyed on Unit so closing drawer or flipping pages never cancels an active drag!)
+            // Persistent root gesture handler (keyed on Unit so closing drawer/widget picker or flipping pages never cancels an active drag!)
             .pointerInput(Unit) {
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val startPos = down.position
+                    val downTime = SystemClock.uptimeMillis()
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
 
                         // 1. Track & finalize any active app icon drag (from App Drawer, Home, or Dock)
                         if (dragState.draggingPkg != null) {
+                            dragState.updatePointer(change.position)
                             if (!change.pressed) {
                                 change.consume()
                                 val dragged = dragState.draggingPkg!!
@@ -545,12 +588,12 @@ fun ExpressiveFoldableHome(
                                 break
                             }
                             change.consume()
-                            dragState.updatePointer(change.position)
                             continue
                         }
 
-                        // 2. Track & finalize any active widget drag (survives page flips to New Page!)
+                        // 2. Track & finalize any active existing widget drag
                         if (dragState.draggingWidgetId != null) {
+                            dragState.updatePointer(change.position)
                             if (!change.pressed) {
                                 val widgetId = dragState.draggingWidgetId!!
                                 val paneIdx = dragState.hoveredPaneIndex
@@ -567,21 +610,53 @@ fun ExpressiveFoldableHome(
                                 }
                                 break
                             }
-                            dragState.updatePointer(change.position)
                             continue
                         }
 
-                        if (latestDrawerOpen || latestSettingsOpen || latestOverviewMode || !latestSettings.hasCompletedOnboarding) {
+                        // 3. Track & finalize dragging a NEW widget from the Widget Drawer onto Home!
+                        if (dragState.draggingPickerWidget != null) {
+                            dragState.updatePointer(change.position)
+                            if (!change.pressed) {
+                                change.consume()
+                                val item = dragState.draggingPickerWidget!!
+                                val paneIdx = dragState.hoveredPaneIndex
+                                val placeBottom = dragState.hoveredPlaceAtBottom
+                                val isSplitPages = latestScreenState.isLargeScreen &&
+                                    (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
+                                        latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
+                                val resolvedPage = dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
+                                dragState.clear()
+
+                                latestAddWidgetAt(item, resolvedPage, paneIdx, placeBottom)
+                                if (latestSettings.dragHapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                break
+                            }
+                            change.consume()
+                            continue
+                        }
+
+                        if (latestDrawerOpen ||
+                            latestSettingsOpen ||
+                            latestOverviewMode ||
+                            latestWidgetPickerOpen ||
+                            !latestSettings.hasCompletedOnboarding
+                        ) {
                             if (!change.pressed) break
                             continue
                         }
                         if (!change.pressed) break
 
+                        // Only interpret quick swipes (before long-press timeout) as home swipe gestures,
+                        // so dragging an icon downward toward the Dock after a long-press never triggers notifications!
+                        val elapsed = SystemClock.uptimeMillis() - downTime
                         val dx = change.position.x - startPos.x
                         val dy = change.position.y - startPos.y
-                        if (abs(dy) > swipeThresholdPx && abs(dy) > abs(dx) * 1.25f) {
+                        if (elapsed < longPressMs && abs(dy) > swipeThresholdPx && abs(dy) > abs(dx) * 1.25f) {
                             if (dy < 0f) {
                                 isOverviewMode = false
+                                resizingWidgetId = null
                                 isDrawerOpen = true
                             } else {
                                 when (latestSettings.swipeDownAction) {
@@ -599,10 +674,16 @@ fun ExpressiveFoldableHome(
                     }
                 }
             }
-            .pointerInput(settings.doubleTapAction, isOverviewMode) {
+            .pointerInput(settings.doubleTapAction, isOverviewMode, resizingWidgetId) {
                 detectTapGestures(
-                    onTap = { if (isOverviewMode) isOverviewMode = false },
-                    onLongPress = { isOverviewMode = !isOverviewMode },
+                    onTap = {
+                        if (resizingWidgetId != null) resizingWidgetId = null
+                        if (isOverviewMode) isOverviewMode = false
+                    },
+                    onLongPress = {
+                        resizingWidgetId = null
+                        isOverviewMode = !isOverviewMode
+                    },
                     onDoubleTap = {
                         when (settings.doubleTapAction) {
                             DoubleTapAction.APP_DRAWER -> isDrawerOpen = true
@@ -680,6 +761,13 @@ fun ExpressiveFoldableHome(
                             onExitOverview = { isOverviewMode = false },
                             onLaunchAppPair = triggerAppPair,
                             onOpenSearchSettings = openSearchSettings,
+                            resizingWidgetId = resizingWidgetId,
+                            onStartResizeWidget = { id ->
+                                isOverviewMode = false
+                                resizingWidgetId = id
+                            },
+                            onFinishResizeWidget = { resizingWidgetId = null },
+                            onResizeWidgetGrid = resizeWidgetGrid,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -731,6 +819,13 @@ fun ExpressiveFoldableHome(
                             onExitOverview = { isOverviewMode = false },
                             onLaunchAppPair = triggerAppPair,
                             onOpenSearchSettings = openSearchSettings,
+                            resizingWidgetId = resizingWidgetId,
+                            onStartResizeWidget = { id ->
+                                isOverviewMode = false
+                                resizingWidgetId = id
+                            },
+                            onFinishResizeWidget = { resizingWidgetId = null },
+                            onResizeWidgetGrid = resizeWidgetGrid,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -764,6 +859,13 @@ fun ExpressiveFoldableHome(
                     onExitOverview = { isOverviewMode = false },
                     onLaunchAppPair = triggerAppPair,
                     onOpenSearchSettings = openSearchSettings,
+                    resizingWidgetId = resizingWidgetId,
+                    onStartResizeWidget = { id ->
+                        isOverviewMode = false
+                        resizingWidgetId = id
+                    },
+                    onFinishResizeWidget = { resizingWidgetId = null },
+                    onResizeWidgetGrid = resizeWidgetGrid,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -805,7 +907,9 @@ fun ExpressiveFoldableHome(
                     )
                 }
 
-                if (settings.showDock && (!screenState.isLargeScreen || settings.dockMode != FoldDockMode.SIDE)) {
+                if ((settings.showDock || dragState.draggingPkg != null) &&
+                    (!screenState.isLargeScreen || settings.dockMode != FoldDockMode.SIDE)
+                ) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LawnchairDock(
                         dockApps = dockApps,
@@ -865,13 +969,6 @@ fun ExpressiveFoldableHome(
             )
         }
 
-        // Floating dragged icon or widget above workspace, dock & drawer
-        DraggingItemOverlay(
-            dragState = dragState,
-            appsByPkg = appByPkg,
-            settings = settings,
-        )
-
         // Launcher Settings
         AnimatedVisibility(
             visible = isSettingsOpen,
@@ -918,19 +1015,61 @@ fun ExpressiveFoldableHome(
             )
         }
 
-        if (isWidgetPickerOpen) {
-            val pickerSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { isWidgetPickerOpen = false },
-                sheetState = pickerSheetState,
+        // In-window Widget Drawer Sheet (stays in the Activity window so long-press & drag
+        // seamlessly hands off to the root drag overlay and drops directly onto the Home screen!)
+        AnimatedVisibility(
+            visible = isWidgetPickerOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { isWidgetPickerOpen = false },
+                    ),
+            )
+        }
+        AnimatedVisibility(
+            visible = isWidgetPickerOpen,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 8.dp,
+                shadowElevation = 16.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
             ) {
                 WidgetPickerSheet(
                     controller = widgetController,
-                    onSelectWidget = addWidget,
+                    onStartDragWidget = { widget, startRoot ->
+                        dragState.startPickerWidgetDrag(
+                            widget = widget,
+                            unfolded = screenState.isLargeScreen,
+                            startPosInRoot = startRoot,
+                        )
+                        isWidgetPickerOpen = false
+                        isOverviewMode = false
+                    },
                     onClose = { isWidgetPickerOpen = false },
                 )
             }
         }
+
+        // Floating dragged icon or widget above workspace, dock, drawer & widget sheet
+        DraggingItemOverlay(
+            dragState = dragState,
+            appsByPkg = appByPkg,
+            settings = settings,
+        )
 
         // First-run Welcome Setup Screen (also re-openable from Theme settings)
         AnimatedVisibility(

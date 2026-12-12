@@ -54,16 +54,14 @@ class FoldDockLayout(
     fun <T> arrangeHorizontal(items: List<T>): List<T> {
         val visible = items.take(dockIcons)
         if (visible.size <= 1 || !isMovingHalfLeft) return visible
-        val slots = MutableList<T?>(visible.size) { null }
+        val fullSlots = MutableList<T?>(dockIcons.coerceAtLeast(visible.size)) { null }
         for (rank in visible.indices) {
-            val cell = rankToCellX(rank).coerceIn(0, visible.lastIndex)
-            if (slots[cell] == null) {
-                slots[cell] = visible[rank]
+            val cell = rankToCellX(rank).coerceIn(0, fullSlots.lastIndex)
+            if (fullSlots[cell] == null) {
+                fullSlots[cell] = visible[rank]
             }
         }
-        // Compact any gaps if fewer items than dockIcons
-        val remaining = visible.filterIndexed { index, _ -> index !in slots.indices }.toMutableList()
-        return slots.mapIndexed { idx, item -> item ?: remaining.removeFirstOrNull() ?: visible[idx] }
+        return fullSlots.filterNotNull()
     }
 
     /** Orders [items] into vertical side dock positions according to [rankToCellY]. */
