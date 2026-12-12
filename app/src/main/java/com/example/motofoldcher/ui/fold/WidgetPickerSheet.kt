@@ -1,0 +1,650 @@
+package com.rafyvitto.MotoFoldcher.ui.fold
+
+import android.app.Activity
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import kotlin.math.ceil
+
+private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
+
+data class AvailableWidgetItem(
+    val providerInfo: AppWidgetProviderInfo,
+    val label: String,
+    val appLabel: String,
+    val packageName: String,
+    val previewDrawable: Drawable?,
+    val appIcon: Drawable?,
+    val spanText: String,
+    val defaultHeightDp: Int,
+)
+
+data class WidgetAppGroup(
+    val packageName: String,
+    val appLabel: String,
+    val appIcon: Drawable?,
+    val widgets: List<AvailableWidgetItem>,
+)
+
+@Stable
+class LauncherWidgetController(context: Context) {
+    private val appContext = context.applicationContext
+    val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(appContext)
+    val appWidgetHost: AppWidgetHost = AppWidgetHost(appContext, LAUNCHER_APPWIDGET_HOST_ID)
+
+    fun startListening() {
+        try {
+            appWidgetHost.startListening()
+        } catch (_: Exception) {
+            // Host startup can fail on restricted profiles; fail gracefully
+        }
+    }
+
+    fun stopListening() {
+        try {
+            appWidgetHost.stopListening()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun allocateId(): Int = appWidgetHost.allocateAppWidgetId()
+
+    fun deleteId(appWidgetId: Int) {
+        try {
+            appWidgetHost.deleteAppWidgetId(appWidgetId)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadWidgetGroups(): List<WidgetAppGroup> {
+        val pm = appContext.packageManager
+        val providers = try {
+            appWidgetManager.installedProviders
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val items = providers.mapNotNull { info ->
+            val pkg = info.provider.packageName
+            val appInfo = try {
+                pm.getApplicationInfo(pkg, 0)
+            } catch (_: Exception) {
+                null
+            }
+            val appLabel = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: pkg
+            val appIcon = appInfo?.let {
+                try {
+                    pm.getApplicationIcon(it)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val label = try {
+                info.loadLabel(pm).ifBlank { appLabel }
+            } catch (_: Exception) {
+                appLabel
+            }
+            val preview = try {
+                info.loadPreviewImage(appContext, 0) ?: info.loadIcon(appContext, 0)
+            } catch (_: Exception) {
+                appIcon
+            }
+            val cols = ceil((info.minWidth + 30f) / 70f).toInt().coerceIn(1, 5)
+            val rows = ceil((info.minHeight + 30f) / 70f).toInt().coerceIn(1, 5)
+            val estHeight = (rows * 78).coerceIn(110, 300)
+
+            AvailableWidgetItem(
+                providerInfo = info,
+                label = label,
+                appLabel = appLabel,
+                packageName = pkg,
+                previewDrawable = preview,
+                appIcon = appIcon,
+                spanText = "${cols}×${rows}",
+                defaultHeightDp = estHeight,
+            )
+        }
+
+        return items
+            .groupBy { it.packageName }
+            .map { (pkg, list) ->
+                WidgetAppGroup(
+                    packageName = pkg,
+                    appLabel = list.first().appLabel,
+                    appIcon = list.first().appIcon,
+                    widgets = list.sortedBy { it.label.lowercase() },
+                )
+            }
+            .sortedBy { it.appLabel.lowercase() }
+    }
+}
+
+@Composable
+fun rememberLauncherWidgetController(): LauncherWidgetController {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val controller = remember(context) { LauncherWidgetController(context) }
+
+    DisposableEffect(lifecycleOwner, controller) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> controller.startListening()
+                Lifecycle.Event.ON_STOP -> controller.stopListening()
+                else -> Unit
+            }
+        }
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            controller.startListening()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            controller.stopListening()
+        }
+    }
+    return controller
+}
+
+/**
+ * Coordinates Android AppWidget bind permission + optional configuration flow in Compose.
+ */
+@Composable
+fun rememberWidgetAdder(
+    controller: LauncherWidgetController,
+    onWidgetPinned: (PinnedWidgetEntry) -> Unit,
+): (AvailableWidgetItem) -> Unit {
+    val context = LocalContext.current
+    var pendingItem by remember { mutableStateOf<AvailableWidgetItem?>(null) }
+    var pendingWidgetId by remember { mutableStateOf(-1) }
+
+    fun finalizeOrConfigure(item: AvailableWidgetItem, widgetId: Int) {
+        onWidgetPinned(
+            PinnedWidgetEntry(
+                appWidgetId = widgetId,
+                providerComponent = item.providerInfo.provider.flattenToString(),
+                label = item.label,
+                heightDp = item.defaultHeightDp,
+            ),
+        )
+    }
+
+    val bindLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val item = pendingItem
+        val id = pendingWidgetId
+        pendingItem = null
+        pendingWidgetId = -1
+        if (item == null || id == -1) return@rememberLauncherForActivityResult
+
+        if (result.resultCode == Activity.RESULT_OK) {
+            finalizeOrConfigure(item, id)
+        } else {
+            controller.deleteId(id)
+            Toast.makeText(context, "Widget permission denied", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    return remember(controller, bindLauncher) {
+        { item: AvailableWidgetItem ->
+            val widgetId = controller.allocateId()
+            val bound = try {
+                controller.appWidgetManager.bindAppWidgetIdIfAllowed(
+                    widgetId,
+                    item.providerInfo.provider,
+                )
+            } catch (_: SecurityException) {
+                false
+            }
+
+            if (bound) {
+                finalizeOrConfigure(item, widgetId)
+            } else {
+                pendingItem = item
+                pendingWidgetId = widgetId
+                val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, item.providerInfo.provider)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, Bundle())
+                }
+                try {
+                    bindLauncher.launch(bindIntent)
+                } catch (_: Exception) {
+                    controller.deleteId(widgetId)
+                    pendingItem = null
+                    pendingWidgetId = -1
+                    Toast.makeText(context, "Unable to bind widget on this device", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders a pinned Android AppWidget on the home screen with a long-press context menu
+ * for resizing or removing it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HostedWidgetCard(
+    entry: PinnedWidgetEntry,
+    controller: LauncherWidgetController,
+    onResize: (Int) -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
+
+    val providerInfo = remember(entry.appWidgetId, entry.providerComponent) {
+        controller.appWidgetManager.getAppWidgetInfo(entry.appWidgetId)
+            ?: ComponentName.unflattenFromString(entry.providerComponent)?.let { cn ->
+                controller.appWidgetManager.installedProviders.firstOrNull { it.provider == cn }
+            }
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(entry.heightDp.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = { showMenu = true },
+                ),
+        ) {
+            if (providerInfo != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
+                            setAppWidget(entry.appWidgetId, providerInfo)
+                            setOnLongClickListener {
+                                showMenu = true
+                                true
+                            }
+                        }
+                    },
+                    update = { hostView: AppWidgetHostView ->
+                        val opts = Bundle().apply {
+                            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, entry.heightDp)
+                            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, entry.heightDp)
+                        }
+                        hostView.updateAppWidgetOptions(opts)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Widgets,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${entry.label} unavailable",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Height, contentDescription = null) },
+                text = { Text("Taller (+40dp)") },
+                onClick = {
+                    showMenu = false
+                    onResize((entry.heightDp + 40).coerceAtMost(340))
+                },
+            )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Height, contentDescription = null) },
+                text = { Text("Shorter (-40dp)") },
+                onClick = {
+                    showMenu = false
+                    onResize((entry.heightDp - 40).coerceAtLeast(100))
+                },
+            )
+            DropdownMenuItem(
+                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                text = { Text("Remove widget") },
+                onClick = {
+                    showMenu = false
+                    controller.deleteId(entry.appWidgetId)
+                    onRemove()
+                    Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+}
+
+/**
+ * Lawnchair-style Widget Picker grouped by application, with search and live previews.
+ */
+@Composable
+fun WidgetPickerSheet(
+    controller: LauncherWidgetController,
+    onSelectWidget: (AvailableWidgetItem) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val allGroups = remember(controller) { controller.loadWidgetGroups() }
+    var query by remember { mutableStateOf("") }
+    val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+
+    val filteredGroups = remember(allGroups, query) {
+        if (query.isBlank()) {
+            allGroups
+        } else {
+            val q = query.trim().lowercase()
+            allGroups.mapNotNull { group ->
+                if (group.appLabel.lowercase().contains(q)) {
+                    group
+                } else {
+                    val matching = group.widgets.filter { it.label.lowercase().contains(q) }
+                    if (matching.isNotEmpty()) group.copy(widgets = matching) else null
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    text = "Widgets",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "${allGroups.sumOf { it.widgets.size }} widgets from ${allGroups.size} apps",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onClose) {
+                Icon(Icons.Default.Close, contentDescription = "Close Widget Picker")
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search widgets...") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                    }
+                }
+            },
+            shape = CircleShape,
+            singleLine = true,
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (filteredGroups.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "No matching widgets found",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(480.dp),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(filteredGroups, key = { it.packageName }) { group ->
+                    val isExpanded = query.isNotBlank() || (expandedMap[group.packageName] ?: false)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        expandedMap[group.packageName] = !isExpanded
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val iconBmp = remember(group.packageName) {
+                                    group.appIcon?.toBitmap(96, 96)?.asImageBitmap()
+                                }
+                                if (iconBmp != null) {
+                                    Image(
+                                        bitmap = iconBmp,
+                                        contentDescription = group.appLabel,
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Widgets,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(36.dp),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = group.appLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${group.widgets.size} widget${if (group.widgets.size == 1) "" else "s"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                )
+                            }
+
+                            AnimatedVisibility(visible = isExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    group.widgets.forEach { widget ->
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onSelectWidget(widget) },
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = widget.label,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        Text(
+                                                            text = widget.spanText,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Add,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(16.dp),
+                                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            )
+                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Text(
+                                                                text = "Add",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                val previewBmp = remember(widget.providerInfo.provider) {
+                                                    widget.previewDrawable?.toBitmap(360, 180)?.asImageBitmap()
+                                                }
+                                                if (previewBmp != null) {
+                                                    Spacer(modifier = Modifier.height(8.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(92.dp)
+                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Image(
+                                                            bitmap = previewBmp,
+                                                            contentDescription = widget.label,
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(8.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
