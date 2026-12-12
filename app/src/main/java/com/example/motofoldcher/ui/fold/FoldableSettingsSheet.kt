@@ -291,7 +291,7 @@ private fun FoldInfoBanner(text: String) {
 }
 
 @Composable
-private fun <T : FoldOption> FoldOptionGridPicker(
+internal fun <T : FoldOption> FoldOptionGridPicker(
     title: String,
     options: List<T>,
     selected: T,
