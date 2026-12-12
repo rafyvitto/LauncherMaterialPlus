@@ -13,11 +13,15 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
+import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
+import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -180,6 +184,10 @@ class FoldableLogicTest {
             providerComponent = "com.example/.WidgetProvider",
             label = "Clock | Weather",
             heightDp = 220,
+            paneIndex = 1,
+            spanFullWidth = true,
+            pageIndex = 2,
+            placeAtBottom = true,
         )
         val decoded = PinnedWidgetEntry.decode(original.encode())
         assertNotNull(decoded)
@@ -187,6 +195,10 @@ class FoldableLogicTest {
         assertEquals("com.example/.WidgetProvider", decoded?.providerComponent)
         assertEquals("Clock   Weather", decoded?.label)
         assertEquals(220, decoded?.heightDp)
+        assertEquals(1, decoded?.paneIndex)
+        assertEquals(true, decoded?.spanFullWidth)
+        assertEquals(2, decoded?.pageIndex)
+        assertEquals(true, decoded?.placeAtBottom)
     }
 
     @Test
@@ -204,15 +216,25 @@ class FoldableLogicTest {
             transitionStyle = FoldTransitionStyle.WAVE,
             afterFold = FoldAfterFold.FIRST_PAGE,
             trackHingeAngle = false,
-            coverHomePackages = listOf("com.cover.one", "com.cover.two"),
-            unfoldedHomePackages = listOf("com.inner.one"),
+            coverHomePages = listOf(listOf("com.cover.one", "com.cover.two"), listOf("com.cover.three")),
+            unfoldedHomePages = listOf(listOf("com.inner.one")),
             iconShape = IconShapeOption.SQUIRCLE,
+            iconPackMode = IconPackOption.MONOCHROME_INK,
+            customIconPackPackage = "com.example.iconpack",
+            launcherStyle = LauncherStyle.LIQUID_GLASS,
             darkTheme = DarkThemeOption.DARK,
             useDynamicColors = false,
             wallpaperScrimAlpha = 0.42f,
             showAtAGlance = false,
             showAtAGlancePosture = true,
+            showHeroCards = false,
             showSearchBar = false,
+            searchBarProvider = SearchBarProvider.DUCKDUCKGO,
+            searchBarPlacement = SearchBarPlacement.BELOW_DOCK,
+            searchBarCornerStyle = SearchBarCornerStyle.GLASS,
+            showSearchVoice = false,
+            showSearchLens = false,
+            showSearchAppPair = true,
             showPageIndicator = false,
             lockDesktop = true,
             showDock = true,
@@ -282,8 +304,23 @@ class FoldableLogicTest {
         assertEquals(FoldDockMode.SIDE, restored.dockMode)
         assertEquals(FoldTransitionStyle.WAVE, restored.transitionStyle)
         assertEquals(IconShapeOption.SQUIRCLE, restored.iconShape)
-        assertEquals(listOf("com.cover.one", "com.cover.two"), restored.coverHomePackages)
+        assertEquals(IconPackOption.MONOCHROME_INK, restored.iconPackMode)
+        assertEquals("com.example.iconpack", restored.customIconPackPackage)
+        assertEquals(LauncherStyle.LIQUID_GLASS, restored.launcherStyle)
+        assertFalse(restored.showHeroCards)
+        assertEquals(SearchBarProvider.DUCKDUCKGO, restored.searchBarProvider)
+        assertEquals(SearchBarPlacement.BELOW_DOCK, restored.searchBarPlacement)
+        assertEquals(SearchBarCornerStyle.GLASS, restored.searchBarCornerStyle)
+        assertFalse(restored.showSearchVoice)
+        assertFalse(restored.showSearchLens)
+        assertTrue(restored.showSearchAppPair)
+        assertEquals(listOf("com.cover.one", "com.cover.two", "com.cover.three"), restored.coverHomePackages)
+        assertEquals(
+            listOf(listOf("com.cover.one", "com.cover.two"), listOf("com.cover.three")),
+            restored.coverHomePages,
+        )
         assertEquals(listOf("com.inner.one"), restored.unfoldedHomePackages)
+        assertEquals(listOf(listOf("com.inner.one")), restored.unfoldedHomePages)
         assertEquals(listOf("com.app.a", "com.app.b", "com.app.c"), restored.dockPackages)
         assertEquals(setOf("com.hidden.app"), restored.hiddenPackages)
         assertEquals(DoubleTapAction.APP_PAIR, restored.doubleTapAction)
@@ -305,9 +342,72 @@ class FoldableLogicTest {
     }
 
     @Test
+    fun homeReorderLogic_movesIconsAcrossPagesAndPlacesWidgets() {
+        val pages = listOf(listOf("com.a", "com.b"), listOf("com.c"))
+        // Move from page 0 to a brand-new page (index 2)
+        val movedToNewPage = HomeReorderLogic.movePackageToPage(
+            pages = pages,
+            draggedPkg = "com.a",
+            targetPage = 2,
+            targetPkg = null,
+        )
+        assertEquals(
+            listOf(listOf("com.b"), listOf("com.c"), listOf("com.a")),
+            movedToNewPage,
+        )
+
+        // Dragging an unpinned drawer app onto page 1 before com.c
+        val addedFromDrawer = HomeReorderLogic.movePackageToPage(
+            pages = pages,
+            draggedPkg = "com.drawer.new",
+            targetPage = 1,
+            targetPkg = "com.c",
+        )
+        assertEquals(
+            listOf(listOf("com.a", "com.b"), listOf("com.drawer.new", "com.c")),
+            addedFromDrawer,
+        )
+
+        // Toggling pin adds/removes across pages
+        val toggledOn = HomeReorderLogic.togglePackageInPages(pages, "com.extra", targetPage = 1)
+        assertEquals(listOf(listOf("com.a", "com.b"), listOf("com.c", "com.extra")), toggledOn)
+        val toggledOff = HomeReorderLogic.togglePackageInPages(toggledOn, "com.extra", targetPage = 0)
+        assertEquals(pages, toggledOff)
+
+        // Moving a widget across page, pane, and top/bottom
+        val widgets = listOf(
+            PinnedWidgetEntry(10, "p10", "Clock", 160, paneIndex = 0, pageIndex = 0, placeAtBottom = false),
+            PinnedWidgetEntry(11, "p11", "Calendar", 200, paneIndex = 1, pageIndex = 0, placeAtBottom = false),
+        )
+        val placed = HomeReorderLogic.placeWidget(
+            widgets = widgets,
+            widgetId = 10,
+            targetPage = 1,
+            targetPane = 1,
+            placeAtBottom = true,
+        )
+        val movedWidget = placed.first { it.appWidgetId == 10 }
+        assertEquals(1, movedWidget.pageIndex)
+        assertEquals(1, movedWidget.paneIndex)
+        assertTrue(movedWidget.placeAtBottom)
+    }
+
+    @Test
     fun launcherStyle_roundTripsKeys() {
         LauncherStyle.entries.forEach {
             assertEquals(it, LauncherStyle.fromKey(it.key))
+        }
+        SearchBarProvider.entries.forEach {
+            assertEquals(it, SearchBarProvider.fromKey(it.key))
+        }
+        SearchBarPlacement.entries.forEach {
+            assertEquals(it, SearchBarPlacement.fromKey(it.key))
+        }
+        SearchBarCornerStyle.entries.forEach {
+            assertEquals(it, SearchBarCornerStyle.fromKey(it.key))
+        }
+        IconPackOption.entries.forEach {
+            assertEquals(it, IconPackOption.fromKey(it.key))
         }
     }
 }
