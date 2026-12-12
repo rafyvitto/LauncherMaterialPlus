@@ -188,6 +188,69 @@ enum class FoldDockMode(
     }
 }
 
+/** Lawnchair icon container mask style. */
+enum class IconShapeOption(val key: String, val label: String) {
+    SYSTEM("system", "System default"),
+    CIRCLE("circle", "Circle"),
+    SQUIRCLE("squircle", "Squircle"),
+    ROUNDED_SQUARE("rounded_square", "Rounded square"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): IconShapeOption = entries.find { it.key == key } ?: SYSTEM
+    }
+}
+
+/** Lawnchair theme mode. */
+enum class DarkThemeOption(val key: String, val label: String) {
+    SYSTEM("system", "Follow system"),
+    DARK("dark", "Dark"),
+    LIGHT("light", "Light"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DarkThemeOption = entries.find { it.key == key } ?: DARK
+    }
+}
+
+/** Swipe-down gesture action on home screen. */
+enum class SwipeDownAction(val key: String, val label: String) {
+    NOTIFICATIONS("notifications", "Open notifications"),
+    SEARCH("search", "Open app search"),
+    SETTINGS("settings", "Open launcher settings"),
+    NONE("none", "Disabled"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SwipeDownAction = entries.find { it.key == key } ?: NOTIFICATIONS
+    }
+}
+
+/** Persisted Android AppWidget instance pinned to the launcher home screen. */
+data class PinnedWidgetEntry(
+    val appWidgetId: Int,
+    val providerComponent: String,
+    val label: String,
+    val heightDp: Int = 180,
+) {
+    fun encode(): String = "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp"
+
+    companion object {
+        fun decode(raw: String): PinnedWidgetEntry? {
+            val parts = raw.split('|')
+            if (parts.size < 4) return null
+            val id = parts[0].toIntOrNull() ?: return null
+            val h = parts[3].toIntOrNull() ?: 180
+            return PinnedWidgetEntry(
+                appWidgetId = id,
+                providerComponent = parts[1],
+                label = parts[2],
+                heightDp = h.coerceIn(96, 360),
+            )
+        }
+    }
+}
+
 object PrefKeys {
     val COVER_COLUMNS = intPreferencesKey("cover_columns")
     val UNFOLDED_COLUMNS = intPreferencesKey("unfolded_columns")
@@ -196,6 +259,7 @@ object PrefKeys {
     val DOCK_PACKAGES = stringSetPreferencesKey("dock_packages")
     val DOCK_ORDER = stringPreferencesKey("dock_order")
 
+    // Foldable settings
     val FOLD_HOME_LAYOUT = stringPreferencesKey("fold_home_layout")
     val FOLD_PAGE_ORDER = stringPreferencesKey("fold_page_order")
     val FOLD_DOCK_MODE = stringPreferencesKey("fold_dock_mode")
@@ -206,6 +270,33 @@ object PrefKeys {
 
     val COVER_HOME_ORDER = stringPreferencesKey("cover_home_order")
     val UNFOLDED_HOME_ORDER = stringPreferencesKey("unfolded_home_order")
+
+    // Lawnchair general, home, dock, drawer, gesture & widget settings
+    val ICON_SHAPE = stringPreferencesKey("lc_icon_shape")
+    val DARK_THEME = stringPreferencesKey("lc_dark_theme")
+    val USE_DYNAMIC_COLORS = booleanPreferencesKey("lc_dynamic_colors")
+    val WALLPAPER_SCRIM = floatPreferencesKey("lc_wallpaper_scrim")
+
+    val SHOW_AT_A_GLANCE = booleanPreferencesKey("lc_show_at_a_glance")
+    val SHOW_SEARCH_BAR = booleanPreferencesKey("lc_show_search_bar")
+    val SHOW_PAGE_INDICATOR = booleanPreferencesKey("lc_show_page_indicator")
+    val LOCK_DESKTOP = booleanPreferencesKey("lc_lock_desktop")
+
+    val SHOW_DOCK = booleanPreferencesKey("lc_show_dock")
+    val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("lc_show_dock_bg")
+    val COVER_DOCK_SLOTS = intPreferencesKey("lc_cover_dock_slots")
+
+    val DRAWER_SHOW_SUGGESTIONS = booleanPreferencesKey("lc_drawer_suggestions")
+    val DRAWER_SEARCH_BOTTOM = booleanPreferencesKey("lc_drawer_search_bottom")
+    val DRAWER_COLUMNS_EXPANDED = intPreferencesKey("lc_drawer_cols_expanded")
+    val HIDDEN_PACKAGES = stringSetPreferencesKey("lc_hidden_packages")
+    val RECENT_PACKAGES = stringPreferencesKey("lc_recent_packages")
+
+    val SWIPE_DOWN_ACTION = stringPreferencesKey("lc_swipe_down_action")
+    val APP_PAIR_FIRST = stringPreferencesKey("lc_app_pair_first")
+    val APP_PAIR_SECOND = stringPreferencesKey("lc_app_pair_second")
+
+    val PINNED_WIDGETS = stringPreferencesKey("lc_pinned_widgets")
 }
 
 data class LauncherSettings(
@@ -223,6 +314,31 @@ data class LauncherSettings(
     val trackHingeAngle: Boolean = true,
     val coverHomePackages: List<String> = emptyList(),
     val unfoldedHomePackages: List<String> = emptyList(),
+    // Lawnchair general & home settings
+    val iconShape: IconShapeOption = IconShapeOption.SYSTEM,
+    val darkTheme: DarkThemeOption = DarkThemeOption.DARK,
+    val useDynamicColors: Boolean = true,
+    val wallpaperScrimAlpha: Float = 0.25f,
+    val showAtAGlance: Boolean = true,
+    val showSearchBar: Boolean = true,
+    val showPageIndicator: Boolean = true,
+    val lockDesktop: Boolean = false,
+    // Dock
+    val showDock: Boolean = true,
+    val showDockBackground: Boolean = true,
+    val coverDockSlots: Int = 4,
+    // App drawer
+    val drawerShowSuggestions: Boolean = true,
+    val drawerSearchAtBottom: Boolean = false,
+    val drawerExpandedColumns: Int = 6,
+    val hiddenPackages: Set<String> = emptySet(),
+    val recentPackages: List<String> = emptyList(),
+    // Gestures & App Pair
+    val swipeDownAction: SwipeDownAction = SwipeDownAction.NOTIFICATIONS,
+    val appPairFirstPkg: String = "",
+    val appPairSecondPkg: String = "",
+    // Widgets
+    val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
 )
 
 private fun decodePackageList(encoded: String?): List<String> =
@@ -230,6 +346,12 @@ private fun decodePackageList(encoded: String?): List<String> =
 
 private fun encodePackageList(packages: List<String>): String =
     packages.distinct().joinToString(",")
+
+private fun decodeWidgetList(encoded: String?): List<PinnedWidgetEntry> =
+    encoded?.split(';')?.mapNotNull { PinnedWidgetEntry.decode(it) }.orEmpty()
+
+private fun encodeWidgetList(widgets: List<PinnedWidgetEntry>): String =
+    widgets.distinctBy { it.appWidgetId }.joinToString(";") { it.encode() }
 
 fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flow<LauncherSettings> {
     return launcherDataStore.data.map { prefs ->
@@ -262,11 +384,34 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
             coverHomePackages = coverHome,
             unfoldedHomePackages = unfoldedHome,
+            iconShape = IconShapeOption.fromKey(prefs[PrefKeys.ICON_SHAPE]),
+            darkTheme = DarkThemeOption.fromKey(prefs[PrefKeys.DARK_THEME]),
+            useDynamicColors = prefs[PrefKeys.USE_DYNAMIC_COLORS] ?: true,
+            wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.25f,
+            showAtAGlance = prefs[PrefKeys.SHOW_AT_A_GLANCE] ?: true,
+            showSearchBar = prefs[PrefKeys.SHOW_SEARCH_BAR] ?: true,
+            showPageIndicator = prefs[PrefKeys.SHOW_PAGE_INDICATOR] ?: true,
+            lockDesktop = prefs[PrefKeys.LOCK_DESKTOP] ?: false,
+            showDock = prefs[PrefKeys.SHOW_DOCK] ?: true,
+            showDockBackground = prefs[PrefKeys.SHOW_DOCK_BACKGROUND] ?: true,
+            coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 4).coerceIn(3, 5),
+            drawerShowSuggestions = prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] ?: true,
+            drawerSearchAtBottom = prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] ?: false,
+            drawerExpandedColumns = (prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] ?: 6).coerceIn(5, 8),
+            hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
+            recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
+            swipeDownAction = SwipeDownAction.fromKey(prefs[PrefKeys.SWIPE_DOWN_ACTION]),
+            appPairFirstPkg = prefs[PrefKeys.APP_PAIR_FIRST] ?: defaultInstalledPackages.getOrNull(0).orEmpty(),
+            appPairSecondPkg = prefs[PrefKeys.APP_PAIR_SECOND] ?: defaultInstalledPackages.getOrNull(1).orEmpty(),
+            pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
         )
     }
 }
 
-suspend fun Context.updateLauncherSettings(transform: (LauncherSettings) -> LauncherSettings, current: LauncherSettings) {
+suspend fun Context.updateLauncherSettings(
+    transform: (LauncherSettings) -> LauncherSettings,
+    current: LauncherSettings,
+) {
     val updated = transform(current)
     launcherDataStore.edit { prefs ->
         prefs[PrefKeys.COVER_COLUMNS] = updated.coverColumns
@@ -284,5 +429,30 @@ suspend fun Context.updateLauncherSettings(transform: (LauncherSettings) -> Laun
         prefs[PrefKeys.FOLD_TRACK_HINGE] = updated.trackHingeAngle
         prefs[PrefKeys.COVER_HOME_ORDER] = encodePackageList(updated.coverHomePackages)
         prefs[PrefKeys.UNFOLDED_HOME_ORDER] = encodePackageList(updated.unfoldedHomePackages)
+
+        prefs[PrefKeys.ICON_SHAPE] = updated.iconShape.key
+        prefs[PrefKeys.DARK_THEME] = updated.darkTheme.key
+        prefs[PrefKeys.USE_DYNAMIC_COLORS] = updated.useDynamicColors
+        prefs[PrefKeys.WALLPAPER_SCRIM] = updated.wallpaperScrimAlpha
+        prefs[PrefKeys.SHOW_AT_A_GLANCE] = updated.showAtAGlance
+        prefs[PrefKeys.SHOW_SEARCH_BAR] = updated.showSearchBar
+        prefs[PrefKeys.SHOW_PAGE_INDICATOR] = updated.showPageIndicator
+        prefs[PrefKeys.LOCK_DESKTOP] = updated.lockDesktop
+
+        prefs[PrefKeys.SHOW_DOCK] = updated.showDock
+        prefs[PrefKeys.SHOW_DOCK_BACKGROUND] = updated.showDockBackground
+        prefs[PrefKeys.COVER_DOCK_SLOTS] = updated.coverDockSlots
+
+        prefs[PrefKeys.DRAWER_SHOW_SUGGESTIONS] = updated.drawerShowSuggestions
+        prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] = updated.drawerSearchAtBottom
+        prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] = updated.drawerExpandedColumns
+        prefs[PrefKeys.HIDDEN_PACKAGES] = updated.hiddenPackages
+        prefs[PrefKeys.RECENT_PACKAGES] = encodePackageList(updated.recentPackages.take(8))
+
+        prefs[PrefKeys.SWIPE_DOWN_ACTION] = updated.swipeDownAction.key
+        prefs[PrefKeys.APP_PAIR_FIRST] = updated.appPairFirstPkg
+        prefs[PrefKeys.APP_PAIR_SECOND] = updated.appPairSecondPkg
+
+        prefs[PrefKeys.PINNED_WIDGETS] = encodeWidgetList(updated.pinnedWidgets)
     }
 }
