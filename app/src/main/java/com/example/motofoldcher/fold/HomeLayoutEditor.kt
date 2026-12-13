@@ -281,6 +281,8 @@ class HomeDragState {
 
     var draggingWidgetId by mutableStateOf<Int?>(null)
     var draggingWidgetLabel by mutableStateOf<String>("")
+    var draggingWidgetSpanCols by mutableStateOf(4)
+    var draggingWidgetSpanRows by mutableStateOf(2)
     var draggingPickerWidget by mutableStateOf<AvailableWidgetItem?>(null)
     var lastWidgetLongPressMs: Long = 0L
     var lastItemLongPressMs: Long = 0L
@@ -332,6 +334,7 @@ class HomeDragState {
         hoveredOverDock = false
         hoveredDockRank = null
         hoveredOverRemove = false
+        updatePointer(startPosInRoot)
     }
 
     fun startFolderDrag(
@@ -362,12 +365,16 @@ class HomeDragState {
         label: String,
         unfolded: Boolean,
         startPosInRoot: Offset,
+        spanCols: Int = 4,
+        spanRows: Int = 2,
     ) {
         draggingPkg = null
         draggingFolderId = null
         draggingPickerWidget = null
         draggingWidgetId = widgetId
         draggingWidgetLabel = label
+        draggingWidgetSpanCols = spanCols.coerceAtLeast(1)
+        draggingWidgetSpanRows = spanRows.coerceAtLeast(1)
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredOverRemove = false
@@ -384,6 +391,8 @@ class HomeDragState {
         draggingWidgetId = null
         draggingPickerWidget = widget
         draggingWidgetLabel = widget.label
+        draggingWidgetSpanCols = widget.defaultCols.coerceAtLeast(1)
+        draggingWidgetSpanRows = widget.defaultRows.coerceAtLeast(1)
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredOverRemove = false
@@ -480,6 +489,8 @@ class HomeDragState {
         draggingFolderTitle = ""
         draggingWidgetId = null
         draggingWidgetLabel = ""
+        draggingWidgetSpanCols = 4
+        draggingWidgetSpanRows = 2
         draggingPickerWidget = null
         hoveredTargetPkg = null
         hoveredTargetFolderId = null

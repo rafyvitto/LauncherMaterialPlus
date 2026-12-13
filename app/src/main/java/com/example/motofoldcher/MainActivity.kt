@@ -103,6 +103,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.DeleteDropTargetBar
 import com.rafyvitto.MotoFoldcher.ui.fold.DraggingItemOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.EditAppIconDialog
 import com.rafyvitto.MotoFoldcher.ui.fold.EditFolderDialog
+import com.rafyvitto.MotoFoldcher.ui.fold.HomeFolderPopupOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAppDrawer
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
@@ -255,6 +256,7 @@ fun ExpressiveFoldableHome(
     var homeOptionsAnchor by remember { mutableStateOf<Offset?>(null) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
+    var openFolderId by remember { mutableStateOf<String?>(null) }
     var editingAppIcon by remember { mutableStateOf<AppInfo?>(null) }
     var editingFolderId by remember { mutableStateOf<String?>(null) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
@@ -262,8 +264,9 @@ fun ExpressiveFoldableHome(
 
     // Immediately close empty-spot options popup if any item, folder, or widget drag starts
     LaunchedEffect(dragState.isDraggingAnything) {
-        if (dragState.isDraggingAnything && homeOptionsAnchor != null) {
-            homeOptionsAnchor = null
+        if (dragState.isDraggingAnything) {
+            if (homeOptionsAnchor != null) homeOptionsAnchor = null
+            if (openFolderId != null) openFolderId = null
         }
     }
 
@@ -273,13 +276,14 @@ fun ExpressiveFoldableHome(
 
     LaunchedEffect(homeReturnSignal) {
         if (homeReturnSignal > 0) {
-            val hadOverlay = isDrawerOpen || isSettingsOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || editingAppIcon != null || editingFolderId != null
+            val hadOverlay = isDrawerOpen || isSettingsOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || openFolderId != null || editingAppIcon != null || editingFolderId != null
             isDrawerOpen = false
             isSettingsOpen = false
             isOverviewMode = false
             homeOptionsAnchor = null
             isWidgetPickerOpen = false
             resizingWidgetId = null
+            openFolderId = null
             editingAppIcon = null
             editingFolderId = null
 
@@ -381,10 +385,11 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    BackHandler(enabled = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || editingAppIcon != null || editingFolderId != null) {
+    BackHandler(enabled = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || openFolderId != null || editingAppIcon != null || editingFolderId != null) {
         when {
             editingAppIcon != null -> editingAppIcon = null
             editingFolderId != null -> editingFolderId = null
+            openFolderId != null -> openFolderId = null
             homeOptionsAnchor != null -> homeOptionsAnchor = null
             resizingWidgetId != null -> resizingWidgetId = null
             isWidgetPickerOpen -> isWidgetPickerOpen = false
@@ -865,6 +870,7 @@ fun ExpressiveFoldableHome(
     val latestHomeOptionsOpen by rememberUpdatedState(homeOptionsAnchor != null)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
     val latestResizingWidgetId by rememberUpdatedState(resizingWidgetId)
+    val latestOpenFolderOpen by rememberUpdatedState(openFolderId != null)
     val isFoldableDevice = screenState.supportsBookFoldLayout ||
         (hingeAngleState.hasSensor && !screenState.isClamshellFlip)
     val latestScreenState by rememberUpdatedState(screenState)
@@ -876,7 +882,7 @@ fun ExpressiveFoldableHome(
     val latestTriggerAppPair by rememberUpdatedState(triggerAppPair)
 
     val depthScaleState = animateFloatAsState(
-        targetValue = if (settings.wallpaperDepthEffect && (isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null)) {
+        targetValue = if (settings.wallpaperDepthEffect && (isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null)) {
             0.965f
         } else {
             1f
@@ -982,6 +988,7 @@ fun ExpressiveFoldableHome(
                         if (dragState.draggingWidgetId != null) {
                             dragState.updatePointer(change.position)
                             if (!change.pressed) {
+                                change.consume()
                                 val widgetId = dragState.draggingWidgetId!!
                                 val toRemove = dragState.hoveredOverRemove
                                 val paneIdx = dragState.hoveredPaneIndex
@@ -1005,6 +1012,7 @@ fun ExpressiveFoldableHome(
                                 }
                                 break
                             }
+                            change.consume()
                             continue
                         }
 
@@ -1033,40 +1041,12 @@ fun ExpressiveFoldableHome(
                             continue
                         }
 
-                        // 1b. Track & finalize any active home folder drag (move across pages or drop onto Remove bar)
-                        if (dragState.draggingFolderId != null) {
-                            dragState.updatePointer(change.position)
-                            if (!change.pressed) {
-                                change.consume()
-                                val draggedFolder = dragState.draggingFolderId!!
-                                val targetFolder = dragState.hoveredTargetFolderId
-                                val toRemove = dragState.hoveredOverRemove
-                                val paneIdx = dragState.hoveredPaneIndex
-                                val isSplitPages = latestScreenState.isLargeScreen &&
-                                    (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
-                                        latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
-                                val resolvedPage = if (!toRemove) {
-                                    dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
-                                } else {
-                                    latestActiveHomePage
-                                }
-                                dragState.clear()
-
-                                latestHandleMoveFolder(draggedFolder, resolvedPage, targetFolder, toRemove)
-                                if (latestSettings.dragHapticsEnabled) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
-                                break
-                            }
-                            change.consume()
-                            continue
-                        }
-
                         if (latestDrawerOpen ||
                             latestSettingsOpen ||
                             latestOverviewMode ||
                             latestHomeOptionsOpen ||
                             latestWidgetPickerOpen ||
+                            latestOpenFolderOpen ||
                             latestResizingWidgetId != null ||
                             !latestSettings.hasCompletedOnboarding
                         ) {
@@ -1226,6 +1206,7 @@ fun ExpressiveFoldableHome(
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
                             onEditAppIcon = { editingAppIcon = it },
+                            onOpenFolder = { folder -> openFolderId = folder.id },
                             onEditFolder = { editingFolderId = it.id },
                             onMoveFolderPage = moveFolderPage,
                             onRemoveAppFromFolder = removeAppFromFolder,
@@ -1298,6 +1279,7 @@ fun ExpressiveFoldableHome(
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
                             onEditAppIcon = { editingAppIcon = it },
+                            onOpenFolder = { folder -> openFolderId = folder.id },
                             onEditFolder = { editingFolderId = it.id },
                             onMoveFolderPage = moveFolderPage,
                             onRemoveAppFromFolder = removeAppFromFolder,
@@ -1344,6 +1326,7 @@ fun ExpressiveFoldableHome(
                     onToggleHomePin = toggleHomePin,
                     onHideApp = hideApp,
                     onEditAppIcon = { editingAppIcon = it },
+                    onOpenFolder = { folder -> openFolderId = folder.id },
                     onEditFolder = { editingFolderId = it.id },
                     onMoveFolderPage = moveFolderPage,
                     onRemoveAppFromFolder = removeAppFromFolder,
@@ -1625,6 +1608,39 @@ fun ExpressiveFoldableHome(
             appsByPkg = appByPkg,
             settings = settings,
         )
+
+        // Full-screen edge-to-edge folder popup (mounted at root so scrim never forms a squared inner box)
+        val activeOpenFolder = openFolderId?.let { id ->
+            settings.homeFolders.firstOrNull { it.id == id }
+        }
+        if (activeOpenFolder != null) {
+            HomeFolderPopupOverlay(
+                folder = activeOpenFolder,
+                appByPkg = appByPkg,
+                settings = settings,
+                isLargeScreen = screenState.isLargeScreen,
+                onLaunchApp = { pkg ->
+                    openFolderId = null
+                    recordAndLaunchApp(pkg)
+                },
+                onEditFolder = {
+                    openFolderId = null
+                    editingFolderId = activeOpenFolder.id
+                },
+                onEditAppIcon = { app ->
+                    openFolderId = null
+                    editingAppIcon = app
+                },
+                onRemoveAppFromFolder = { pkg ->
+                    removeAppFromFolder(activeOpenFolder.id, pkg)
+                },
+                onDeleteFolder = {
+                    openFolderId = null
+                    deleteFolder(activeOpenFolder.id)
+                },
+                onDismiss = { openFolderId = null },
+            )
+        }
 
         editingAppIcon?.let { appToEdit ->
             EditAppIconDialog(

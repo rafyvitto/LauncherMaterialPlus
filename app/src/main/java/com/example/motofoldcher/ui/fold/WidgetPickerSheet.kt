@@ -155,12 +155,14 @@ data class WidgetAppGroup(
  */
 class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong().coerceAtLeast(500L)
 
-    private var downX = 0f
-    private var downY = 0f
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var hasLongPressed = false
     private var draggedBeyondSlop = false
+    private var touchCancelledOrMoved = false
 
     var onLongPressHaptic: (() -> Unit)? = null
     var onDragStart: ((Offset) -> Unit)? = null
@@ -170,11 +172,18 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var blockChildTouches: Boolean = false
 
     private val longPressRunnable = Runnable {
-        if (!allowInterceptLongPress || blockChildTouches) return@Runnable
+        if (!allowInterceptLongPress || blockChildTouches || touchCancelledOrMoved || !isAttachedToWindow) {
+            return@Runnable
+        }
         hasLongPressed = true
         draggedBeyondSlop = false
-        parent?.requestDisallowInterceptTouchEvent(false)
+        parent?.requestDisallowInterceptTouchEvent(true)
         onLongPressHaptic?.invoke()
+    }
+
+    private fun cancelPendingLongPress() {
+        touchCancelledOrMoved = true
+        removeCallbacks(longPressRunnable)
     }
 
     private fun toWindowOffset(localX: Float, localY: Float): Offset {
@@ -183,57 +192,108 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return Offset(loc[0] + localX, loc[1] + localY)
     }
 
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (disallowIntercept && !hasLongPressed) {
+            // A scrollable child RemoteView (ListView/RecyclerView) claimed this touch for scrolling;
+            // immediately cancel our long-press detector so scrolling inside a widget never drags it!
+            cancelPendingLongPress()
+        }
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (blockChildTouches) {
+            cancelPendingLongPress()
+            return false
+        }
+        if (allowInterceptLongPress) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    activePointerId = ev.getPointerId(0)
+                    downRawX = ev.rawX
+                    downRawY = ev.rawY
+                    hasLongPressed = false
+                    draggedBeyondSlop = false
+                    touchCancelledOrMoved = false
+                    removeCallbacks(longPressRunnable)
+                    postDelayed(longPressRunnable, longPressTimeout)
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    // Multi-touch gesture (e.g. pinch) is never a widget long-press
+                    if (!hasLongPressed) cancelPendingLongPress()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!hasLongPressed && !touchCancelledOrMoved) {
+                        val dx = ev.rawX - downRawX
+                        val dy = ev.rawY - downRawY
+                        // Track RAW screen coordinates so HorizontalPager sliding the widget under
+                        // the finger still immediately cancels long-press!
+                        if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                            cancelPendingLongPress()
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    removeCallbacks(longPressRunnable)
+                    if (!hasLongPressed) {
+                        touchCancelledOrMoved = true
+                    }
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(longPressRunnable)
+                    activePointerId = MotionEvent.INVALID_POINTER_ID
+                    if (!hasLongPressed) {
+                        touchCancelledOrMoved = true
+                    } else if (!draggedBeyondSlop) {
+                        // Cancelled before drag started (e.g. parent pager stole gesture): reset cleanly
+                        // WITHOUT entering resize mode or starting a drag!
+                        hasLongPressed = false
+                        draggedBeyondSlop = false
+                        touchCancelledOrMoved = true
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (blockChildTouches) return true
         if (!allowInterceptLongPress) return super.onInterceptTouchEvent(ev)
         if (hasLongPressed) {
-            // If ViewGroup intercepts on ACTION_UP/CANCEL without forwarding to onTouchEvent,
-            // still finalize long-press cleanly once.
-            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP) {
                 removeCallbacks(longPressRunnable)
                 val wasDragged = draggedBeyondSlop
                 hasLongPressed = false
                 draggedBeyondSlop = false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 onDragFinish?.invoke(wasDragged)
+            } else if (ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                removeCallbacks(longPressRunnable)
+                hasLongPressed = false
+                draggedBeyondSlop = false
+                parent?.requestDisallowInterceptTouchEvent(false)
             }
             return true
         }
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                hasLongPressed = false
-                draggedBeyondSlop = false
-                downX = ev.x
-                downY = ev.y
-                removeCallbacks(longPressRunnable)
-                postDelayed(longPressRunnable, longPressTimeout)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val dx = ev.x - downX
-                val dy = ev.y - downY
-                if (dx * dx + dy * dy > touchSlop * touchSlop) {
-                    removeCallbacks(longPressRunnable)
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(longPressRunnable)
-                hasLongPressed = false
-            }
-        }
-        return hasLongPressed
+        return false
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (blockChildTouches) return false
         if (!hasLongPressed) return super.onTouchEvent(ev)
-        val dragStartSlop = touchSlop * 2.4f
+        val dragStartSlop = touchSlop * 1.8f
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 val pos = toWindowOffset(ev.x, ev.y)
                 if (!draggedBeyondSlop) {
-                    val dx = ev.x - downX
-                    val dy = ev.y - downY
+                    val dx = ev.rawX - downRawX
+                    val dy = ev.rawY - downRawY
                     if (dx * dx + dy * dy > dragStartSlop * dragStartSlop) {
                         draggedBeyondSlop = true
+                        // Release parent disallow so Compose root pointerInput(Unit) tracks drag across pages
+                        parent?.requestDisallowInterceptTouchEvent(false)
                         onDragStart?.invoke(pos)
                     }
                 } else {
@@ -246,17 +306,17 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 val wasDragged = draggedBeyondSlop
                 hasLongPressed = false
                 draggedBeyondSlop = false
+                parent?.requestDisallowInterceptTouchEvent(false)
                 onDragFinish?.invoke(wasDragged)
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressRunnable)
-                val wasDragged = draggedBeyondSlop
                 hasLongPressed = false
                 draggedBeyondSlop = false
-                if (!wasDragged) {
-                    onDragFinish?.invoke(false)
-                }
+                parent?.requestDisallowInterceptTouchEvent(false)
+                // Do NOT invoke onDragFinish(false) on ACTION_CANCEL; if a drag already started,
+                // MainActivity's root pointerInput(Unit) owns and finalizes it cleanly.
                 return true
             }
         }
@@ -267,7 +327,21 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     override fun cancelLongPress() {
         super.cancelLongPress()
-        removeCallbacks(longPressRunnable)
+        cancelPendingLongPress()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelPendingLongPress()
+        hasLongPressed = false
+        draggedBeyondSlop = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if (!hasWindowFocus) {
+            cancelPendingLongPress()
+        }
+        super.onWindowFocusChanged(hasWindowFocus)
     }
 }
 
@@ -1065,6 +1139,8 @@ fun HostedWidgetCard(
                                                     label = displayLabel,
                                                     unfolded = latestUnfoldedSplit,
                                                     startPosInRoot = startWindowPos,
+                                                    spanCols = committedCols,
+                                                    spanRows = committedRows,
                                                 )
                                             }
                                         }
