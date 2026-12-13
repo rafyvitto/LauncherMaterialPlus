@@ -2507,29 +2507,31 @@ private fun TaskbarSettingsContent(
             }
         }
 
-        if (isFoldableDevice) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = "Show only when unfolded",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "Matches One UI: active on the large inner screen, hidden on the cover screen",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = settings.taskbarUnfoldedOnly,
-                    onCheckedChange = { checked -> onUpdate { it.copy(taskbarUnfoldedOnly = checked) } },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Enable in the outer screen",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = if (isFoldableDevice) {
+                        "Off by default — when disabled, the taskbar only appears on the unfolded inner screen"
+                    } else {
+                        "Turn on to show the taskbar on compact phone screens"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Switch(
+                checked = settings.taskbarEnableOnOuterScreen,
+                onCheckedChange = { checked -> onUpdate { it.copy(taskbarEnableOnOuterScreen = checked) } },
+            )
         }
 
         Row(

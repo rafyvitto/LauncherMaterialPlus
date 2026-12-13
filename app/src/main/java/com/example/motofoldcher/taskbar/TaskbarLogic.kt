@@ -6,10 +6,12 @@ import android.app.usage.UsageStatsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Process
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.Display
 import androidx.core.content.ContextCompat
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
@@ -43,8 +45,6 @@ object LauncherForegroundTracker {
         if (inForeground) {
             _isAnyHomeLauncherForeground.value = true
         } else if (!TaskbarAccessibilityService.isRunning) {
-            // In fallback overlay mode (no AccessibilityService), clear external-home flag immediately
-            // so leaving MotoFoldcher reveals the taskbar right away.
             _isAnyHomeLauncherForeground.value = false
         }
     }
@@ -71,69 +71,155 @@ data class ResolvedTaskbarSlots(
     val recentPackages: List<String>,
 )
 
+data class LiveDisplayInfo(
+    val widthDp: Int,
+    val heightDp: Int,
+    val isLargeUnfoldedScreen: Boolean,
+)
+
 object TaskbarRecentsResolver {
 
     /**
+     * System packages that declare a `FallbackHome` / setup activity with `CATEGORY_HOME`
+     * (most notably `com.android.settings.FallbackHome`) and must NEVER be treated as a user
+     * Home screen launcher — otherwise opening Phone Settings would hide our own taskbar!
+     */
+    private val NON_LAUNCHER_HOME_PACKAGES = setOf(
+        "com.android.settings",
+        "android",
+        "com.android.provision",
+        "com.google.android.setupwizard",
+        "com.sec.android.app.SecSetupWizard",
+        "com.samsung.android.app.setupwizard",
+    )
+
+    /**
      * Pure deterministic visibility rule for the floating Persistent Taskbar overlay.
-     * - Never displays when disabled or while MotoFoldcher (or another Home launcher) is foreground.
-     * - On foldables (or any device that has seen an unfolded screen) with [unfoldedOnly] enabled,
-     *   displays ONLY on the large unfolded display and immediately hides on the outer cover screen.
+     * - Never displays when disabled or while on the Home screen.
+     * - On the outer cover screen (`!isLargeScreen`), ONLY shows when [enableOnOuterScreen]
+     *   is explicitly ticked ON in Taskbar settings.
      */
     fun shouldShowTaskbarOverlay(
         enabled: Boolean,
         isLauncherForeground: Boolean,
-        unfoldedOnly: Boolean,
-        isFoldableDevice: Boolean,
+        enableOnOuterScreen: Boolean,
         isLargeScreen: Boolean,
     ): Boolean {
         if (!enabled) return false
         if (isLauncherForeground) return false
-        if (isFoldableDevice && unfoldedOnly && !isLargeScreen) return false
+        if (!isLargeScreen && !enableOnOuterScreen) return false
         return true
     }
 
     /**
-     * Reads the live physical dimensions of [Display.DEFAULT_DISPLAY] using a fresh display context
-     * so fold/unfold transitions on Galaxy Z Fold devices update accurately inside Services
-     * (where `Service.resources` or `Service.windowManager` can otherwise report stale dimensions).
+     * Pure classifier distinguishing a genuinely unfolded tablet / inner foldable screen
+     * (e.g. Galaxy Z Fold 6 inner `1856x2160`, aspect ratio `0.86`, `~680dp` wide) from a narrow
+     * outer cover screen (`968x2376`, aspect ratio `0.41`, `~340dp` wide) or clamshell phone —
+     * even if the user customized Developer Options Minimum Width DPI!
      */
-    fun isLargeDisplayNow(context: Context): Boolean {
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
-        if (display != null) {
-            val displayCtx = runCatching { context.createDisplayContext(display) }.getOrNull()
-            if (displayCtx != null) {
-                val cfg = displayCtx.resources.configuration
-                val metrics = displayCtx.resources.displayMetrics
-                val density = metrics.density.coerceAtLeast(1f)
-                val widthDp = (metrics.widthPixels / density).roundToInt()
-                val heightDp = (metrics.heightPixels / density).roundToInt()
-                val smallestDp = cfg.smallestScreenWidthDp.takeIf { it > 0 } ?: minOf(widthDp, heightDp)
-                // Fold 6 cover screen: ~320-360dp wide; unfolded inner screen: ~660-720dp wide.
-                // Clamshell Z Flip 5: ~384x880dp (smallestDp ~384dp).
-                return widthDp >= 580 && heightDp >= 480 && smallestDp >= 560
-            }
+    fun classifyLargeScreen(
+        widthDp: Int,
+        heightDp: Int,
+        physicalWidthPx: Int,
+        physicalHeightPx: Int,
+    ): Boolean {
+        val minDp = minOf(widthDp, heightDp)
+        if (widthDp < 580 || heightDp < 480 || minDp < 540) return false
+        if (physicalWidthPx > 0 && physicalHeightPx > 0) {
+            val minPx = minOf(physicalWidthPx, physicalHeightPx).toFloat()
+            val maxPx = maxOf(physicalWidthPx, physicalHeightPx).toFloat()
+            val aspectRatio = minPx / maxPx
+            // Narrow phone / Fold outer cover screens are ~0.40–0.48; unfolded Fold inner screens
+            // are ~0.85 and standard 16:10 tablets are 0.625.
+            if (aspectRatio < 0.60f) return false
         }
-        val cfg = context.resources.configuration
-        val sw = cfg.smallestScreenWidthDp.takeIf { it > 0 } ?: minOf(cfg.screenWidthDp, cfg.screenHeightDp)
-        return cfg.screenWidthDp >= 580 && cfg.screenHeightDp >= 480 && sw >= 560
+        return true
     }
 
     /**
-     * Returns all installed `CATEGORY_HOME` launcher package names (including MotoFoldcher)
-     * so the floating taskbar stays hidden on Home screens even if another launcher is active.
+     * Reads live physical panel mode + display metrics directly from [Display.DEFAULT_DISPLAY]
+     * so folding/unfolding a Galaxy Z Fold updates accurately inside background & Accessibility
+     * Services without stale cached `Resources`.
+     */
+    fun getLiveDisplayInfo(context: Context): LiveDisplayInfo {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (display != null) {
+            val mode = runCatching { display.mode }.getOrNull()
+            val physW = mode?.physicalWidth ?: 0
+            val physH = mode?.physicalHeight ?: 0
+
+            val realMetrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            val gotReal = runCatching { display.getRealMetrics(realMetrics) }.isSuccess
+            val displayCtx = runCatching { context.createDisplayContext(display) }.getOrNull()
+            val ctxMetrics = displayCtx?.resources?.displayMetrics
+
+            val density = (if (gotReal && realMetrics.density > 0f) realMetrics.density else ctxMetrics?.density ?: context.resources.displayMetrics.density)
+                .coerceAtLeast(1f)
+            val wPx = if (gotReal && realMetrics.widthPixels > 0) realMetrics.widthPixels else ctxMetrics?.widthPixels ?: physW
+            val hPx = if (gotReal && realMetrics.heightPixels > 0) realMetrics.heightPixels else ctxMetrics?.heightPixels ?: physH
+
+            val widthDp = (wPx / density).roundToInt()
+            val heightDp = (hPx / density).roundToInt()
+            val isLarge = classifyLargeScreen(
+                widthDp = widthDp,
+                heightDp = heightDp,
+                physicalWidthPx = if (physW > 0) physW else wPx,
+                physicalHeightPx = if (physH > 0) physH else hPx,
+            )
+            return LiveDisplayInfo(
+                widthDp = widthDp,
+                heightDp = heightDp,
+                isLargeUnfoldedScreen = isLarge,
+            )
+        }
+
+        val cfg = context.resources.configuration
+        val isLarge = classifyLargeScreen(
+            widthDp = cfg.screenWidthDp,
+            heightDp = cfg.screenHeightDp,
+            physicalWidthPx = 0,
+            physicalHeightPx = 0,
+        )
+        return LiveDisplayInfo(
+            widthDp = cfg.screenWidthDp,
+            heightDp = cfg.screenHeightDp,
+            isLargeUnfoldedScreen = isLarge,
+        )
+    }
+
+    /**
+     * Returns `true` when Android is configured for 3-button (or 2-button) navigation bar,
+     * and `false` when using full-screen Gesture Navigation (`navigation_mode == 2`).
+     */
+    fun isButtonNavigationMode(context: Context): Boolean {
+        val mode = runCatching {
+            Settings.Secure.getInt(context.contentResolver, "navigation_mode", 0)
+        }.getOrDefault(0)
+        return mode != 2
+    }
+
+    /**
+     * Returns genuine Home launcher packages (explicitly excluding `com.android.settings` /
+     * `FallbackHome` and Setup Wizards so opening Phone Settings NEVER hides the taskbar!).
      */
     fun queryHomeLauncherPackages(context: Context): Set<String> {
         val result = HashSet<String>()
         result.add(context.packageName)
         runCatching {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val resolved = context.packageManager.queryIntentActivities(homeIntent, 0)
+            val resolved = context.packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
             for (ri in resolved) {
-                val pkg = ri.activityInfo?.packageName
-                if (!pkg.isNullOrBlank()) {
-                    result.add(pkg)
+                val ai = ri.activityInfo ?: continue
+                val pkg = ai.packageName.orEmpty()
+                val cls = ai.name.orEmpty()
+                if (pkg.isBlank()) continue
+                if (pkg in NON_LAUNCHER_HOME_PACKAGES) continue
+                if (cls.contains("FallbackHome", ignoreCase = true) || cls.contains("SetupWizard", ignoreCase = true)) {
+                    continue
                 }
+                result.add(pkg)
             }
         }
         return result
@@ -201,7 +287,6 @@ object TaskbarRecentsResolver {
     /**
      * Queries Android's [UsageStatsManager] for the most recently foregrounded apps across the
      * entire system (including apps opened from notifications or Quick Settings).
-     * Returns empty list gracefully if Usage Access has not been granted.
      */
     suspend fun querySystemRecentPackages(
         context: Context,
@@ -324,8 +409,6 @@ object TaskbarRecentsResolver {
 
 object PersistentTaskbarController {
     fun syncServiceState(context: Context, settings: LauncherSettings) {
-        // When TaskbarAccessibilityService is active, it hosts the superior TYPE_ACCESSIBILITY_OVERLAY
-        // directly (works inside Phone Settings & needs no foreground service notification!).
         val accessibilityActive = TaskbarAccessibilityService.isRunning
         val shouldRunFallbackService = settings.taskbarEnabled &&
             !accessibilityActive &&

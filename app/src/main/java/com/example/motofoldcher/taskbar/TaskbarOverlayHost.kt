@@ -3,11 +3,13 @@ package com.rafyvitto.MotoFoldcher.taskbar
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.database.ContentObserver
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
@@ -29,6 +31,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +54,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -101,7 +105,6 @@ import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
-import com.rafyvitto.MotoFoldcher.fold.detectFoldableHardware
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.FastAppIconTile
@@ -121,11 +124,14 @@ import kotlin.math.roundToInt
 
 /**
  * Shared Compose WindowManager overlay host used by both:
- * - [TaskbarAccessibilityService] (`TYPE_ACCESSIBILITY_OVERLAY`: stays visible even inside Phone Settings!)
+ * - [TaskbarAccessibilityService] (`TYPE_ACCESSIBILITY_OVERLAY`: stays visible inside Phone Settings!)
  * - [PersistentTaskbarService] (`TYPE_APPLICATION_OVERLAY`: lightweight fallback without Accessibility)
  *
- * Uses [DisplayManager.DisplayListener] + `createDisplayContext(Display.DEFAULT_DISPLAY)` so folding
- * between the Galaxy Z Fold inner screen and outer cover screen hides/shows the taskbar immediately.
+ * Features:
+ * - Live [DisplayManager.DisplayListener] + physical panel `Display.Mode` classification so the
+ *   outer cover screen is strictly hidden unless "Enable in the outer screen" is ticked ON.
+ * - Live `navigation_mode` [ContentObserver] so switching to 3-button navigation automatically
+ *   docks the taskbar cleanly on the lower-left side of the bottom bar alongside the nav buttons.
  */
 class TaskbarOverlayHost(
     private val hostContext: Context,
@@ -150,15 +156,15 @@ class TaskbarOverlayHost(
     private val installedAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
     private val settingsFlow = MutableStateFlow(LauncherSettings())
     private val usageRecentsFlow = MutableStateFlow<List<String>>(emptyList())
-    private val isLargeScreenFlow = MutableStateFlow(false)
+    private val displayInfoFlow = MutableStateFlow(LiveDisplayInfo(360, 800, false))
+    private val isButtonNavFlow = MutableStateFlow(false)
     private val isBarVisibleFlow = MutableStateFlow(false)
     private val isExpandedFlow = MutableStateFlow(false)
     private val isDrawerOpenFlow = MutableStateFlow(false)
 
-    private var hardwareIsFoldable: Boolean = false
-    private var seenLargeScreen: Boolean = false
     private var barComposeView: ComposeView? = null
     private var barParams: WindowManager.LayoutParams? = null
+    private var lastBarDockedInButtonBar: Boolean? = null
     private var drawerContainerView: FrameLayout? = null
     private var isStarted: Boolean = false
 
@@ -181,6 +187,12 @@ class TaskbarOverlayHost(
         }
     }
 
+    private val navModeObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            refreshNavigationMode()
+        }
+    }
+
     fun start() {
         if (isStarted) return
         isStarted = true
@@ -190,10 +202,17 @@ class TaskbarOverlayHost(
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
-        hardwareIsFoldable = detectFoldableHardware(hostContext)
         refreshDisplayMetrics()
+        refreshNavigationMode()
 
         runCatching { displayManager?.registerDisplayListener(displayListener, mainHandler) }
+        runCatching {
+            hostContext.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor("navigation_mode"),
+                false,
+                navModeObserver,
+            )
+        }
         launcherAppsService = hostContext.getSystemService(LauncherApps::class.java)
         runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
 
@@ -205,6 +224,7 @@ class TaskbarOverlayHost(
         if (!isStarted) return
         isStarted = false
         runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+        runCatching { hostContext.contentResolver.unregisterContentObserver(navModeObserver) }
         runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
         detachDrawerWindow()
         detachBarWindow()
@@ -216,12 +236,16 @@ class TaskbarOverlayHost(
     }
 
     fun refreshDisplayMetrics() {
-        val isLarge = TaskbarRecentsResolver.isLargeDisplayNow(hostContext)
-        if (isLarge) {
-            seenLargeScreen = true
+        val info = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext)
+        if (displayInfoFlow.value != info) {
+            displayInfoFlow.value = info
         }
-        if (isLargeScreenFlow.value != isLarge) {
-            isLargeScreenFlow.value = isLarge
+    }
+
+    fun refreshNavigationMode() {
+        val buttonNav = TaskbarRecentsResolver.isButtonNavigationMode(hostContext)
+        if (isButtonNavFlow.value != buttonNav) {
+            isButtonNavFlow.value = buttonNav
         }
     }
 
@@ -246,7 +270,7 @@ class TaskbarOverlayHost(
         scope.launch {
             hostContext.observeLauncherSettings(defaultPackagesFlow).collect { settings ->
                 settingsFlow.value = settings
-                updateBarOffset(settings.taskbarBottomOffsetDp)
+                syncBarWindowPlacement()
                 if (!settings.taskbarEnabled) {
                     isDrawerOpenFlow.value = false
                     detachDrawerWindow()
@@ -262,22 +286,18 @@ class TaskbarOverlayHost(
                 settingsFlow,
                 LauncherForegroundTracker.isLauncherForeground,
                 LauncherForegroundTracker.isAnyHomeLauncherForeground,
-                LauncherForegroundTracker.detectedFoldableHardware,
-                isLargeScreenFlow,
-            ) { settings, motoForeground, anyHomeForeground, reportedFoldable, isLarge ->
-                val effectiveFoldable = hardwareIsFoldable || reportedFoldable || seenLargeScreen
+                displayInfoFlow,
+                isButtonNavFlow,
+            ) { settings, motoForeground, anyHomeForeground, displayInfo, isButtonNav ->
                 val onHomeScreen = motoForeground || anyHomeForeground
-                Pair(
-                    settings,
-                    TaskbarRecentsResolver.shouldShowTaskbarOverlay(
-                        enabled = settings.taskbarEnabled,
-                        isLauncherForeground = onHomeScreen,
-                        unfoldedOnly = settings.taskbarUnfoldedOnly,
-                        isFoldableDevice = effectiveFoldable,
-                        isLargeScreen = isLarge,
-                    ),
+                val visible = TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                    enabled = settings.taskbarEnabled,
+                    isLauncherForeground = onHomeScreen,
+                    enableOnOuterScreen = settings.taskbarEnableOnOuterScreen,
+                    isLargeScreen = displayInfo.isLargeUnfoldedScreen,
                 )
-            }.collect { (settings, visible) ->
+                Triple(settings, visible, isButtonNav to displayInfo.isLargeUnfoldedScreen)
+            }.collect { (settings, visible, navAndLarge) ->
                 val wasVisible = isBarVisibleFlow.value
                 val modeChanged = lastDisplayMode != null && lastDisplayMode != settings.taskbarDisplayMode
                 lastDisplayMode = settings.taskbarDisplayMode
@@ -292,11 +312,19 @@ class TaskbarOverlayHost(
                     }
                 } else {
                     refreshDisplayMetrics()
+                    refreshNavigationMode()
                     if (!wasVisible || modeChanged) {
                         isExpandedFlow.value = settings.taskbarDisplayMode == TaskbarDisplayMode.ALWAYS_VISIBLE
                     }
-                    attachBarWindow()
-                    updateBarOffset(settings.taskbarBottomOffsetDp)
+                    val (isButtonNav, isLarge) = navAndLarge
+                    val dockInButtonBar = isButtonNav && isLarge
+                    if (barComposeView != null && lastBarDockedInButtonBar != null && lastBarDockedInButtonBar != dockInButtonBar) {
+                        // Re-attach cleanly when switching between gesture & 3-button nav so WindowManager
+                        // applies the updated fitInsetsTypes / FLAG_LAYOUT_IN_SCREEN immediately.
+                        detachBarWindow()
+                    }
+                    attachBarWindow(dockInButtonBar = dockInButtonBar)
+                    syncBarWindowPlacement()
                     refreshUsageRecents()
                 }
             }
@@ -313,12 +341,13 @@ class TaskbarOverlayHost(
             }
         }
 
-        // Lightweight safety poll while visible to keep recents fresh & verify display posture
+        // Lightweight safety poll while visible to keep recents, display posture, and nav mode fresh
         scope.launch {
             while (true) {
-                delay(2_500L)
+                delay(2_000L)
                 if (isBarVisibleFlow.value) {
                     refreshDisplayMetrics()
+                    refreshNavigationMode()
                     if (isExpandedFlow.value || isDrawerOpenFlow.value) {
                         refreshUsageRecents()
                     }
@@ -327,40 +356,79 @@ class TaskbarOverlayHost(
         }
     }
 
-    private fun updateBarOffset(bottomOffsetDp: Int) {
-        val view = barComposeView ?: return
-        val params = barParams ?: return
-        val offsetPx = (bottomOffsetDp.coerceIn(0, 72) * hostContext.resources.displayMetrics.density).roundToInt()
-        if (params.y != offsetPx) {
-            params.y = offsetPx
-            if (view.isAttachedToWindow) {
-                runCatching { windowManager.updateViewLayout(view, params) }
+    private fun buildBarLayoutParams(dockInButtonBar: Boolean): WindowManager.LayoutParams {
+        val density = hostContext.resources.displayMetrics.density.coerceAtLeast(1f)
+        val userOffsetPx = (settingsFlow.value.taskbarBottomOffsetDp.coerceIn(0, 72) * density).roundToInt()
+
+        return if (dockInButtonBar) {
+            // 3-button navigation on large unfolded screen: sit on the lower-left side of the
+            // bottom bar inline beside the 3 navigation buttons (just like Samsung One UI Taskbar!).
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+                x = (10f * density).roundToInt()
+                y = (2f * density).roundToInt()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    // Omit navigationBars() so the pill docks flush in the lower bar beside the 3 buttons,
+                    // while still respecting statusBars() and moving cleanly above the IME keyboard.
+                    fitInsetsTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.ime()
+                }
+            }
+        } else {
+            // Gesture navigation (or outer screen with full-width 3-button bar): centered floating pill
+            // cleanly above the system navigation bar / gesture pill.
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                x = 0
+                y = userOffsetPx
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = WindowInsets.Type.navigationBars() or
+                        WindowInsets.Type.statusBars() or
+                        WindowInsets.Type.ime()
+                }
             }
         }
     }
 
-    private fun attachBarWindow() {
+    private fun syncBarWindowPlacement() {
+        val view = barComposeView ?: return
+        val dockInButtonBar = isButtonNavFlow.value && displayInfoFlow.value.isLargeUnfoldedScreen
+        val updated = buildBarLayoutParams(dockInButtonBar)
+        val current = barParams
+        if (current == null ||
+            current.gravity != updated.gravity ||
+            current.x != updated.x ||
+            current.y != updated.y ||
+            current.flags != updated.flags
+        ) {
+            barParams = updated
+            lastBarDockedInButtonBar = dockInButtonBar
+            if (view.isAttachedToWindow) {
+                runCatching { windowManager.updateViewLayout(view, updated) }
+            }
+        }
+    }
+
+    private fun attachBarWindow(dockInButtonBar: Boolean) {
         if (barComposeView != null) {
             barComposeView?.visibility = View.VISIBLE
             return
         }
-        val initialOffsetPx = (settingsFlow.value.taskbarBottomOffsetDp * hostContext.resources.displayMetrics.density).roundToInt()
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            windowType,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = initialOffsetPx
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                fitInsetsTypes = WindowInsets.Type.navigationBars() or
-                    WindowInsets.Type.statusBars() or
-                    WindowInsets.Type.ime()
-            }
-        }
+        val params = buildBarLayoutParams(dockInButtonBar)
 
         val composeView = ComposeView(hostContext).apply {
             setViewTreeLifecycleOwner(this@TaskbarOverlayHost)
@@ -373,7 +441,8 @@ class TaskbarOverlayHost(
                         settings = settings,
                         installedAppsFlow = installedAppsFlow,
                         usageRecentsFlow = usageRecentsFlow,
-                        isLargeScreenFlow = isLargeScreenFlow,
+                        displayInfoFlow = displayInfoFlow,
+                        isButtonNavFlow = isButtonNavFlow,
                         isExpandedFlow = isExpandedFlow,
                         isDrawerOpenFlow = isDrawerOpenFlow,
                         onExpandChanged = { expanded ->
@@ -399,11 +468,13 @@ class TaskbarOverlayHost(
         }
 
         barParams = params
+        lastBarDockedInButtonBar = dockInButtonBar
         barComposeView = composeView
         runCatching { windowManager.addView(composeView, params) }
             .onFailure {
                 barComposeView = null
                 barParams = null
+                lastBarDockedInButtonBar = null
             }
     }
 
@@ -411,6 +482,7 @@ class TaskbarOverlayHost(
         val view = barComposeView ?: return
         barComposeView = null
         barParams = null
+        lastBarDockedInButtonBar = null
         if (view.isAttachedToWindow) {
             runCatching { windowManager.removeViewImmediate(view) }
         }
@@ -429,6 +501,7 @@ class TaskbarOverlayHost(
         ).apply {
             gravity = Gravity.CENTER
             dimAmount = 0.42f
+            @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 blurBehindRadius = 44
@@ -460,7 +533,7 @@ class TaskbarOverlayHost(
                     FloatingAppDrawerOverlay(
                         settings = settings,
                         installedAppsFlow = installedAppsFlow,
-                        isLargeScreenFlow = isLargeScreenFlow,
+                        displayInfoFlow = displayInfoFlow,
                         onLaunchPackage = { pkg ->
                             isDrawerOpenFlow.value = false
                             launchAppFromTaskbar(pkg)
@@ -561,7 +634,8 @@ private fun PersistentTaskbarPillHost(
     settings: LauncherSettings,
     installedAppsFlow: MutableStateFlow<List<AppInfo>>,
     usageRecentsFlow: MutableStateFlow<List<String>>,
-    isLargeScreenFlow: MutableStateFlow<Boolean>,
+    displayInfoFlow: MutableStateFlow<LiveDisplayInfo>,
+    isButtonNavFlow: MutableStateFlow<Boolean>,
     isExpandedFlow: MutableStateFlow<Boolean>,
     isDrawerOpenFlow: MutableStateFlow<Boolean>,
     onExpandChanged: (Boolean) -> Unit,
@@ -574,9 +648,13 @@ private fun PersistentTaskbarPillHost(
     val installedApps by installedAppsFlow.collectAsState()
     val usageRecents by usageRecentsFlow.collectAsState()
     val realtimeRecents by LauncherForegroundTracker.realtimeRecentPackages.collectAsState()
-    val isLargeScreen by isLargeScreenFlow.collectAsState()
+    val displayInfo by displayInfoFlow.collectAsState()
+    val isButtonNav by isButtonNavFlow.collectAsState()
     val isExpanded by isExpandedFlow.collectAsState()
     val isDrawerOpen by isDrawerOpenFlow.collectAsState()
+
+    val isLargeScreen = displayInfo.isLargeUnfoldedScreen
+    val dockedInButtonBar = isButtonNav && isLargeScreen
 
     var interactionVersion by remember { mutableIntStateOf(0) }
 
@@ -610,6 +688,7 @@ private fun PersistentTaskbarPillHost(
         settings.taskbarShowDockApps,
         settings.taskbarRecentCount,
         isLargeScreen,
+        dockedInButtonBar,
     ) {
         TaskbarRecentsResolver.resolveTaskbarApps(
             pinnedDockPackages = settings.dockPackages,
@@ -619,17 +698,31 @@ private fun PersistentTaskbarPillHost(
             hiddenPackages = settings.hiddenPackages,
             selfPackageName = context.packageName,
             showDockApps = settings.taskbarShowDockApps,
-            maxDockCount = if (isLargeScreen) 5 else 3,
+            maxDockCount = when {
+                dockedInButtonBar -> 4
+                isLargeScreen -> 5
+                else -> 3
+            },
             maxRecentCount = settings.taskbarRecentCount,
         )
     }
 
-    val iconSizeDp = if (isLargeScreen) 40f else 36f
-    val pillShape = RoundedCornerShape(if (spec.glass) 28.dp else 24.dp)
-    val pillColor = if (spec.glass) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (settings.glassOpacity + 0.42f).coerceIn(0.68f, 0.92f))
+    // Compact sizing when sitting flush in the lower 3-button nav strip beside the nav buttons
+    val iconSizeDp = when {
+        dockedInButtonBar -> 33f
+        isLargeScreen -> 40f
+        else -> 36f
+    }
+    val maxPillWidthDp = if (dockedInButtonBar) {
+        (displayInfo.widthDp * 0.64f).coerceIn(240f, 480f).dp
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
+        (displayInfo.widthDp * 0.94f).coerceIn(260f, 640f).dp
+    }
+    val pillShape = RoundedCornerShape(if (dockedInButtonBar) 20.dp else if (spec.glass) 28.dp else 24.dp)
+    val pillColor = if (spec.glass) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.94f))
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
     }
 
     AnimatedContent(
@@ -653,7 +746,7 @@ private fun PersistentTaskbarPillHost(
             var dragAccum by remember { mutableStateOf(0f) }
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
                     .size(width = 88.dp, height = 22.dp)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -679,7 +772,7 @@ private fun PersistentTaskbarPillHost(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.78f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)),
                     shadowElevation = 4.dp,
                     modifier = Modifier.size(width = 48.dp, height = 6.dp),
@@ -690,14 +783,18 @@ private fun PersistentTaskbarPillHost(
             Surface(
                 shape = pillShape,
                 color = pillColor,
-                tonalElevation = 8.dp,
-                shadowElevation = 12.dp,
+                tonalElevation = if (dockedInButtonBar) 4.dp else 8.dp,
+                shadowElevation = if (dockedInButtonBar) 6.dp else 12.dp,
                 border = BorderStroke(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.48f else 0.32f),
                 ),
                 modifier = Modifier
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(
+                        horizontal = if (dockedInButtonBar) 2.dp else 10.dp,
+                        vertical = if (dockedInButtonBar) 2.dp else 4.dp,
+                    )
+                    .widthIn(max = maxPillWidthDp)
                     .glassEdge(pillShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.28f)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
@@ -714,9 +811,14 @@ private fun PersistentTaskbarPillHost(
                     },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = if (dockedInButtonBar) 7.dp else 10.dp,
+                            vertical = if (dockedInButtonBar) 4.dp else 7.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (dockedInButtonBar) 5.dp else 6.dp),
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -743,14 +845,14 @@ private fun PersistentTaskbarPillHost(
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(if (dockedInButtonBar) 19.dp else 22.dp),
                             )
                         }
                     }
 
                     resolvedSlots.dockPackages.forEach { pkg ->
                         val app = appByPkg[pkg] ?: return@forEach
-                        Box(modifier = Modifier.width((iconSizeDp + 4f).dp)) {
+                        Box(modifier = Modifier.width((iconSizeDp + 3f).dp)) {
                             FastAppIconTile(
                                 app = app,
                                 iconSizeDp = iconSizeDp,
@@ -776,7 +878,7 @@ private fun PersistentTaskbarPillHost(
                             modifier = Modifier
                                 .padding(horizontal = 2.dp)
                                 .width(1.dp)
-                                .height(24.dp)
+                                .height(if (dockedInButtonBar) 20.dp else 24.dp)
                                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
                         )
                     }
@@ -785,7 +887,7 @@ private fun PersistentTaskbarPillHost(
                         val app = appByPkg[pkg] ?: return@forEach
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width((iconSizeDp + 4f).dp),
+                            modifier = Modifier.width((iconSizeDp + 3f).dp),
                         ) {
                             FastAppIconTile(
                                 app = app,
@@ -804,10 +906,10 @@ private fun PersistentTaskbarPillHost(
                                 },
                                 onLongClick = null,
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(1.5.dp))
                             Box(
                                 modifier = Modifier
-                                    .size(width = 8.dp, height = 2.5.dp)
+                                    .size(width = 7.dp, height = 2.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
                             )
@@ -819,13 +921,13 @@ private fun PersistentTaskbarPillHost(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onExpandChanged(false)
                         },
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(if (dockedInButtonBar) 24.dp else 28.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = "Minimize taskbar",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -838,13 +940,14 @@ private fun PersistentTaskbarPillHost(
 private fun FloatingAppDrawerOverlay(
     settings: LauncherSettings,
     installedAppsFlow: MutableStateFlow<List<AppInfo>>,
-    isLargeScreenFlow: MutableStateFlow<Boolean>,
+    displayInfoFlow: MutableStateFlow<LiveDisplayInfo>,
     onLaunchPackage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val spec = LocalThemeSpec.current
     val installedApps by installedAppsFlow.collectAsState()
-    val isLargeScreen by isLargeScreenFlow.collectAsState()
+    val displayInfo by displayInfoFlow.collectAsState()
+    val isLargeScreen = displayInfo.isLargeUnfoldedScreen
     var query by remember { mutableStateOf("") }
 
     val filteredApps = remember(installedApps, settings.hiddenPackages, settings.customAppLabels, query) {

@@ -12,9 +12,10 @@ import android.view.accessibility.AccessibilityEvent
  *
  * Benefits over standard `TYPE_APPLICATION_OVERLAY`:
  * - Stays cleanly visible inside Phone Settings (exempt from Android's `setHideOverlayWindows`).
+ * - Can dock cleanly in the lower-left navigation bar strip alongside Samsung's 3 navigation buttons.
  * - Needs no persistent foreground-service notification.
- * - Detects ANY Home screen launcher and tracks real-time recent app switches in 0ms without
- *   reading screen content (`canRetrieveWindowContent="false"`).
+ * - Detects genuine Home launchers (excluding `com.android.settings.FallbackHome`) and tracks
+ *   real-time recent app switches in 0ms without reading screen content (`canRetrieveWindowContent="false"`).
  */
 class TaskbarAccessibilityService : AccessibilityService() {
 
@@ -39,6 +40,12 @@ class TaskbarAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         isRunning = true
         homeLauncherPackages = TaskbarRecentsResolver.queryHomeLauncherPackages(this)
+
+        // When the user enables this service from Android Accessibility Settings, they are
+        // currently inside Settings (not on Home), so clear any stale Home flag immediately.
+        if (!LauncherForegroundTracker.isLauncherForeground.value) {
+            LauncherForegroundTracker.setAnyHomeLauncherForeground(false)
+        }
 
         // Stop fallback TYPE_APPLICATION_OVERLAY service so only one taskbar host runs
         if (PersistentTaskbarService.isRunning) {
@@ -66,6 +73,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
         }
 
         overlayHost?.refreshDisplayMetrics()
+        overlayHost?.refreshNavigationMode()
 
         if (pkg in homeLauncherPackages) {
             LauncherForegroundTracker.setAnyHomeLauncherForeground(true)
@@ -80,6 +88,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         overlayHost?.refreshDisplayMetrics()
+        overlayHost?.refreshNavigationMode()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {

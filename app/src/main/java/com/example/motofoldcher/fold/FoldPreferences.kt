@@ -686,7 +686,7 @@ object PrefKeys {
     // Experimental Persistent Taskbar (Recents + Dock + Floating Drawer Overlay)
     val TASKBAR_ENABLED = booleanPreferencesKey("exp_taskbar_enabled")
     val TASKBAR_DISPLAY_MODE = stringPreferencesKey("exp_taskbar_display_mode")
-    val TASKBAR_UNFOLDED_ONLY = booleanPreferencesKey("exp_taskbar_unfolded_only")
+    val TASKBAR_ENABLE_OUTER_SCREEN = booleanPreferencesKey("exp_taskbar_enable_outer_screen")
     val TASKBAR_SHOW_DOCK_APPS = booleanPreferencesKey("exp_taskbar_show_dock_apps")
     val TASKBAR_RECENT_COUNT = intPreferencesKey("exp_taskbar_recent_count")
     val TASKBAR_BOTTOM_OFFSET_DP = intPreferencesKey("exp_taskbar_bottom_offset_dp")
@@ -897,7 +897,7 @@ data class LauncherSettings(
     // Experimental Persistent Taskbar (One UI-style recents + app drawer overlay)
     val taskbarEnabled: Boolean = false,
     val taskbarDisplayMode: TaskbarDisplayMode = TaskbarDisplayMode.ALWAYS_VISIBLE,
-    val taskbarUnfoldedOnly: Boolean = true,
+    val taskbarEnableOnOuterScreen: Boolean = false,
     val taskbarShowDockApps: Boolean = true,
     val taskbarRecentCount: Int = 3,
     val taskbarBottomOffsetDp: Int = 8,
@@ -1146,10 +1146,10 @@ private fun parseLauncherSettings(
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
             taskbarEnabled = prefs[PrefKeys.TASKBAR_ENABLED] ?: false,
             taskbarDisplayMode = TaskbarDisplayMode.fromKey(prefs[PrefKeys.TASKBAR_DISPLAY_MODE]),
-            taskbarUnfoldedOnly = prefs[PrefKeys.TASKBAR_UNFOLDED_ONLY] ?: true,
+            taskbarEnableOnOuterScreen = prefs[PrefKeys.TASKBAR_ENABLE_OUTER_SCREEN] ?: false,
             taskbarShowDockApps = prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] ?: true,
             taskbarRecentCount = (prefs[PrefKeys.TASKBAR_RECENT_COUNT] ?: 3).coerceIn(2, 6),
-            taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 12).coerceIn(0, 72),
+            taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 8).coerceIn(0, 72),
             taskbarAutoHideSeconds = (prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] ?: 6).coerceIn(0, 15),
         )
 }
@@ -1260,7 +1260,7 @@ suspend fun Context.updateLauncherSettings(
 
         prefs[PrefKeys.TASKBAR_ENABLED] = updated.taskbarEnabled
         prefs[PrefKeys.TASKBAR_DISPLAY_MODE] = updated.taskbarDisplayMode.key
-        prefs[PrefKeys.TASKBAR_UNFOLDED_ONLY] = updated.taskbarUnfoldedOnly
+        prefs[PrefKeys.TASKBAR_ENABLE_OUTER_SCREEN] = updated.taskbarEnableOnOuterScreen
         prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] = updated.taskbarShowDockApps
         prefs[PrefKeys.TASKBAR_RECENT_COUNT] = updated.taskbarRecentCount.coerceIn(2, 6)
         prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] = updated.taskbarBottomOffsetDp.coerceIn(0, 72)

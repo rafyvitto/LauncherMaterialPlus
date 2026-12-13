@@ -945,8 +945,7 @@ class FoldableLogicTest {
             TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                 enabled = true,
                 isLauncherForeground = true,
-                unfoldedOnly = false,
-                isFoldableDevice = true,
+                enableOnOuterScreen = true,
                 isLargeScreen = true,
             ),
         )
@@ -954,18 +953,16 @@ class FoldableLogicTest {
             TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                 enabled = false,
                 isLauncherForeground = false,
-                unfoldedOnly = false,
-                isFoldableDevice = true,
+                enableOnOuterScreen = true,
                 isLargeScreen = true,
             ),
         )
-        // Foldable with unfoldedOnly=true hides on Cover, shows on Unfolded
+        // Outer screen is strictly hidden unless "Enable in the outer screen" is ticked ON
         assertFalse(
             TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                 enabled = true,
                 isLauncherForeground = false,
-                unfoldedOnly = true,
-                isFoldableDevice = true,
+                enableOnOuterScreen = false,
                 isLargeScreen = false,
             ),
         )
@@ -973,19 +970,36 @@ class FoldableLogicTest {
             TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                 enabled = true,
                 isLauncherForeground = false,
-                unfoldedOnly = true,
-                isFoldableDevice = true,
+                enableOnOuterScreen = true,
+                isLargeScreen = false,
+            ),
+        )
+        // Large unfolded inner screen shows cleanly even when outer-screen toggle is OFF
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = false,
                 isLargeScreen = true,
             ),
         )
-        // Non-foldable candybar phone ignores unfoldedOnly and shows cleanly over apps
+
+        // Physical panel classifier distinguishes Fold 6 outer cover (968x2376) from inner (1856x2160)
+        // even if custom Developer Options DPI inflates widthDp on the outer screen!
+        assertFalse(
+            TaskbarRecentsResolver.classifyLargeScreen(
+                widthDp = 600,
+                heightDp = 1472,
+                physicalWidthPx = 968,
+                physicalHeightPx = 2376,
+            ),
+        )
         assertTrue(
-            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
-                enabled = true,
-                isLauncherForeground = false,
-                unfoldedOnly = true,
-                isFoldableDevice = false,
-                isLargeScreen = false,
+            TaskbarRecentsResolver.classifyLargeScreen(
+                widthDp = 690,
+                heightDp = 800,
+                physicalWidthPx = 1856,
+                physicalHeightPx = 2160,
             ),
         )
 
