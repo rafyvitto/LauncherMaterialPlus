@@ -106,12 +106,13 @@ fun WelcomeOnboardingScreen(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onComplete: () -> Unit,
     modifier: Modifier = Modifier,
+    isFoldableDevice: Boolean = screenState.isDeviceFoldable,
 ) {
     val context = LocalContext.current
     var stepIndex by remember { mutableIntStateOf(0) }
     val steps = WelcomeStep.entries
     val currentStep = steps[stepIndex]
-    val previewTime = rememberFoldPreviewTime()
+    val previewTime = if (isFoldableDevice) rememberFoldPreviewTime() else null
 
     // Solid opaque Material You surface so text and cards always have crisp contrast
     Surface(
@@ -148,7 +149,7 @@ fun WelcomeOnboardingScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.DevicesFold,
+                                imageVector = if (isFoldableDevice) Icons.Default.DevicesFold else Icons.Default.AutoAwesome,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -176,15 +177,26 @@ fun WelcomeOnboardingScreen(
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
+                val stepTitle = when {
+                    !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME -> "Home & Search Bar"
+                    else -> currentStep.title
+                }
+                val stepSubtitle = when {
+                    !isFoldableDevice && currentStep == WelcomeStep.DRAWER_LAYOUT ->
+                        "Configure search position and recent app suggestions for your App Drawer."
+                    !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME ->
+                        "Choose Google Search or Launcher search for your home screen and set MotoFoldcher as your default launcher."
+                    else -> currentStep.subtitle
+                }
                 Text(
-                    text = currentStep.title,
+                    text = stepTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = currentStep.subtitle,
+                    text = stepSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -205,21 +217,23 @@ fun WelcomeOnboardingScreen(
                             WelcomeStep.VISUAL_STYLE -> WelcomeStyleStep(settings = settings, onUpdate = onUpdate)
                             WelcomeStep.ICON_PACK -> WelcomeIconPackStep(settings = settings, apps = apps, onUpdate = onUpdate)
                             WelcomeStep.DRAWER_LAYOUT -> {
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        FoldOptionGridPicker(
-                                            title = "Unfolded app drawer layout",
-                                            options = FoldDrawerLayout.entries,
-                                            selected = settings.drawerLayout,
-                                            previewAnimation = null,
-                                            previewTime = previewTime,
-                                            onSelect = { selected -> onUpdate { it.copy(drawerLayout = selected) } },
-                                        )
+                                if (isFoldableDevice && previewTime != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            FoldOptionGridPicker(
+                                                title = "Unfolded app drawer layout",
+                                                options = FoldDrawerLayout.entries,
+                                                selected = settings.drawerLayout,
+                                                previewAnimation = null,
+                                                previewTime = previewTime,
+                                                onSelect = { selected -> onUpdate { it.copy(drawerLayout = selected) } },
+                                            )
+                                        }
                                     }
                                 }
                                 Surface(
@@ -253,21 +267,23 @@ fun WelcomeOnboardingScreen(
                                 }
                             }
                             WelcomeStep.FOLDABLE_HOME -> {
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        FoldOptionGridPicker(
-                                            title = "Unfolded home layout",
-                                            options = FoldHomeLayout.entries,
-                                            selected = settings.homeLayout,
-                                            previewAnimation = settings.transitionStyle,
-                                            previewTime = previewTime,
-                                            onSelect = { selected -> onUpdate { it.copy(homeLayout = selected) } },
-                                        )
+                                if (isFoldableDevice && previewTime != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(20.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            FoldOptionGridPicker(
+                                                title = "Unfolded home layout",
+                                                options = FoldHomeLayout.entries,
+                                                selected = settings.homeLayout,
+                                                previewAnimation = settings.transitionStyle,
+                                                previewTime = previewTime,
+                                                onSelect = { selected -> onUpdate { it.copy(homeLayout = selected) } },
+                                            )
+                                        }
                                     }
                                 }
 
@@ -312,7 +328,7 @@ fun WelcomeOnboardingScreen(
                                             label = {
                                                 Text(
                                                     text = when (placement) {
-                                                        SearchBarPlacement.ABOVE_DOCK -> "Above dock / Right pane"
+                                                        SearchBarPlacement.ABOVE_DOCK -> if (isFoldableDevice) "Above dock / Right pane" else "Above dock"
                                                         SearchBarPlacement.BELOW_DOCK -> "Below dock"
                                                         SearchBarPlacement.TOP -> "Top of screen"
                                                     },

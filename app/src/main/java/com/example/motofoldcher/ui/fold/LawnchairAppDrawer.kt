@@ -114,6 +114,7 @@ fun LawnchairAppDrawer(
     onHideApp: ((String) -> Unit)? = null,
     onOpenSettings: (SettingsDestination) -> Unit,
     onClose: () -> Unit,
+    isFoldableDevice: Boolean = screenState.isDeviceFoldable,
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -171,7 +172,6 @@ fun LawnchairAppDrawer(
 
     val closeThresholdPx = with(density) { 48.dp.toPx() }
     var pullDownAccum by remember { mutableFloatStateOf(0f) }
-    var pullUpAccum by remember { mutableFloatStateOf(0f) }
     val drawerCloseScroll = remember(closeThresholdPx) {
         object : NestedScrollConnection {
             override fun onPostScroll(
@@ -182,7 +182,6 @@ fun LawnchairAppDrawer(
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 return when {
                     available.y > 0f -> {
-                        pullUpAccum = 0f
                         pullDownAccum += available.y
                         if (pullDownAccum >= closeThresholdPx) {
                             pullDownAccum = 0f
@@ -190,34 +189,20 @@ fun LawnchairAppDrawer(
                         }
                         Offset(0f, available.y)
                     }
-                    available.y < 0f -> {
+                    else -> {
                         pullDownAccum = 0f
-                        pullUpAccum += -available.y
-                        if (pullUpAccum >= closeThresholdPx) {
-                            pullUpAccum = 0f
-                            onClose()
-                        }
-                        Offset(0f, available.y)
+                        Offset.Zero
                     }
-                    else -> Offset.Zero
                 }
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (available.y > 620f && !gridState.canScrollBackward) {
                     pullDownAccum = 0f
-                    pullUpAccum = 0f
-                    onClose()
-                    return available
-                }
-                if (available.y < -620f && !gridState.canScrollForward) {
-                    pullDownAccum = 0f
-                    pullUpAccum = 0f
                     onClose()
                     return available
                 }
                 pullDownAccum = 0f
-                pullUpAccum = 0f
                 return Velocity.Zero
             }
         }
@@ -317,13 +302,15 @@ fun LawnchairAppDrawer(
                                     onOpenSettings(SettingsDestination.APP_DRAWER)
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("Foldable screen") },
-                                onClick = {
-                                    showOverflow = false
-                                    onOpenSettings(SettingsDestination.FOLDABLE)
-                                },
-                            )
+                            if (isFoldableDevice) {
+                                DropdownMenuItem(
+                                    text = { Text("Foldable screen") },
+                                    onClick = {
+                                        showOverflow = false
+                                        onOpenSettings(SettingsDestination.FOLDABLE)
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Home settings") },
                                 onClick = {
@@ -376,8 +363,7 @@ fun LawnchairAppDrawer(
             .nestedScroll(drawerCloseScroll)
             .pointerInput(Unit) {
                 detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount > 40f && !gridState.canScrollBackward) onClose()
-                    if (dragAmount < -40f && !gridState.canScrollForward) onClose()
+                    if (dragAmount > 44f && !gridState.canScrollBackward) onClose()
                 }
             },
         color = sheetColor,

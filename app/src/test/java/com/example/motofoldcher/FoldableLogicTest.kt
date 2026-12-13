@@ -29,6 +29,7 @@ import com.rafyvitto.MotoFoldcher.fold.decodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.decodeHomePages
 import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.encodeHomePages
+import com.rafyvitto.MotoFoldcher.fold.isFoldableHardwareAvailable
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
@@ -734,5 +735,46 @@ class FoldableLogicTest {
                 "#Intent;action=android.intent.action.MAIN;package=com.whatsapp;end",
             ),
         )
+    }
+
+    @Test
+    fun movePackageToPage_preservesEmptyWidgetPagesAndMovesFolders() {
+        // Dropping an app from App Drawer onto Page 2 when Pages 0 & 1 only hold widgets
+        val droppedOnPage2 = HomeReorderLogic.movePackageToPage(
+            pages = emptyList(),
+            draggedPkg = "com.android.chrome",
+            targetPage = 2,
+            targetPkg = null,
+        )
+        assertEquals(
+            listOf(emptyList(), emptyList(), listOf("com.android.chrome")),
+            droppedOnPage2,
+        )
+
+        // Removing an app from Page 0 does not collapse Page 2 onto Page 0
+        val withPage0 = HomeReorderLogic.movePackageToPage(droppedOnPage2, "com.temp", targetPage = 0, targetPkg = null)
+        val afterRemove = HomeReorderLogic.removePackageFromPages(withPage0, "com.temp")
+        assertEquals(
+            listOf(emptyList(), emptyList(), listOf("com.android.chrome")),
+            afterRemove,
+        )
+
+        // Moving and reordering folders across home pages
+        val f1 = HomeFolderEntry(id = "f1", title = "Frequently", pageIndex = 2, packages = listOf("a"))
+        val f2 = HomeFolderEntry(id = "f2", title = "Finances", pageIndex = 2, packages = listOf("b"))
+        val movedToPage0 = HomeReorderLogic.moveFolderToPage(listOf(f1, f2), folderId = "f1", targetPage = 0)
+        assertEquals(0, movedToPage0.first { it.id == "f1" }.pageIndex)
+        assertEquals(2, movedToPage0.first { it.id == "f2" }.pageIndex)
+
+        val reordered = HomeReorderLogic.moveFolderToPage(listOf(f1, f2), folderId = "f2", targetPage = 2, targetFolderId = "f1")
+        assertEquals(listOf("f2", "f1"), reordered.map { it.id })
+    }
+
+    @Test
+    fun isFoldableHardwareAvailable_hidesFoldableUiOnNonFoldableDevices() {
+        assertFalse(isFoldableHardwareAvailable(hasHingeFeature = false, hasHingeSensor = false, hasFoldingFeature = false))
+        assertTrue(isFoldableHardwareAvailable(hasHingeFeature = true, hasHingeSensor = false, hasFoldingFeature = false))
+        assertTrue(isFoldableHardwareAvailable(hasHingeFeature = false, hasHingeSensor = true, hasFoldingFeature = false))
+        assertTrue(isFoldableHardwareAvailable(hasHingeFeature = false, hasHingeSensor = false, hasFoldingFeature = true))
     }
 }

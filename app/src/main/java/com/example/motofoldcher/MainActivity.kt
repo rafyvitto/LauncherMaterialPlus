@@ -97,7 +97,6 @@ import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.DeleteDropTargetBar
 import com.rafyvitto.MotoFoldcher.ui.fold.DraggingItemOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAppDrawer
-import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAtAGlance
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairOverviewActions
@@ -149,9 +148,7 @@ class MainActivity : ComponentActivity() {
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
             LaunchedEffect(Unit) {
-                val loaded = AppIconCache.loadInstalledAppsFast(context)
-                installedApps = loaded
-                AppIconCache.warmIconsInBackground(context, loaded)
+                installedApps = AppIconCache.loadInstalledAppsFast(context)
             }
 
             val defaultPackages = remember(installedApps) { installedApps.map { it.packageName } }
@@ -159,6 +156,25 @@ class MainActivity : ComponentActivity() {
                 context.observeLauncherSettings(defaultPackages)
             }.collectAsState(initial = null)
             val settings = loadedSettings ?: return@setContent
+
+            // Pre-warm ONLY the user's active icon pack & monochrome mode off-thread in parallel!
+            val activePackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) {
+                settings.customIconPackPackage
+            } else {
+                ""
+            }
+            val needMonoIcons = settings.iconPackMode == IconPackOption.MATERIAL_YOU ||
+                settings.iconPackMode == IconPackOption.MONOCHROME_INK
+            LaunchedEffect(installedApps, activePackPkg, needMonoIcons) {
+                if (installedApps.isNotEmpty()) {
+                    AppIconCache.warmIconsInBackground(
+                        context = context,
+                        apps = installedApps,
+                        customPackPkg = activePackPkg,
+                        needMonochrome = needMonoIcons,
+                    )
+                }
+            }
 
             LaunchedEffect(installedApps, settings.iconPackMode, settings.customIconPackPackage) {
                 if (installedApps.isNotEmpty() && settings.iconPackMode == IconPackOption.CUSTOM_PACK && settings.customIconPackPackage.isNotBlank()) {
@@ -234,6 +250,13 @@ fun ExpressiveFoldableHome(
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
+
+    // Immediately close empty-spot options popup if any item, folder, or widget drag starts
+    LaunchedEffect(dragState.isDraggingAnything) {
+        if (dragState.isDraggingAnything && homeOptionsAnchor != null) {
+            homeOptionsAnchor = null
+        }
+    }
 
     val view = LocalView.current
     val latestSettings by rememberUpdatedState(settings)
@@ -524,6 +547,29 @@ fun ExpressiveFoldableHome(
         Toast.makeText(context, "Folder removed", Toast.LENGTH_SHORT).show()
     }
 
+    val handleMoveFolder: (folderId: String, targetPage: Int, targetFolderId: String?, toRemove: Boolean) -> Unit =
+        { folderId, targetPage, targetFolderId, toRemove ->
+            if (toRemove) {
+                deleteFolder(folderId)
+            } else {
+                scope.launch {
+                    context.updateLauncherSettings(
+                        current = latestSettings,
+                        transform = { cur ->
+                            cur.copy(
+                                homeFolders = HomeReorderLogic.moveFolderToPage(
+                                    folders = cur.homeFolders,
+                                    folderId = folderId,
+                                    targetPage = targetPage,
+                                    targetFolderId = targetFolderId,
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
     val moveWidgetPage: (Int, Int) -> Unit = { widgetId, delta ->
         scope.launch {
             context.updateLauncherSettings(
@@ -723,6 +769,7 @@ fun ExpressiveFoldableHome(
             toRemove -> Toast.makeText(context, if (fromDock) "Removed from dock" else "Removed from home", Toast.LENGTH_SHORT).show()
             !fromDock && toDock -> Toast.makeText(context, "Added to dock", Toast.LENGTH_SHORT).show()
             fromDock && !toDock -> Toast.makeText(context, "Moved from dock to home", Toast.LENGTH_SHORT).show()
+            fromDrawer && !toDock -> Toast.makeText(context, "Added to home", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -738,8 +785,10 @@ fun ExpressiveFoldableHome(
     val latestHomeOptionsOpen by rememberUpdatedState(homeOptionsAnchor != null)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
     val latestResizingWidgetId by rememberUpdatedState(resizingWidgetId)
+    val isFoldableDevice = screenState.isDeviceFoldable || hingeAngleState.hasSensor
     val latestScreenState by rememberUpdatedState(screenState)
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
+    val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
     val latestRemoveWidget by rememberUpdatedState(removeWidget)
     val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
@@ -819,6 +868,35 @@ fun ExpressiveFoldableHome(
                             continue
                         }
 
+                        // 1b. Track & finalize any active home folder drag (move across pages or drop onto Remove bar)
+                        if (dragState.draggingFolderId != null) {
+                            dragState.updatePointer(change.position)
+                            if (!change.pressed) {
+                                change.consume()
+                                val draggedFolder = dragState.draggingFolderId!!
+                                val targetFolder = dragState.hoveredTargetFolderId
+                                val toRemove = dragState.hoveredOverRemove
+                                val paneIdx = dragState.hoveredPaneIndex
+                                val isSplitPages = latestScreenState.isLargeScreen &&
+                                    (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
+                                        latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
+                                val resolvedPage = if (!toRemove) {
+                                    dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
+                                } else {
+                                    latestActiveHomePage
+                                }
+                                dragState.clear()
+
+                                latestHandleMoveFolder(draggedFolder, resolvedPage, targetFolder, toRemove)
+                                if (latestSettings.dragHapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                break
+                            }
+                            change.consume()
+                            continue
+                        }
+
                         // 2. Track & finalize any active existing widget drag (or drop onto Remove bar)
                         if (dragState.draggingWidgetId != null) {
                             dragState.updatePointer(change.position)
@@ -865,6 +943,35 @@ fun ExpressiveFoldableHome(
                                 dragState.clear()
 
                                 latestAddWidgetAt(item, resolvedPage, paneIdx, offsetX, offsetY)
+                                if (latestSettings.dragHapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                break
+                            }
+                            change.consume()
+                            continue
+                        }
+
+                        // 1b. Track & finalize any active home folder drag (move across pages or drop onto Remove bar)
+                        if (dragState.draggingFolderId != null) {
+                            dragState.updatePointer(change.position)
+                            if (!change.pressed) {
+                                change.consume()
+                                val draggedFolder = dragState.draggingFolderId!!
+                                val targetFolder = dragState.hoveredTargetFolderId
+                                val toRemove = dragState.hoveredOverRemove
+                                val paneIdx = dragState.hoveredPaneIndex
+                                val isSplitPages = latestScreenState.isLargeScreen &&
+                                    (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
+                                        latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
+                                val resolvedPage = if (!toRemove) {
+                                    dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
+                                } else {
+                                    latestActiveHomePage
+                                }
+                                dragState.clear()
+
+                                latestHandleMoveFolder(draggedFolder, resolvedPage, targetFolder, toRemove)
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -937,10 +1044,14 @@ fun ExpressiveFoldableHome(
                         if (isOverviewMode) isOverviewMode = false
                     },
                     onLongPress = { tapOffset ->
-                        val recentlyLongPressedWidget =
-                            (SystemClock.uptimeMillis() - dragState.lastWidgetLongPressMs) < 900L
+                        val now = SystemClock.uptimeMillis()
+                        val recentlyLongPressedWidget = (now - dragState.lastWidgetLongPressMs) < 900L
+                        val recentlyLongPressedItem = (now - dragState.lastItemLongPressMs) < 900L
+                        val hitInteractiveItem = dragState.isPointOverInteractiveItem(tapOffset)
                         if (!dragState.isDraggingAnything &&
                             !recentlyLongPressedWidget &&
+                            !recentlyLongPressedItem &&
+                            !hitInteractiveItem &&
                             latestResizingWidgetId == null &&
                             !latestDrawerOpen &&
                             !latestSettingsOpen &&
@@ -988,15 +1099,6 @@ fun ExpressiveFoldableHome(
                 .systemBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
-            if (settings.showAtAGlance && !isOverviewMode) {
-                LawnchairAtAGlance(
-                    screenState = screenState,
-                    homeLayout = settings.homeLayout,
-                    showPostureChip = settings.showAtAGlancePosture,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
             if (settings.showSearchBar && settings.searchBarPlacement == SearchBarPlacement.TOP && !isOverviewMode) {
                 LawnchairQsbBar(
                     settings = settings,
@@ -1284,6 +1386,7 @@ fun ExpressiveFoldableHome(
                 isSettingsOpen = true
             },
             onDismiss = { homeOptionsAnchor = null },
+            isFoldableDevice = isFoldableDevice,
         )
 
         // Light Wave transition overlay
@@ -1316,6 +1419,7 @@ fun ExpressiveFoldableHome(
                     isSettingsOpen = true
                 },
                 onClose = { isDrawerOpen = false },
+                isFoldableDevice = isFoldableDevice,
             )
         }
 
@@ -1359,6 +1463,7 @@ fun ExpressiveFoldableHome(
                     replayTrigger += 1
                 },
                 onClose = { isSettingsOpen = false },
+                isFoldableDevice = isFoldableDevice,
             )
         }
 
@@ -1428,6 +1533,7 @@ fun ExpressiveFoldableHome(
                 settings = settings,
                 apps = apps,
                 screenState = screenState,
+                isFoldableDevice = isFoldableDevice,
                 onUpdate = { transform ->
                     scope.launch {
                         context.updateLauncherSettings(current = settings, transform = transform)

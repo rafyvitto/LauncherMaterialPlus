@@ -710,7 +710,7 @@ data class LauncherSettings(
     val accentColor: AccentColorOption = AccentColorOption.WALLPAPER,
     val colorStyle: ColorStyleOption = ColorStyleOption.TONAL_SPOT,
     val wallpaperScrimAlpha: Float = 0.08f,
-    val showAtAGlance: Boolean = true,
+    val showAtAGlance: Boolean = false,
     val showAtAGlancePosture: Boolean = false,
     val showSearchBar: Boolean = true,
     val searchBarProvider: SearchBarProvider = SearchBarProvider.GOOGLE,
@@ -802,8 +802,11 @@ internal fun decodeHomePages(
     fallbackPackages: List<String> = emptyList(),
     perPage: Int = 16,
 ): List<List<String>> {
-    if (encoded.isNullOrBlank()) {
+    if (encoded == null) {
         return if (fallbackPackages.isEmpty()) emptyList() else fallbackPackages.chunked(perPage.coerceAtLeast(1))
+    }
+    if (encoded.isBlank()) {
+        return emptyList()
     }
     return if (encoded.contains(';')) {
         val rawPages = encoded.split(';')
@@ -812,11 +815,7 @@ internal fun decodeHomePages(
         while (rawPages.size > 1 && rawPages.last().isEmpty()) {
             rawPages.removeAt(rawPages.lastIndex)
         }
-        if (rawPages.all { it.isEmpty() }) {
-            if (fallbackPackages.isEmpty()) emptyList() else listOf(fallbackPackages)
-        } else {
-            rawPages.toList()
-        }
+        if (rawPages.all { it.isEmpty() }) emptyList() else rawPages.toList()
     } else {
         val flat = decodePackageList(encoded)
         if (flat.isEmpty()) emptyList() else flat.chunked(perPage.coerceAtLeast(1))
@@ -911,8 +910,8 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             accentColor = AccentColorOption.fromKey(prefs[PrefKeys.ACCENT_COLOR]),
             colorStyle = ColorStyleOption.fromKey(prefs[PrefKeys.COLOR_STYLE]),
             wallpaperScrimAlpha = prefs[PrefKeys.WALLPAPER_SCRIM] ?: 0.08f,
-            showAtAGlance = prefs[PrefKeys.SHOW_AT_A_GLANCE] ?: true,
-            showAtAGlancePosture = prefs[PrefKeys.AT_A_GLANCE_POSTURE] ?: false,
+            showAtAGlance = false,
+            showAtAGlancePosture = false,
             showSearchBar = prefs[PrefKeys.SHOW_SEARCH_BAR] ?: true,
             searchBarProvider = SearchBarProvider.fromKey(prefs[PrefKeys.SEARCH_BAR_PROVIDER]),
             searchBarPlacement = SearchBarPlacement.fromKey(prefs[PrefKeys.SEARCH_BAR_PLACEMENT]),

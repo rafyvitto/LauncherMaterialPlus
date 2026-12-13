@@ -89,8 +89,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -283,7 +283,7 @@ fun Modifier.homePageTransition(
                     scaleX = scale
                     scaleY = scale
                     translationX = -pageOffset * size.width * 0.45f
-                    alpha = (1f - 0.45f * absOffset).coerceIn(0.35f, 1f)
+                    alpha = if (absOffset >= 0.98f) 0f else (1f - 0.45f * absOffset).coerceIn(0.35f, 1f)
                 }
             }
         }
@@ -765,6 +765,7 @@ fun LawnchairHomeOptionsPopup(
     onOpenFoldableSettings: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    isFoldableDevice: Boolean = true,
 ) {
     val visible = anchorInRoot != null
     val density = LocalDensity.current
@@ -823,7 +824,7 @@ fun LawnchairHomeOptionsPopup(
                     settings.popupShowHomeSettings ||
                     settings.popupShowAppDrawer ||
                     settings.popupShowLockLayout ||
-                    settings.popupShowFoldableSettings
+                    (isFoldableDevice && settings.popupShowFoldableSettings)
 
                 ThemedPanel(
                     shape = shape,
@@ -864,7 +865,7 @@ fun LawnchairHomeOptionsPopup(
                                 onClick = onOpenAppDrawer,
                             )
                         }
-                        if (settings.popupShowFoldableSettings) {
+                        if (isFoldableDevice && settings.popupShowFoldableSettings) {
                             LawnchairOptionPopupRow(
                                 icon = Icons.Outlined.DevicesFold,
                                 label = "Foldable settings",
@@ -1164,6 +1165,7 @@ fun LawnchairWorkspace(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .clipToBounds()
                                     .onSizeChanged { pageSize = it }
                                     .homePageTransition(
                                         pagerState = coverPagerState,
@@ -1377,6 +1379,7 @@ fun LawnchairWorkspace(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .clipToBounds()
                                             .onSizeChanged { expandSize = it }
                                             .homePageTransition(
                                                 pagerState = pagerState,
@@ -1530,6 +1533,7 @@ fun LawnchairWorkspace(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxSize()
+                                        .clipToBounds()
                                         .homePageTransition(
                                             pagerState = spreadPagerState,
                                             pageIndex = spreadIdx,
@@ -2179,6 +2183,7 @@ fun DeleteDropTargetBar(
     modifier: Modifier = Modifier,
 ) {
     val showRemove = (dragState.draggingPkg != null && !dragState.draggingFromDrawer) ||
+        dragState.draggingFolderId != null ||
         dragState.draggingWidgetId != null
     val hovered = dragState.hoveredOverRemove
 
@@ -2382,7 +2387,7 @@ fun LawnchairDock(
                             customIconPackPackage = settings.customIconPackPackage,
                             modifier = Modifier
                                 .foldWaveItemEffect(transition, normX)
-                                .alpha(if (isDragged) 0.22f else 1f)
+                                .graphicsLayer { alpha = if (isDragged) 0.22f else 1f }
                                 .then(
                                     if (isHoveredSlot && !isDragged) {
                                         Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
@@ -2670,7 +2675,7 @@ fun LawnchairSideDock(
                                         transition,
                                         if (screenState.isMovingHalfLeftNow) 0.94f else 0.06f,
                                     )
-                                    .alpha(if (isDragged) 0.22f else 1f)
+                                    .graphicsLayer { alpha = if (isDragged) 0.22f else 1f }
                                     .then(
                                         if (isHoveredSlot && !isDragged) {
                                             Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
@@ -2768,17 +2773,54 @@ fun HomeIconGridPane(
             ) { index, folder ->
                 val col = index % columns.coerceAtLeast(1)
                 val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
-                HomeFolderTile(
-                    folder = folder,
-                    appByPkg = appByPkg,
-                    iconSizeDp = iconSizeDp,
-                    settings = settings,
-                    onWallpaper = onWallpaper,
-                    onClick = { onOpenFolder(folder) },
+                val isDraggedFolder = dragState.draggingFolderId == folder.id
+                val isHoveredFolderTarget = dragState.hoveredTargetFolderId == folder.id && !dragState.hoveredOverRemove
+
+                Box(
                     modifier = Modifier
-                        .foldWaveItemEffect(transition, normX)
-                        .graphicsLayer { rotationZ = jiggleAngleProvider() },
-                )
+                        .onGloballyPositioned { coords ->
+                            dragState.folderItemBounds[folder.id] = coords.boundsInRoot()
+                        }
+                        .draggableFolderPointer(
+                            folder = folder,
+                            inUnfolded = isUnfoldedContext,
+                            canDrag = canDrag,
+                            dragHapticsEnabled = settings.dragHapticsEnabled,
+                            haptics = haptics,
+                            boundsLookup = { dragState.folderItemBounds[folder.id] },
+                            dragState = dragState,
+                            onTap = { onOpenFolder(folder) },
+                        )
+                        .then(
+                            if (showGridGuides) {
+                                Modifier.border(
+                                    1.dp,
+                                    Color.White.copy(alpha = if (isHoveredFolderTarget) 0.75f else 0.16f),
+                                    RoundedCornerShape(14.dp),
+                                )
+                            } else if (isHoveredFolderTarget) {
+                                Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
+                            } else {
+                                Modifier
+                            },
+                        ),
+                ) {
+                    HomeFolderTile(
+                        folder = folder,
+                        appByPkg = appByPkg,
+                        iconSizeDp = iconSizeDp,
+                        settings = settings,
+                        onWallpaper = onWallpaper,
+                        interactive = false,
+                        onClick = {},
+                        modifier = Modifier
+                            .foldWaveItemEffect(transition, normX)
+                            .graphicsLayer {
+                                rotationZ = if (isDraggedFolder) 0f else jiggleAngleProvider()
+                                alpha = if (isDraggedFolder) 0.22f else 1f
+                            },
+                    )
+                }
             }
         }
         itemsIndexed(
@@ -2895,6 +2937,41 @@ fun DraggingItemOverlay(
         return
     }
 
+    val folderId = dragState.draggingFolderId
+    if (folderId != null) {
+        val folder = settings.homeFolders.firstOrNull { it.id == folderId } ?: return
+        val density = LocalDensity.current
+        val tileWidthDp = settings.iconSizeDp + 16f
+        val halfPx = with(density) { (tileWidthDp.dp / 2).toPx() }
+
+        Box(
+            modifier = Modifier
+                .width(tileWidthDp.dp)
+                .offset {
+                    IntOffset(
+                        (dragState.pointerInRoot.x - halfPx).roundToInt(),
+                        (dragState.pointerInRoot.y - halfPx).roundToInt(),
+                    )
+                }
+                .graphicsLayer {
+                    scaleX = 1.15f
+                    scaleY = 1.15f
+                    shadowElevation = 16f
+                },
+        ) {
+            HomeFolderTile(
+                folder = folder,
+                appByPkg = appsByPkg,
+                iconSizeDp = settings.iconSizeDp,
+                settings = settings,
+                onWallpaper = true,
+                interactive = false,
+                onClick = {},
+            )
+        }
+        return
+    }
+
     val pickerWidget = dragState.draggingPickerWidget
     if (dragState.draggingWidgetId != null || pickerWidget != null) {
         val density = LocalDensity.current
@@ -2945,6 +3022,62 @@ fun DraggingItemOverlay(
     }
 }
 
+private fun Modifier.draggableFolderPointer(
+    folder: HomeFolderEntry,
+    inUnfolded: Boolean,
+    canDrag: Boolean,
+    dragHapticsEnabled: Boolean,
+    haptics: HapticFeedback,
+    boundsLookup: () -> Rect?,
+    dragState: HomeDragState,
+    onTap: () -> Unit,
+): Modifier = this.pointerInput(folder.id, inUnfolded, canDrag) {
+    val touchSlop = viewConfiguration.touchSlop
+    val longPressMs = viewConfiguration.longPressTimeoutMillis
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val startPos = down.position
+        val startTime = SystemClock.uptimeMillis()
+        var longPressed = false
+
+        while (true) {
+            val remaining = (longPressMs - (SystemClock.uptimeMillis() - startTime)).coerceAtLeast(1L)
+            val event = withTimeoutOrNull(remaining) {
+                awaitPointerEvent()
+            }
+            if (event == null) {
+                longPressed = true
+                break
+            }
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                if ((change.position - startPos).getDistance() <= touchSlop) {
+                    change.consume()
+                    onTap()
+                }
+                return@awaitEachGesture
+            }
+            if ((change.position - startPos).getDistance() > touchSlop) {
+                return@awaitEachGesture
+            }
+        }
+
+        if (!longPressed || !canDrag) return@awaitEachGesture
+
+        dragState.lastItemLongPressMs = SystemClock.uptimeMillis()
+        if (dragHapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        val startRoot = boundsLookup()?.let { it.topLeft + startPos } ?: startPos
+        dragState.startFolderDrag(
+            folderId = folder.id,
+            title = folder.title,
+            unfolded = inUnfolded,
+            startPosInRoot = startRoot,
+        )
+    }
+}
+
 @Composable
 private fun HomeFolderTile(
     folder: HomeFolderEntry,
@@ -2954,6 +3087,7 @@ private fun HomeFolderTile(
     onWallpaper: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     val spec = LocalThemeSpec.current
     val previewApps = remember(folder.packages, appByPkg) {
@@ -2973,7 +3107,7 @@ private fun HomeFolderTile(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .then(if (interactive) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -3004,9 +3138,13 @@ private fun HomeFolderTile(
                             val app = previewApps.getOrNull(row * 2 + col)
                             val miniSize = (iconSizeDp * 0.36f).dp
                             if (app != null) {
+                                val needMono = settings.iconPackMode == IconPackOption.MATERIAL_YOU ||
+                                    settings.iconPackMode == IconPackOption.MONOCHROME_INK
                                 val resolved = rememberResolvedAppIcon(
                                     packageName = app.packageName,
                                     customPackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) settings.customIconPackPackage else "",
+                                    activityName = app.activityName,
+                                    needMonochrome = needMono,
                                 )
                                 Box(
                                     modifier = Modifier
@@ -3117,7 +3255,7 @@ private fun HomeFolderPopupOverlay(
             alphaOverride = if (spec.glass) (settings.glassOpacity + 0.45f).coerceAtMost(0.95f) else 0.98f,
             modifier = Modifier
                 .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
-                .heightIn(max = 440.dp)
+                .heightIn(max = 480.dp)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -3169,11 +3307,16 @@ private fun HomeFolderPopupOverlay(
 
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(if (isLargeScreen) 4 else 3),
+                    contentPadding = PaddingValues(bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    items(items = folderApps, key = { it.packageName }) { app ->
+                    items(
+                        items = folderApps,
+                        key = { it.packageName },
+                        contentType = { "folder_popup_app" },
+                    ) { app ->
                         Box {
                             FastAppIconTile(
                                 app = app,
@@ -3227,9 +3370,12 @@ fun FastAppIconTile(
     showGlassEdge: Boolean = false,
 ) {
     val spec = LocalThemeSpec.current
+    val needMono = iconPackMode == IconPackOption.MATERIAL_YOU || iconPackMode == IconPackOption.MONOCHROME_INK
     val resolved = rememberResolvedAppIcon(
         packageName = app.packageName,
         customPackPkg = if (iconPackMode == IconPackOption.CUSTOM_PACK) customIconPackPackage else "",
+        activityName = app.activityName,
+        needMonochrome = needMono,
     )
     val shape: Shape = remember(iconShape) { iconShape.toExpressiveShape() }
     val grayscaleFilter = GrayscaleColorFilter
@@ -3451,6 +3597,7 @@ private fun Modifier.draggableTilePointer(
 
         if (!longPressed) return@awaitEachGesture
 
+        dragState.lastItemLongPressMs = SystemClock.uptimeMillis()
         if (!canDrag) {
             if (dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             onShowMenu()
@@ -3466,11 +3613,13 @@ private fun Modifier.draggableTilePointer(
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             if (!change.pressed) {
                 change.consume()
+                dragState.lastItemLongPressMs = SystemClock.uptimeMillis()
                 onShowMenu()
                 return@awaitEachGesture
             }
             if ((change.position - startPos).getDistance() > touchSlop) {
                 change.consume()
+                dragState.lastItemLongPressMs = SystemClock.uptimeMillis()
                 val itemBounds = boundsLookup()
                 val startRoot = if (itemBounds != null) itemBounds.topLeft + change.position else change.position
                 dragState.startDrag(

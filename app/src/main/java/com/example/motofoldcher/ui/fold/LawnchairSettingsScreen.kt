@@ -196,11 +196,17 @@ fun LawnchairSettingsOverlay(
     onResetLayoutOrder: () -> Unit,
     onTryFoldAnimation: () -> Unit,
     onClose: () -> Unit,
+    isFoldableDevice: Boolean = screenState.isDeviceFoldable || hingeAngleState.hasSensor,
 ) {
     val isTwoPane = screenState.isLargeScreen
-    var activeDestination by remember(isTwoPane, initialDestination) {
+    val sanitizedInitial = if (!isFoldableDevice && initialDestination == SettingsDestination.FOLDABLE) {
+        null
+    } else {
+        initialDestination
+    }
+    var activeDestination by remember(isTwoPane, sanitizedInitial) {
         mutableStateOf(
-            if (isTwoPane) initialDestination ?: SettingsDestination.THEME else initialDestination,
+            if (isTwoPane) sanitizedInitial ?: SettingsDestination.THEME else sanitizedInitial,
         )
     }
     var searchQuery by remember { mutableStateOf("") }
@@ -252,7 +258,11 @@ fun LawnchairSettingsOverlay(
                             )
                             if (isTwoPane || activeDestination == null) {
                                 Text(
-                                    text = "${settings.launcherStyle.label} • Foldable Edition",
+                                    text = if (isFoldableDevice) {
+                                        "${settings.launcherStyle.label} • Foldable Edition"
+                                    } else {
+                                        settings.launcherStyle.label
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -275,6 +285,7 @@ fun LawnchairSettingsOverlay(
                         searchQuery = searchQuery,
                         onSearchQueryChange = { searchQuery = it },
                         settings = settings,
+                        isFoldableDevice = isFoldableDevice,
                         onSelect = { activeDestination = it },
                         modifier = Modifier
                             .weight(0.42f)
@@ -295,6 +306,7 @@ fun LawnchairSettingsOverlay(
                             screenState = screenState,
                             hingeAngleState = hingeAngleState,
                             widgetController = widgetController,
+                            isFoldableDevice = isFoldableDevice,
                             onUpdate = onUpdate,
                             onResetLayoutOrder = onResetLayoutOrder,
                             onTryFoldAnimation = onTryFoldAnimation,
@@ -309,6 +321,7 @@ fun LawnchairSettingsOverlay(
                         searchQuery = searchQuery,
                         onSearchQueryChange = { searchQuery = it },
                         settings = settings,
+                        isFoldableDevice = isFoldableDevice,
                         onSelect = { activeDestination = it },
                         modifier = Modifier
                             .fillMaxSize()
@@ -328,6 +341,7 @@ fun LawnchairSettingsOverlay(
                             screenState = screenState,
                             hingeAngleState = hingeAngleState,
                             widgetController = widgetController,
+                            isFoldableDevice = isFoldableDevice,
                             onUpdate = onUpdate,
                             onResetLayoutOrder = onResetLayoutOrder,
                             onTryFoldAnimation = onTryFoldAnimation,
@@ -345,13 +359,19 @@ private fun SettingsDashboardList(
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
     settings: LauncherSettings,
+    isFoldableDevice: Boolean,
     onSelect: (SettingsDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val q = searchQuery.trim().lowercase()
-    val filtered = remember(q) {
-        if (q.isEmpty()) SettingsDestination.entries
-        else SettingsDestination.entries.filter {
+    val filtered = remember(q, isFoldableDevice) {
+        val base = if (isFoldableDevice) {
+            SettingsDestination.entries
+        } else {
+            SettingsDestination.entries.filterNot { it == SettingsDestination.FOLDABLE }
+        }
+        if (q.isEmpty()) base
+        else base.filter {
             it.title.lowercase().contains(q) ||
                 it.subtitle.lowercase().contains(q) ||
                 it.keywords.contains(q)
@@ -420,11 +440,27 @@ private fun SettingsDashboardList(
                 SettingsDestination.FOLDABLE ->
                     "${settings.homeLayout.label} • ${settings.transitionStyle.label}"
                 SettingsDestination.HOME_SCREEN ->
-                    "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} cols cover"
+                    if (isFoldableDevice) {
+                        "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} cols cover"
+                    } else {
+                        "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} columns"
+                    }
                 SettingsDestination.DOCK ->
-                    if (settings.showDock) "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots" else "Hidden"
+                    if (settings.showDock) {
+                        if (isFoldableDevice) {
+                            "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots"
+                        } else {
+                            "${settings.coverDockSlots} dock slots"
+                        }
+                    } else {
+                        "Hidden"
+                    }
                 SettingsDestination.APP_DRAWER ->
-                    "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
+                    if (isFoldableDevice) {
+                        "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
+                    } else {
+                        "${settings.hiddenPackages.size} hidden"
+                    }
                 else -> dest.subtitle
             }
             Surface(
@@ -495,6 +531,7 @@ private fun SettingsDetailPane(
     screenState: FoldScreenState,
     hingeAngleState: HingeAngleState,
     widgetController: LauncherWidgetController,
+    isFoldableDevice: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
     onTryFoldAnimation: () -> Unit,
@@ -505,31 +542,41 @@ private fun SettingsDetailPane(
         }
 
         SettingsDestination.FOLDABLE -> {
-            FoldableSettingsSheet(
-                settings = settings,
-                hingeAngleState = hingeAngleState,
-                onUpdate = onUpdate,
-                onTryAnimation = onTryFoldAnimation,
-                includeGridSliders = false,
-            )
+            if (isFoldableDevice) {
+                FoldableSettingsSheet(
+                    settings = settings,
+                    hingeAngleState = hingeAngleState,
+                    onUpdate = onUpdate,
+                    onTryAnimation = onTryFoldAnimation,
+                    includeGridSliders = false,
+                )
+            } else {
+                ThemeDesignSettingsContent(settings = settings, onUpdate = onUpdate)
+            }
         }
 
         SettingsDestination.HOME_SCREEN -> {
             HomeScreenSettingsContent(
                 settings = settings,
+                isFoldableDevice = isFoldableDevice,
                 onUpdate = onUpdate,
                 onResetLayoutOrder = onResetLayoutOrder,
             )
         }
 
         SettingsDestination.DOCK -> {
-            DockSettingsContent(settings = settings, onUpdate = onUpdate)
+            DockSettingsContent(
+                settings = settings,
+                isFoldableDevice = isFoldableDevice,
+                onUpdate = onUpdate,
+            )
         }
 
         SettingsDestination.APP_DRAWER -> {
             AppDrawerSettingsContent(
                 settings = settings,
                 allApps = allApps,
+                isFoldableDevice = isFoldableDevice,
                 onUpdate = onUpdate,
             )
         }
@@ -552,7 +599,7 @@ private fun SettingsDetailPane(
         }
 
         SettingsDestination.ABOUT -> {
-            AboutSettingsContent()
+            AboutSettingsContent(isFoldableDevice = isFoldableDevice)
         }
     }
 }
@@ -890,6 +937,7 @@ private fun ThemeDesignSettingsContent(
 @Composable
 private fun HomeScreenSettingsContent(
     settings: LauncherSettings,
+    isFoldableDevice: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
 ) {
@@ -1054,18 +1102,6 @@ private fun HomeScreenSettingsContent(
         HorizontalDivider()
         Text("Home elements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwitchPreferenceRow(
-            title = "At a Glance",
-            subtitle = "Minimal date and calendar shortcut at the top of the workspace",
-            checked = settings.showAtAGlance,
-            onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlance = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Show posture line in header",
-            subtitle = "Display Cover / Unfolded layout name badge",
-            checked = settings.showAtAGlancePosture,
-            onCheckedChange = { checked -> onUpdate { it.copy(showAtAGlancePosture = checked) } },
-        )
-        SwitchPreferenceRow(
             title = "Page indicator dots",
             subtitle = "Show dots below multi-page home screens",
             checked = settings.showPageIndicator,
@@ -1124,7 +1160,7 @@ private fun HomeScreenSettingsContent(
         )
         SwitchPreferenceRow(
             title = "Top wallpaper shadow",
-            subtitle = "Smooth dark gradient at the top so status bar and At a Glance stay readable",
+            subtitle = "Smooth dark gradient at the top so the status bar stays readable",
             checked = settings.wallpaperTopShadow,
             onCheckedChange = { checked -> onUpdate { it.copy(wallpaperTopShadow = checked) } },
         )
@@ -1173,12 +1209,14 @@ private fun HomeScreenSettingsContent(
             checked = settings.popupShowAppDrawer,
             onCheckedChange = { checked -> onUpdate { it.copy(popupShowAppDrawer = checked) } },
         )
-        SwitchPreferenceRow(
-            title = "Foldable settings",
-            subtitle = "Jump directly to foldable screen layout & transition settings",
-            checked = settings.popupShowFoldableSettings,
-            onCheckedChange = { checked -> onUpdate { it.copy(popupShowFoldableSettings = checked) } },
-        )
+        if (isFoldableDevice) {
+            SwitchPreferenceRow(
+                title = "Foldable settings",
+                subtitle = "Jump directly to foldable screen layout & transition settings",
+                checked = settings.popupShowFoldableSettings,
+                onCheckedChange = { checked -> onUpdate { it.copy(popupShowFoldableSettings = checked) } },
+            )
+        }
         SwitchPreferenceRow(
             title = "Lock / Unlock layout",
             subtitle = "Quickly toggle desktop layout lock from the home popup",
@@ -1225,26 +1263,32 @@ private fun HomeScreenSettingsContent(
 
         HorizontalDivider()
         Text("Desktop grid", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = if (isFoldableDevice) "Cover screen columns: ${settings.coverColumns}" else "Home screen columns: ${settings.coverColumns}",
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Slider(
             value = settings.coverColumns.toFloat(),
             onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
             valueRange = 3f..5f,
             steps = 1,
         )
-        Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = settings.unfoldedColumns.toFloat(),
-            onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
-            valueRange = 3f..5f,
-            steps = 1,
-        )
+        if (isFoldableDevice) {
+            Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.unfoldedColumns.toFloat(),
+                onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
+                valueRange = 3f..5f,
+                steps = 1,
+            )
+        }
     }
 }
 
 @Composable
 private fun DockSettingsContent(
     settings: LauncherSettings,
+    isFoldableDevice: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     Column(
@@ -1312,18 +1356,23 @@ private fun DockSettingsContent(
         )
         HorizontalDivider()
         Column {
-            Text("Cover dock icon slots: ${settings.coverDockSlots}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = if (isFoldableDevice) "Cover dock icon slots: ${settings.coverDockSlots}" else "Dock icon slots: ${settings.coverDockSlots}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             Slider(
                 value = settings.coverDockSlots.toFloat(),
                 onValueChange = { value -> onUpdate { it.copy(coverDockSlots = value.roundToInt()) } },
                 valueRange = 3f..5f,
                 steps = 1,
             )
-            Text(
-                text = "Extra pinned dock icons beyond ${settings.coverDockSlots} are hidden on the cover screen and restored on unfold.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (isFoldableDevice) {
+                Text(
+                    text = "Extra pinned dock icons beyond ${settings.coverDockSlots} are hidden on the cover screen and restored on unfold.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1332,6 +1381,7 @@ private fun DockSettingsContent(
 private fun AppDrawerSettingsContent(
     settings: LauncherSettings,
     allApps: List<AppInfo>,
+    isFoldableDevice: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
@@ -1371,14 +1421,16 @@ private fun AppDrawerSettingsContent(
             checked = settings.drawerSearchAtBottom,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
         )
-        Column {
-            Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.drawerExpandedColumns.toFloat(),
-                onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt()) } },
-                valueRange = 5f..8f,
-                steps = 2,
-            )
+        if (isFoldableDevice) {
+            Column {
+                Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium)
+                Slider(
+                    value = settings.drawerExpandedColumns.toFloat(),
+                    onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt()) } },
+                    valueRange = 5f..8f,
+                    steps = 2,
+                )
+            }
         }
 
         HorizontalDivider()
@@ -1768,7 +1820,7 @@ private const val CREDIT_LAWNCHAIR_URL = "https://github.com/LawnchairLauncher/l
 private const val CREDIT_EXPRESSIVE_URL = "https://github.com/kotlalipopus/expressive-launcher"
 
 @Composable
-private fun AboutSettingsContent() {
+private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
     val context = LocalContext.current
     val versionName = remember(context) {
         runCatching {
@@ -1880,7 +1932,11 @@ private fun AboutSettingsContent() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "First-class foldable home experience with Material 3 Expressive & Liquid Glass.",
+                            text = if (isFoldableDevice) {
+                                "First-class foldable home experience with Material 3 Expressive & Liquid Glass."
+                            } else {
+                                "Modern home experience with Material 3 Expressive & Liquid Glass."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -1,6 +1,9 @@
 package com.rafyvitto.MotoFoldcher.fold
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.os.Build
 import android.view.Surface
 import android.view.WindowManager
@@ -16,6 +19,39 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+
+/**
+ * Pure check for whether the current device is a foldable phone (hardware hinge feature,
+ * hardware hinge sensor, or a live/observed Jetpack WindowManager [FoldingFeature]).
+ */
+fun isFoldableHardwareAvailable(
+    hasHingeFeature: Boolean,
+    hasHingeSensor: Boolean,
+    hasFoldingFeature: Boolean,
+): Boolean = hasHingeFeature || hasHingeSensor || hasFoldingFeature
+
+fun detectFoldableHardware(context: Context): Boolean {
+    val hasHingeFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching {
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
+        }.getOrDefault(false)
+    } else {
+        false
+    }
+    val hasHingeSensor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        runCatching {
+            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            sm?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) != null
+        }.getOrDefault(false)
+    } else {
+        false
+    }
+    return isFoldableHardwareAvailable(
+        hasHingeFeature = hasHingeFeature,
+        hasHingeSensor = hasHingeSensor,
+        hasFoldingFeature = false,
+    )
+}
 
 enum class Posture {
     FOLDED_COVER,
@@ -46,6 +82,7 @@ data class FoldScreenState(
 fun rememberFoldScreenState(): FoldScreenState {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
+    val hasFoldableHardware = remember(context) { detectFoldableHardware(context) }
     var foldingFeature by remember { mutableStateOf<FoldingFeature?>(null) }
     var seenFoldable by remember { mutableStateOf(false) }
 
@@ -66,17 +103,29 @@ fun rememberFoldScreenState(): FoldScreenState {
         currentDisplayRotation(context)
     }
 
-    return remember(foldingFeature, configuration.screenWidthDp, configuration.smallestScreenWidthDp, rotation, seenFoldable) {
+    return remember(
+        hasFoldableHardware,
+        foldingFeature,
+        configuration.screenWidthDp,
+        configuration.smallestScreenWidthDp,
+        rotation,
+        seenFoldable,
+    ) {
+        val isDeviceFoldable = isFoldableHardwareAvailable(
+            hasHingeFeature = hasFoldableHardware,
+            hasHingeSensor = false,
+            hasFoldingFeature = seenFoldable || foldingFeature != null,
+        )
         val isLargeWidth = configuration.screenWidthDp >= 600
         val posture = when {
             foldingFeature?.state == FoldingFeature.State.HALF_OPENED -> Posture.HALF_OPENED_TENT
-            foldingFeature?.state == FoldingFeature.State.FLAT || isLargeWidth -> Posture.UNFOLDED_TABLET
+            foldingFeature?.state == FoldingFeature.State.FLAT || (isDeviceFoldable && isLargeWidth) -> Posture.UNFOLDED_TABLET
             else -> Posture.FOLDED_COVER
         }
         val hingeOrientation = when (foldingFeature?.orientation) {
             FoldingFeature.Orientation.VERTICAL -> HingeOrientation.VERTICAL
             FoldingFeature.Orientation.HORIZONTAL -> HingeOrientation.HORIZONTAL
-            else -> if (isLargeWidth) HingeOrientation.VERTICAL else HingeOrientation.NONE
+            else -> if (isDeviceFoldable && isLargeWidth) HingeOrientation.VERTICAL else HingeOrientation.NONE
         }
         // Standard book-style foldable upright (Pixel Fold, Z Fold, etc.): cover is on the right half,
         // so the moving half unfolds to the left when upright (rotation 0 or 180).
@@ -95,7 +144,7 @@ fun rememberFoldScreenState(): FoldScreenState {
             foldingFeature = foldingFeature,
             isMovingHalfLeftNow = if (isRtl) !movingHalfLeftNow else movingHalfLeftNow,
             isMovingHalfLeftUpright = if (isRtl) !uprightMovingLeft else uprightMovingLeft,
-            isDeviceFoldable = seenFoldable || isLargeWidth || foldingFeature != null,
+            isDeviceFoldable = isDeviceFoldable,
         )
     }
 }

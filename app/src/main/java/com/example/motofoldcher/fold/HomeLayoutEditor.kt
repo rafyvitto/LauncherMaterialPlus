@@ -37,9 +37,19 @@ object HomeReorderLogic {
         return moveItem(packages, fromIdx, toIdx)
     }
 
+    private fun trimTrailingEmptyPages(pages: List<List<String>>): List<List<String>> {
+        val mutable = pages.toMutableList()
+        while (mutable.isNotEmpty() && mutable.last().isEmpty()) {
+            mutable.removeAt(mutable.lastIndex)
+        }
+        return mutable
+    }
+
     /**
      * Moves or inserts [draggedPkg] into [targetPage] (creating a new trailing page if
      * [targetPage] == pages.size), optionally inserting at [targetPkg]'s slot.
+     * Preserves intermediate empty pages (e.g., widget-only or folder-only pages) so icons
+     * always stay on the exact page the user dropped them onto.
      */
     fun movePackageToPage(
         pages: List<List<String>>,
@@ -69,7 +79,7 @@ object HomeReorderLogic {
             mutablePages[i + 1].add(0, overflow)
             i++
         }
-        return mutablePages.filter { it.isNotEmpty() }.map { it.toList() }
+        return trimTrailingEmptyPages(mutablePages.map { it.toList() })
     }
 
     fun togglePackageInPages(
@@ -79,7 +89,7 @@ object HomeReorderLogic {
     ): List<List<String>> {
         val exists = pages.any { it.contains(packageName) }
         return if (exists) {
-            pages.map { page -> page.filterNot { it == packageName } }.filter { it.isNotEmpty() }
+            trimTrailingEmptyPages(pages.map { page -> page.filterNot { it == packageName } })
         } else {
             movePackageToPage(pages, packageName, targetPage, targetPkg = null, maxPerPage = 16)
         }
@@ -89,7 +99,30 @@ object HomeReorderLogic {
         pages: List<List<String>>,
         packageName: String,
     ): List<List<String>> =
-        pages.map { page -> page.filterNot { it == packageName } }.filter { it.isNotEmpty() }
+        trimTrailingEmptyPages(pages.map { page -> page.filterNot { it == packageName } })
+
+    /**
+     * Moves a home screen folder to [targetPage], optionally reordering it before [targetFolderId].
+     */
+    fun moveFolderToPage(
+        folders: List<HomeFolderEntry>,
+        folderId: String,
+        targetPage: Int,
+        targetFolderId: String? = null,
+    ): List<HomeFolderEntry> {
+        val idx = folders.indexOfFirst { it.id == folderId }
+        if (idx == -1) return folders
+        val safePage = targetPage.coerceAtLeast(0)
+        val mutable = folders.toMutableList()
+        val moved = mutable.removeAt(idx).copy(pageIndex = safePage)
+        val insertIdx = if (targetFolderId != null && targetFolderId != folderId) {
+            mutable.indexOfFirst { it.id == targetFolderId }.let { if (it >= 0) it else mutable.size }
+        } else {
+            mutable.size
+        }
+        mutable.add(insertIdx.coerceIn(0, mutable.size), moved)
+        return mutable
+    }
 
     fun moveWidgetOrder(
         widgets: List<PinnedWidgetEntry>,
@@ -243,13 +276,18 @@ class HomeDragState {
     var draggingFromDrawer by mutableStateOf(false)
     var draggingInUnfolded by mutableStateOf(false)
 
+    var draggingFolderId by mutableStateOf<String?>(null)
+    var draggingFolderTitle by mutableStateOf<String>("")
+
     var draggingWidgetId by mutableStateOf<Int?>(null)
     var draggingWidgetLabel by mutableStateOf<String>("")
     var draggingPickerWidget by mutableStateOf<AvailableWidgetItem?>(null)
     var lastWidgetLongPressMs: Long = 0L
+    var lastItemLongPressMs: Long = 0L
 
     var pointerInRoot by mutableStateOf(Offset.Zero)
     var hoveredTargetPkg by mutableStateOf<String?>(null)
+    var hoveredTargetFolderId by mutableStateOf<String?>(null)
     var hoveredOverDock by mutableStateOf(false)
     var hoveredDockRank by mutableStateOf<Int?>(null)
     var hoveredOverRemove by mutableStateOf(false)
@@ -264,6 +302,7 @@ class HomeDragState {
     var isOnTrailingNewSpread by mutableStateOf(false)
 
     val homeItemBounds = mutableStateMapOf<String, Rect>()
+    val folderItemBounds = mutableStateMapOf<String, Rect>()
     val dockItemBounds = mutableStateMapOf<String, Rect>()
     val dockSlotBounds = mutableStateMapOf<Int, Rect>()
     var dockContainerBounds by mutableStateOf<Rect?>(null)
@@ -271,7 +310,7 @@ class HomeDragState {
     var workspaceBounds by mutableStateOf<Rect?>(null)
 
     val isDraggingAnything: Boolean
-        get() = draggingPkg != null || draggingWidgetId != null || draggingPickerWidget != null
+        get() = draggingPkg != null || draggingFolderId != null || draggingWidgetId != null || draggingPickerWidget != null
 
     fun startDrag(
         packageName: String,
@@ -280,6 +319,7 @@ class HomeDragState {
         unfolded: Boolean,
         startPosInRoot: Offset,
     ) {
+        draggingFolderId = null
         draggingWidgetId = null
         draggingPickerWidget = null
         draggingPkg = packageName
@@ -288,9 +328,33 @@ class HomeDragState {
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredTargetPkg = null
+        hoveredTargetFolderId = null
         hoveredOverDock = false
         hoveredDockRank = null
         hoveredOverRemove = false
+    }
+
+    fun startFolderDrag(
+        folderId: String,
+        title: String,
+        unfolded: Boolean,
+        startPosInRoot: Offset,
+    ) {
+        draggingPkg = null
+        draggingWidgetId = null
+        draggingPickerWidget = null
+        draggingFromDock = false
+        draggingFromDrawer = false
+        draggingFolderId = folderId
+        draggingFolderTitle = title
+        draggingInUnfolded = unfolded
+        pointerInRoot = startPosInRoot
+        hoveredTargetPkg = null
+        hoveredTargetFolderId = null
+        hoveredOverDock = false
+        hoveredDockRank = null
+        hoveredOverRemove = false
+        updatePointer(startPosInRoot)
     }
 
     fun startWidgetDrag(
@@ -300,6 +364,7 @@ class HomeDragState {
         startPosInRoot: Offset,
     ) {
         draggingPkg = null
+        draggingFolderId = null
         draggingPickerWidget = null
         draggingWidgetId = widgetId
         draggingWidgetLabel = label
@@ -315,6 +380,7 @@ class HomeDragState {
         startPosInRoot: Offset,
     ) {
         draggingPkg = null
+        draggingFolderId = null
         draggingWidgetId = null
         draggingPickerWidget = widget
         draggingWidgetLabel = widget.label
@@ -327,7 +393,7 @@ class HomeDragState {
     fun updatePointer(posInRoot: Offset) {
         pointerInRoot = posInRoot
 
-        // Top Lawnchair 16-dev Remove drop target (for Home/Dock apps and existing widgets)
+        // Top Lawnchair 16-dev Remove drop target (for Home/Dock apps, folders, and existing widgets)
         val removeRect = removeTargetBounds
         hoveredOverRemove = removeRect != null &&
             draggingPickerWidget == null &&
@@ -335,13 +401,13 @@ class HomeDragState {
             removeRect.inflate(24f).contains(posInRoot)
 
         val dockRect = dockContainerBounds
-        val overDock = if (!hoveredOverRemove && dockRect != null) {
+        val overDock = if (draggingPkg != null && !hoveredOverRemove && dockRect != null) {
             if (dockRect.width >= dockRect.height) {
-                posInRoot.y >= dockRect.top - 96f &&
-                    posInRoot.x >= dockRect.left - 48f &&
-                    posInRoot.x <= dockRect.right + 48f
+                posInRoot.y >= dockRect.top - 20f &&
+                    posInRoot.x >= dockRect.left - 32f &&
+                    posInRoot.x <= dockRect.right + 32f
             } else {
-                dockRect.inflate(64f).contains(posInRoot)
+                dockRect.inflate(32f).contains(posInRoot)
             }
         } else {
             false
@@ -384,6 +450,20 @@ class HomeDragState {
         hoveredTargetPkg = map.entries
             .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.inflate(16f).contains(posInRoot) }
             ?.key
+        hoveredTargetFolderId = if (draggingFolderId != null && !hoveredOverRemove) {
+            folderItemBounds.entries
+                .firstOrNull { (fid, rect) -> fid != draggingFolderId && rect.inflate(16f).contains(posInRoot) }
+                ?.key
+        } else {
+            null
+        }
+    }
+
+    fun isPointOverInteractiveItem(posInRoot: Offset): Boolean {
+        if (dockContainerBounds?.inflate(12f)?.contains(posInRoot) == true) return true
+        if (homeItemBounds.values.any { it.inflate(10f).contains(posInRoot) }) return true
+        if (folderItemBounds.values.any { it.inflate(10f).contains(posInRoot) }) return true
+        return false
     }
 
     fun resolveDropPage(isSplitPages: Boolean, paneIdx: Int = hoveredPaneIndex): Int = when {
@@ -396,10 +476,13 @@ class HomeDragState {
         draggingPkg = null
         draggingFromDock = false
         draggingFromDrawer = false
+        draggingFolderId = null
+        draggingFolderTitle = ""
         draggingWidgetId = null
         draggingWidgetLabel = ""
         draggingPickerWidget = null
         hoveredTargetPkg = null
+        hoveredTargetFolderId = null
         hoveredOverDock = false
         hoveredDockRank = null
         hoveredOverRemove = false
