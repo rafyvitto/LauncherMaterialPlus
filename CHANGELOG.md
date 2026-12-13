@@ -2,6 +2,16 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.3.2] - 2026-12-13
+
+Polishes bottom-edge App Drawer fling responsiveness, balances unfolded inner screen Dock & Search Bar pill dimensions, and fixes Widget Picker sheet width & stretched preview thumbnails on foldables.
+
+### Bug Fixes & Polish
+- **Fixed Bottom-of-Screen App Drawer Fling**: Evaluated fast single/two-frame upward flings before exiting on pointer release and preserved initial upward velocity (`overallVelY`) into interactive 1:1 finger tracking, so quick flicks starting at the bottom of the screen (across the Dock or Search Bar) reliably swing open the App Drawer.
+- **Balanced Unfolded Inner Screen Dock & Google Search Bar**: Centered both the inner Dock (`60dp` sleek capsule height, `max 500dp` width, `43dp` max icon framing) and the inner Google Search Bar (`46dp` height, `max 500dp` width) so they align 1:1 horizontally without stretching edge-to-edge or bloating vertically.
+- **Fixed Inner Screen Widget Picker Width & Stretched Previews**: Constrained the unfolded Widget Picker sheet to a clean centered `78%` (`max 500dp`) width and replaced hardcoded `320×160` preview rasterization with dynamic intrinsic aspect-ratio scaling (`ContentScale.Fit`) so every square, tall, and wide widget preview renders crisp and unstretched.
+- Verified with **30 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.3.1] - 2026-12-13
 
 Refines the App Drawer into a sleek rounded frosted top sheet with a transparent floating search bar, adds 1:1 finger-following swipe-up/swipe-down drawer tracking, fixes the App Drawer background opacity slider, and adds configurable spacing between homescreen widgets.
