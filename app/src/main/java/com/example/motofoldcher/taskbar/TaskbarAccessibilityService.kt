@@ -14,8 +14,9 @@ import android.view.accessibility.AccessibilityEvent
  * - Stays cleanly visible inside Phone Settings (exempt from Android's `setHideOverlayWindows`).
  * - Can dock cleanly in the lower-left navigation bar strip alongside Samsung's 3 navigation buttons.
  * - Needs no persistent foreground-service notification.
- * - Detects genuine Home launchers (excluding `com.android.settings.FallbackHome`) and tracks
- *   real-time recent app switches in 0ms without reading screen content (`canRetrieveWindowContent="false"`).
+ * - Tracks real-time recent app switches in 0ms without reading screen content (`canRetrieveWindowContent="false"`),
+ *   ignoring transient system overlays, IMEs, toasts, and Samsung Quickstep/Edge panels so the
+ *   taskbar never randomly hides itself.
  */
 class TaskbarAccessibilityService : AccessibilityService() {
 
@@ -27,25 +28,39 @@ class TaskbarAccessibilityService : AccessibilityService() {
         private val IGNORED_PACKAGES = setOf(
             "com.android.systemui",
             "com.samsung.android.app.smartcapture",
+            "com.samsung.android.app.cocktailbarservice",
+            "com.samsung.android.sidegesturepad",
+            "com.samsung.android.app.aodservice",
+            "com.samsung.android.app.screenrecorder",
+            "com.samsung.android.biometrics.app.setting",
             "com.samsung.android.honeyboard",
             "com.google.android.inputmethod.latin",
             "android",
         )
+
+        private val TRANSIENT_WINDOW_CLASS_KEYWORDS = listOf(
+            "Toast",
+            "PopupWindow",
+            "InputMethod",
+            "SoftInput",
+            "EdgePanel",
+            "CocktailBar",
+            "Recents",
+            "Overview",
+            "VolumeDialog",
+            "ScreenRecord",
+            "Taskbar",
+        )
     }
 
     private var overlayHost: TaskbarOverlayHost? = null
-    private var homeLauncherPackages: Set<String> = emptySet()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         isRunning = true
-        homeLauncherPackages = TaskbarRecentsResolver.queryHomeLauncherPackages(this)
 
-        // When the user enables this service from Android Accessibility Settings, they are
-        // currently inside Settings (not on Home), so clear any stale Home flag immediately.
-        if (!LauncherForegroundTracker.isLauncherForeground.value) {
-            LauncherForegroundTracker.setAnyHomeLauncherForeground(false)
-        }
+        // Clear any stale external-home flag immediately (user is currently in Accessibility Settings)
+        LauncherForegroundTracker.setExternalHomeLauncherForeground(false)
 
         // Stop fallback TYPE_APPLICATION_OVERLAY service so only one taskbar host runs
         if (PersistentTaskbarService.isRunning) {
@@ -61,24 +76,24 @@ class TaskbarAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString().orEmpty()
+        val cls = event.className?.toString().orEmpty()
         if (pkg.isBlank() || pkg in IGNORED_PACKAGES) return
+        if (TRANSIENT_WINDOW_CLASS_KEYWORDS.any { cls.contains(it, ignoreCase = true) }) return
 
-        // Ignore our own overlay window events (only MainActivity controls MotoFoldcher Home state)
-        if (pkg == packageName) {
-            val cls = event.className?.toString().orEmpty()
-            if (cls.contains("MainActivity")) {
-                LauncherForegroundTracker.setAnyHomeLauncherForeground(true)
-            }
-            return
-        }
+        // MotoFoldcher Home visibility is tracked deterministically by MainActivity onResume/onPause;
+        // ignore our own overlay/dialog window events here so they never fight MainActivity.
+        if (pkg == packageName) return
 
         overlayHost?.refreshDisplayMetrics()
         overlayHost?.refreshNavigationMode()
 
-        if (pkg in homeLauncherPackages) {
-            LauncherForegroundTracker.setAnyHomeLauncherForeground(true)
+        // Only hide for the ACTUAL currently active external default Home launcher (never for
+        // inactive background launchers such as Samsung One UI Quickstep/Recents when MotoFoldcher is default!).
+        val activeExternalHome = TaskbarRecentsResolver.resolveActiveExternalHomePackage(this)
+        if (activeExternalHome != null && pkg == activeExternalHome) {
+            LauncherForegroundTracker.setExternalHomeLauncherForeground(true)
         } else {
-            LauncherForegroundTracker.setAnyHomeLauncherForeground(false)
+            LauncherForegroundTracker.setExternalHomeLauncherForeground(false)
             LauncherForegroundTracker.recordRealtimeRecentPackage(pkg)
         }
     }

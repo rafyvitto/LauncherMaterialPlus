@@ -43,13 +43,12 @@ object LauncherForegroundTracker {
     fun setLauncherForeground(inForeground: Boolean) {
         _isLauncherForeground.value = inForeground
         if (inForeground) {
-            _isAnyHomeLauncherForeground.value = true
-        } else if (!TaskbarAccessibilityService.isRunning) {
+            // MotoFoldcher itself is foreground; external-home flag is strictly for other launchers
             _isAnyHomeLauncherForeground.value = false
         }
     }
 
-    fun setAnyHomeLauncherForeground(inHome: Boolean) {
+    fun setExternalHomeLauncherForeground(inHome: Boolean) {
         _isAnyHomeLauncherForeground.value = inHome
     }
 
@@ -140,8 +139,10 @@ object TaskbarRecentsResolver {
      * Reads live physical panel mode + display metrics directly from [Display.DEFAULT_DISPLAY]
      * so folding/unfolding a Galaxy Z Fold updates accurately inside background & Accessibility
      * Services without stale cached `Resources`.
+     * Returns `null` if the display transiently reports invalid/zero bounds (e.g. mid LTPO refresh switch)
+     * so callers keep the last known valid display posture instead of randomly hiding the taskbar.
      */
-    fun getLiveDisplayInfo(context: Context): LiveDisplayInfo {
+    fun getLiveDisplayInfo(context: Context): LiveDisplayInfo? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
         if (display != null) {
@@ -159,6 +160,7 @@ object TaskbarRecentsResolver {
                 .coerceAtLeast(1f)
             val wPx = if (gotReal && realMetrics.widthPixels > 0) realMetrics.widthPixels else ctxMetrics?.widthPixels ?: physW
             val hPx = if (gotReal && realMetrics.heightPixels > 0) realMetrics.heightPixels else ctxMetrics?.heightPixels ?: physH
+            if (wPx <= 0 || hPx <= 0) return null
 
             val widthDp = (wPx / density).roundToInt()
             val heightDp = (hPx / density).roundToInt()
@@ -176,6 +178,7 @@ object TaskbarRecentsResolver {
         }
 
         val cfg = context.resources.configuration
+        if (cfg.screenWidthDp <= 0 || cfg.screenHeightDp <= 0) return null
         val isLarge = classifyLargeScreen(
             widthDp = cfg.screenWidthDp,
             heightDp = cfg.screenHeightDp,
@@ -187,6 +190,28 @@ object TaskbarRecentsResolver {
             heightDp = cfg.screenHeightDp,
             isLargeUnfoldedScreen = isLarge,
         )
+    }
+
+    /**
+     * Resolves the currently active default Home launcher package (excluding `com.android.settings`
+     * / `FallbackHome` and Setup Wizards). Checking only the active default launcher prevents
+     * Samsung One UI's background Quickstep/Recents provider (`com.sec.android.app.launcher`)
+     * from randomly hiding our taskbar when MotoFoldcher is the default launcher.
+     */
+    fun resolveActiveExternalHomePackage(context: Context): String? {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = runCatching {
+            context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        }.getOrNull() ?: return null
+        val ai = resolved.activityInfo ?: return null
+        val pkg = ai.packageName.orEmpty()
+        val cls = ai.name.orEmpty()
+        if (pkg.isBlank() || pkg == context.packageName) return null
+        if (pkg in NON_LAUNCHER_HOME_PACKAGES) return null
+        if (cls.contains("FallbackHome", ignoreCase = true) || cls.contains("SetupWizard", ignoreCase = true)) {
+            return null
+        }
+        return pkg
     }
 
     /**

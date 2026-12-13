@@ -64,12 +64,14 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,10 +83,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +108,7 @@ import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
@@ -112,8 +117,10 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -166,6 +173,7 @@ class TaskbarOverlayHost(
     private var barParams: WindowManager.LayoutParams? = null
     private var lastBarDockedInButtonBar: Boolean? = null
     private var drawerContainerView: FrameLayout? = null
+    private var pendingHideJob: Job? = null
     private var isStarted: Boolean = false
 
     private var launcherAppsService: LauncherApps? = null
@@ -236,7 +244,8 @@ class TaskbarOverlayHost(
     }
 
     fun refreshDisplayMetrics() {
-        val info = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext)
+        // Ignore transient invalid/zero display frames (e.g. during Fold LTPO refresh-rate switches)
+        val info = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext) ?: return
         if (displayInfoFlow.value != info) {
             displayInfoFlow.value = info
         }
@@ -296,21 +305,31 @@ class TaskbarOverlayHost(
                     enableOnOuterScreen = settings.taskbarEnableOnOuterScreen,
                     isLargeScreen = displayInfo.isLargeUnfoldedScreen,
                 )
-                Triple(settings, visible, isButtonNav to displayInfo.isLargeUnfoldedScreen)
-            }.collect { (settings, visible, navAndLarge) ->
+                Triple(settings, visible to motoForeground, isButtonNav to displayInfo.isLargeUnfoldedScreen)
+            }.collect { (settings, visibleAndMoto, navAndLarge) ->
+                val (visible, motoForeground) = visibleAndMoto
                 val wasVisible = isBarVisibleFlow.value
                 val modeChanged = lastDisplayMode != null && lastDisplayMode != settings.taskbarDisplayMode
                 lastDisplayMode = settings.taskbarDisplayMode
-                isBarVisibleFlow.value = visible
 
                 if (!visible) {
-                    isDrawerOpenFlow.value = false
-                    detachDrawerWindow()
-                    detachBarWindow()
-                    if (settings.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE) {
-                        isExpandedFlow.value = false
+                    val immediateHide = !settings.taskbarEnabled ||
+                        motoForeground ||
+                        !navAndLarge.second // Folding closed to outer screen hides immediately!
+                    pendingHideJob?.cancel()
+                    if (immediateHide) {
+                        applyHiddenState(settings)
+                    } else {
+                        // Debounce brief transient window-focus gaps when switching between apps
+                        pendingHideJob = scope.launch {
+                            delay(180L)
+                            applyHiddenState(settings)
+                        }
                     }
                 } else {
+                    pendingHideJob?.cancel()
+                    pendingHideJob = null
+                    isBarVisibleFlow.value = true
                     refreshDisplayMetrics()
                     refreshNavigationMode()
                     if (!wasVisible || modeChanged) {
@@ -319,8 +338,6 @@ class TaskbarOverlayHost(
                     val (isButtonNav, isLarge) = navAndLarge
                     val dockInButtonBar = isButtonNav && isLarge
                     if (barComposeView != null && lastBarDockedInButtonBar != null && lastBarDockedInButtonBar != dockInButtonBar) {
-                        // Re-attach cleanly when switching between gesture & 3-button nav so WindowManager
-                        // applies the updated fitInsetsTypes / FLAG_LAYOUT_IN_SCREEN immediately.
                         detachBarWindow()
                     }
                     attachBarWindow(dockInButtonBar = dockInButtonBar)
@@ -353,6 +370,16 @@ class TaskbarOverlayHost(
                     }
                 }
             }
+        }
+    }
+
+    private fun applyHiddenState(settings: LauncherSettings) {
+        isBarVisibleFlow.value = false
+        isDrawerOpenFlow.value = false
+        detachDrawerWindow()
+        detachBarWindow()
+        if (settings.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE) {
+            isExpandedFlow.value = false
         }
     }
 
@@ -434,7 +461,7 @@ class TaskbarOverlayHost(
             setViewTreeLifecycleOwner(this@TaskbarOverlayHost)
             setViewTreeViewModelStoreOwner(this@TaskbarOverlayHost)
             setViewTreeSavedStateRegistryOwner(this@TaskbarOverlayHost)
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 TaskbarThemedRoot(settingsFlow = settingsFlow) { settings ->
                     PersistentTaskbarPillHost(
@@ -527,7 +554,7 @@ class TaskbarOverlayHost(
             setViewTreeLifecycleOwner(this@TaskbarOverlayHost)
             setViewTreeViewModelStoreOwner(this@TaskbarOverlayHost)
             setViewTreeSavedStateRegistryOwner(this@TaskbarOverlayHost)
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 TaskbarThemedRoot(settingsFlow = settingsFlow) { settings ->
                     FloatingAppDrawerOverlay(
@@ -779,6 +806,8 @@ private fun PersistentTaskbarPillHost(
                 ) {}
             }
         } else {
+            val density = LocalDensity.current
+            val collapseThresholdPx = with(density) { 48.dp.toPx() }
             var collapseDrag by remember { mutableStateOf(0f) }
             Surface(
                 shape = pillShape,
@@ -796,12 +825,12 @@ private fun PersistentTaskbarPillHost(
                     )
                     .widthIn(max = maxPillWidthDp)
                     .glassEdge(pillShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.28f)
-                    .pointerInput(Unit) {
+                    .pointerInput(collapseThresholdPx) {
                         detectVerticalDragGestures(
                             onDragStart = { collapseDrag = 0f },
                             onVerticalDrag = { _, dragAmount ->
                                 collapseDrag += dragAmount
-                                if (collapseDrag > 26f) {
+                                if (collapseDrag > collapseThresholdPx) {
                                     collapseDrag = 0f
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onExpandChanged(false)
@@ -966,11 +995,26 @@ private fun FloatingAppDrawerOverlay(
 
     val columns = if (isLargeScreen) settings.drawerExpandedColumns.coerceIn(5, 7) else 4
     val cardShape = RoundedCornerShape(if (spec.glass) 30.dp else 26.dp)
-    val cardBg = if (spec.glass) {
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = (settings.glassOpacity + 0.46f).coerceIn(0.76f, 0.94f))
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+    val drawerBaseColor = resolveCustomSurfaceColor(
+        tint = settings.drawerBackgroundColor,
+        fallback = MaterialTheme.colorScheme.surfaceContainer,
+    )
+    val drawerAlpha = when (settings.drawerSurfaceStyle) {
+        SurfaceStyleOption.SOLID -> 0.98f
+        SurfaceStyleOption.FROSTED_GLASS -> (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.92f)
+        SurfaceStyleOption.TRANSPARENT -> 0.42f
+        SurfaceStyleOption.MATCH_THEME -> if (spec.glass) {
+            (settings.glassOpacity + 0.46f).coerceIn(0.76f, 0.94f)
+        } else {
+            settings.drawerBackgroundAlpha.coerceIn(0.84f, 0.98f)
+        }
     }
+    val cardBg = drawerBaseColor.copy(alpha = drawerAlpha)
+    // Explicitly compute high-contrast label/icon color instead of relying on M3's contentColorFor(),
+    // which returns Color.Unspecified (-> Color.Black) whenever alpha < 1f is applied!
+    val isLightDrawerSurface = drawerBaseColor.luminance() > 0.45f && drawerAlpha >= 0.62f
+    val drawerContentColor = if (isLightDrawerSurface) Color(0xFF1A1C1E) else Color.White
+    val drawerMutedColor = drawerContentColor.copy(alpha = 0.72f)
 
     Box(
         modifier = Modifier
@@ -990,11 +1034,12 @@ private fun FloatingAppDrawerOverlay(
         Surface(
             shape = cardShape,
             color = cardBg,
+            contentColor = drawerContentColor,
             tonalElevation = 10.dp,
             shadowElevation = 18.dp,
             border = BorderStroke(
                 1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
+                drawerContentColor.copy(alpha = if (spec.glass) 0.22f else 0.14f),
             ),
             modifier = Modifier
                 .widthIn(max = 680.dp)
@@ -1007,90 +1052,96 @@ private fun FloatingAppDrawerOverlay(
                     onClick = {},
                 ),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "All Apps",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close app drawer",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                val searchBar: @Composable () -> Unit = {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        placeholder = { Text("Search apps") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                    )
-                }
-
-                if (!settings.drawerSearchAtBottom) {
-                    searchBar()
-                }
-
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+            CompositionLocalProvider(LocalContentColor provides drawerContentColor) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    items(
-                        items = filteredApps,
-                        key = { it.packageName },
-                    ) { app ->
-                        FastAppIconTile(
-                            app = app,
-                            iconSizeDp = settings.iconSizeDp.coerceIn(44f, 56f),
-                            iconShape = settings.iconShape,
-                            showLabel = true,
-                            onWallpaper = false,
-                            iconPackMode = settings.iconPackMode,
-                            customIconPackPackage = settings.customIconPackPackage,
-                            customLabel = settings.customAppLabels[app.packageName],
-                            customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
-                            onClick = { onLaunchPackage(app.packageName) },
-                            onLongClick = null,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "All Apps",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = drawerContentColor,
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close app drawer",
+                                tint = drawerMutedColor,
+                            )
+                        }
+                    }
+
+                    val searchBar: @Composable () -> Unit = {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            placeholder = { Text("Search apps", color = drawerMutedColor) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drawerMutedColor) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear search", tint = drawerMutedColor)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = drawerContentColor,
+                                unfocusedTextColor = drawerContentColor,
+                                cursorColor = MaterialTheme.colorScheme.primary,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = drawerContentColor.copy(alpha = 0.28f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
                         )
                     }
-                }
 
-                if (settings.drawerSearchAtBottom) {
-                    searchBar()
+                    if (!settings.drawerSearchAtBottom) {
+                        searchBar()
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        items(
+                            items = filteredApps,
+                            key = { it.packageName },
+                        ) { app ->
+                            FastAppIconTile(
+                                app = app,
+                                iconSizeDp = settings.iconSizeDp.coerceIn(44f, 56f),
+                                iconShape = settings.iconShape,
+                                showLabel = true,
+                                onWallpaper = false,
+                                iconPackMode = settings.iconPackMode,
+                                customIconPackPackage = settings.customIconPackPackage,
+                                customLabel = settings.customAppLabels[app.packageName],
+                                customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                                onClick = { onLaunchPackage(app.packageName) },
+                                onLongClick = null,
+                            )
+                        }
+                    }
+
+                    if (settings.drawerSearchAtBottom) {
+                        searchBar()
+                    }
                 }
             }
         }
