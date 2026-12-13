@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import com.rafyvitto.MotoFoldcher.ui.fold.AvailableWidgetItem
+import kotlin.math.roundToInt
 
 /**
  * Pure reorder utilities for movable home icons (including across pages / new page),
@@ -155,6 +156,31 @@ object HomeReorderLogic {
         } else {
             entry
         }
+    }
+
+    /**
+     * Snaps continuous widget drop fractions (0f..1f) onto exact discrete grid column/row positions
+     * so moved widgets always align crisply to the home screen grid.
+     */
+    fun snapWidgetFractionsToGrid(
+        rawXFraction: Float,
+        rawYFraction: Float,
+        spanCols: Int,
+        spanRows: Int,
+        maxCols: Int,
+        maxRows: Int,
+    ): Pair<Float, Float> {
+        val safeMaxCols = maxCols.coerceAtLeast(1)
+        val safeMaxRows = maxRows.coerceAtLeast(1)
+        val clampedSpanCols = spanCols.coerceIn(1, safeMaxCols)
+        val clampedSpanRows = spanRows.coerceIn(1, safeMaxRows)
+        val maxColIdx = (safeMaxCols - clampedSpanCols).coerceAtLeast(0)
+        val maxRowIdx = (safeMaxRows - clampedSpanRows).coerceAtLeast(0)
+        val col = (rawXFraction.coerceIn(0f, 1f) * maxColIdx).roundToInt().coerceIn(0, maxColIdx)
+        val row = (rawYFraction.coerceIn(0f, 1f) * maxRowIdx).roundToInt().coerceIn(0, maxRowIdx)
+        val sx = if (maxColIdx > 0) col.toFloat() / maxColIdx.toFloat() else 0f
+        val sy = if (maxRowIdx > 0) row.toFloat() / maxRowIdx.toFloat() else 0f
+        return sx to sy
     }
 }
 
@@ -461,7 +487,7 @@ class HomeDragState {
             ?.key
         hoveredTargetFolderId = if (draggingFolderId != null && !hoveredOverRemove) {
             folderItemBounds.entries
-                .firstOrNull { (fid, rect) -> fid != draggingFolderId && rect.inflate(16f).contains(posInRoot) }
+                .firstOrNull { (fid, rect) -> fid != draggingFolderId && rect.inflate(22f).contains(posInRoot) }
                 ?.key
         } else {
             null

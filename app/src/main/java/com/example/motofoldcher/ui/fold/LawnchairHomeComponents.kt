@@ -2,14 +2,17 @@ package com.rafyvitto.MotoFoldcher.ui.fold
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -134,6 +137,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -155,10 +159,13 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionState
+import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
+import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
+import com.rafyvitto.MotoFoldcher.fold.PopupMenuAnimation
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
@@ -826,13 +833,28 @@ fun LawnchairHomeOptionsPopup(
             val clampedY = (lastAnchor.y.roundToInt() - popupHeightPx / 2).coerceIn(marginTop, maxY)
 
             val shape = RoundedCornerShape(spec.uniformCorner ?: spec.cardRadius)
+            val popupEnter = when (settings.popupMenuAnimation) {
+                PopupMenuAnimation.SPRING_POP -> fadeIn(tween(150)) + scaleIn(
+                    initialScale = 0.84f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+                )
+                PopupMenuAnimation.GLIDE_REVEAL -> fadeIn(tween(160)) + slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+                    initialOffsetY = { it / 5 },
+                ) + scaleIn(initialScale = 0.94f, animationSpec = tween(160))
+                PopupMenuAnimation.FADE -> fadeIn(tween(190))
+                PopupMenuAnimation.INSTANT -> fadeIn(tween(40))
+            }
+            val popupExit = when (settings.popupMenuAnimation) {
+                PopupMenuAnimation.SPRING_POP -> fadeOut(tween(115)) + scaleOut(targetScale = 0.90f, animationSpec = tween(115))
+                PopupMenuAnimation.GLIDE_REVEAL -> fadeOut(tween(120)) + slideOutVertically(tween(120)) { it / 6 }
+                PopupMenuAnimation.FADE -> fadeOut(tween(140))
+                PopupMenuAnimation.INSTANT -> fadeOut(tween(40))
+            }
             AnimatedVisibility(
                 visible = visible,
-                enter = fadeIn(tween(160)) + scaleIn(
-                    initialScale = 0.88f,
-                    animationSpec = if (spec.lite) tween(110) else spring(dampingRatio = 0.78f, stiffness = 520f),
-                ),
-                exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
+                enter = popupEnter,
+                exit = popupExit,
                 modifier = Modifier
                     .offset { IntOffset(clampedX, clampedY) }
                     .onSizeChanged { popupSize = it },
@@ -1182,7 +1204,12 @@ fun LawnchairWorkspace(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .homeEdgeBoundaryHaptics(
+                                pagerState = coverPagerState,
+                                enabled = !isDragging && resizingWidgetId == null,
+                            ),
                     ) { pageIndex ->
                         if (pageIndex >= coverPages.size) {
                             NewPageDropZone(
@@ -1421,7 +1448,12 @@ fun LawnchairWorkspace(
                                 state = pagerState,
                                 userScrollEnabled = !isDragging && resizingWidgetId == null,
                                 beyondViewportPageCount = 1,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .homeEdgeBoundaryHaptics(
+                                        pagerState = pagerState,
+                                        enabled = !isDragging && resizingWidgetId == null,
+                                    ),
                             ) { pageIdx ->
                                 if (pageIdx >= expandedPages.size) {
                                     NewPageDropZone(
@@ -1585,7 +1617,12 @@ fun LawnchairWorkspace(
                             state = spreadPagerState,
                             userScrollEnabled = !isDragging && resizingWidgetId == null,
                             beyondViewportPageCount = 1,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .homeEdgeBoundaryHaptics(
+                                    pagerState = spreadPagerState,
+                                    enabled = !isDragging && resizingWidgetId == null,
+                                ),
                         ) { spreadIdx ->
                             if (spreadIdx >= baseSpreadCount) {
                                 NewPageDropZone(
@@ -1924,6 +1961,7 @@ private fun FreeWidgetLayer(
         result
     }
 
+    val haptics = LocalHapticFeedback.current
     Box(modifier = Modifier.fillMaxSize()) {
         placedWidgets.forEach { placed ->
             val widget = placed.entry
@@ -1931,9 +1969,14 @@ private fun FreeWidgetLayer(
             val isDraggingThis = dragState.draggingWidgetId == widget.appWidgetId
 
             key(widget.appWidgetId) {
+                val animatedWidgetOffset by animateIntOffsetAsState(
+                    targetValue = IntOffset(placed.offsetXPx, placed.offsetYPx),
+                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 500f),
+                    label = "WidgetSnapOffset",
+                )
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(placed.offsetXPx, placed.offsetYPx) }
+                        .offset { animatedWidgetOffset }
                         .zIndex(if (isResizingThis) 20f else 2f)
                         .graphicsLayer { alpha = if (isDraggingThis) 0.26f else 1f },
                 ) {
@@ -1972,18 +2015,26 @@ private fun FreeWidgetLayer(
             }
         }
 
-        // Live Widget Drop Placement Silhouette showing the exact landing size & position
+        // Live Grid-Snapped Widget Drop Placement Silhouette showing exact snapped landing cell
         if (isWidgetDropTarget && paneWidthPx > 20f && paneHeightPx > 20f) {
             val spanCols = dragState.draggingWidgetSpanCols.coerceIn(1, safeMaxCols)
             val spanRows = dragState.draggingWidgetSpanRows.coerceIn(1, safeMaxRows)
+            val (snappedXFrac, snappedYFrac) = HomeReorderLogic.snapWidgetFractionsToGrid(
+                rawXFraction = dragState.hoveredWidgetXFraction,
+                rawYFraction = dragState.hoveredWidgetYFraction,
+                spanCols = spanCols,
+                spanRows = spanRows,
+                maxCols = safeMaxCols,
+                maxRows = safeMaxRows,
+            )
             val widthFraction = (spanCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
             val silWidthPx = paneWidthPx * widthFraction
             val silDesiredHeightDp = (spanRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
             val silDesiredHeightPx = with(density) { silDesiredHeightDp.dp.toPx() } + widgetPadPx
             val maxOffX = (paneWidthPx - silWidthPx).coerceAtLeast(0f)
             val maxOffY = (paneHeightPx - silDesiredHeightPx).coerceAtLeast(0f)
-            val silX = (maxOffX * dragState.hoveredWidgetXFraction.coerceIn(0f, 1f))
-            var silY = (maxOffY * dragState.hoveredWidgetYFraction.coerceIn(0f, 1f))
+            val silX = (maxOffX * snappedXFrac)
+            var silY = (maxOffY * snappedYFrac)
             var silH = silDesiredHeightPx
 
             // Resolve vertical placement against non-dragged neighbor widgets so silhouette matches final snap
@@ -2010,6 +2061,21 @@ private fun FreeWidgetLayer(
                 }
             }
 
+            val targetSilOffset = IntOffset(silX.roundToInt(), silY.roundToInt())
+            val animatedSilOffset by animateIntOffsetAsState(
+                targetValue = targetSilOffset,
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f),
+                label = "WidgetSilhouetteSnap",
+            )
+            var lastSnapKey by remember { mutableStateOf("") }
+            val snapKey = "${snappedXFrac}_${snappedYFrac}_$pageIndex"
+            LaunchedEffect(snapKey) {
+                if (lastSnapKey.isNotEmpty() && lastSnapKey != snapKey && settings.dragHapticsEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                lastSnapKey = snapKey
+            }
+
             val silCornerDp = settings.widgetCornerRadiusDp.coerceIn(8f, 32f).dp
             val silShape = RoundedCornerShape(silCornerDp)
             val silWidthDp = with(density) { silWidthPx.toDp() }
@@ -2017,7 +2083,7 @@ private fun FreeWidgetLayer(
 
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(silX.roundToInt(), silY.roundToInt()) }
+                    .offset { animatedSilOffset }
                     .size(width = silWidthDp, height = silHeightDp)
                     .padding(horizontal = (widgetPadDp * 0.5f).dp, vertical = (widgetPadDp * 0.5f).dp)
                     .zIndex(15f)
@@ -2257,6 +2323,57 @@ private fun NewPageDropZone(
     }
 }
 
+/**
+ * Triggers a crisp boundary haptic bump whenever the user overscrolls past the first (left)
+ * or last (right) page of the home screen.
+ */
+@Composable
+private fun Modifier.homeEdgeBoundaryHaptics(
+    pagerState: PagerState,
+    enabled: Boolean,
+): Modifier {
+    val view = LocalView.current
+    val connection = remember(pagerState, view, enabled) {
+        var hitBoundaryThisGesture = false
+        var lastBumpMs = 0L
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (!enabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                if (abs(consumed.x) > 3f) {
+                    hitBoundaryThisGesture = false
+                    return Offset.Zero
+                }
+                val atLeftEdge = pagerState.currentPage == 0 && available.x > 6f
+                val atRightEdge = pagerState.currentPage >= (pagerState.pageCount - 1).coerceAtLeast(0) && available.x < -6f
+                if ((atLeftEdge || atRightEdge) && !hitBoundaryThisGesture) {
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastBumpMs >= 320L) {
+                        hitBoundaryThisGesture = true
+                        lastBumpMs = now
+                        val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            HapticFeedbackConstants.REJECT
+                        } else {
+                            HapticFeedbackConstants.LONG_PRESS
+                        }
+                        view.performHapticFeedback(feedback)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                hitBoundaryThisGesture = false
+                return Velocity.Zero
+            }
+        }
+    }
+    return this.nestedScroll(connection)
+}
+
 @Composable
 private fun DragEdgeAutoFlip(
     isDragging: Boolean,
@@ -2264,6 +2381,7 @@ private fun DragEdgeAutoFlip(
     pagerState: PagerState,
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val edgeWidthPx = with(density) { 46.dp.toPx() }
     val bounds = dragState.workspaceBounds
     val px = dragState.pointerInRoot.x
@@ -2291,17 +2409,20 @@ private fun DragEdgeAutoFlip(
 
         var dwellMs = 0L
         var dwellDir = 0
+        var bumpedEdgeDir = 0
         while (true) {
             val dir = latestDirection
             if (dir == 0) {
                 dwellMs = 0L
                 dwellDir = 0
+                bumpedEdgeDir = 0
                 delay(40L)
                 continue
             }
             if (dir != dwellDir) {
                 dwellDir = dir
                 dwellMs = 0L
+                bumpedEdgeDir = 0
             }
             delay(40L)
             dwellMs += 40L
@@ -2309,12 +2430,22 @@ private fun DragEdgeAutoFlip(
                 val maxIdx = (latestPageCount - 1).coerceAtLeast(0)
                 val target = (pagerState.currentPage + dwellDir).coerceIn(0, maxIdx)
                 if (target != pagerState.currentPage) {
+                    bumpedEdgeDir = 0
                     withContext(NonCancellable) {
                         pagerState.animateScrollToPage(target)
                     }
                     dwellMs = 0L
                     delay(260L)
                 } else {
+                    if (bumpedEdgeDir != dwellDir) {
+                        bumpedEdgeDir = dwellDir
+                        val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            HapticFeedbackConstants.REJECT
+                        } else {
+                            HapticFeedbackConstants.LONG_PRESS
+                        }
+                        view.performHapticFeedback(feedback)
+                    }
                     dwellMs = 0L
                     delay(120L)
                 }
@@ -3007,96 +3138,85 @@ fun HomeIconGridPane(
     isSplitPane: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
+    var gridBounds by remember { mutableStateOf<Rect?>(null) }
 
     val isThisPaneDropTarget = pageIndex == dragState.resolveDropPage(
         isSplitPages = isSplitPane,
         paneIdx = dragState.hoveredPaneIndex,
     ) && (!isSplitPane || paneIndex == dragState.hoveredPaneIndex)
-    val draggedFolderOnThisPage = dragState.draggingFolderId != null &&
-        folders.any { it.id == dragState.draggingFolderId }
-    val draggedAppOnThisPage = dragState.draggingPkg != null &&
-        apps.any { it.packageName == dragState.draggingPkg }
-    val showAppendedFolderSilhouette = dragState.draggingFolderId != null &&
+    val isDraggingFolderHere = dragState.draggingFolderId != null &&
         !dragState.hoveredOverRemove &&
-        isThisPaneDropTarget &&
-        dragState.hoveredTargetFolderId == null &&
-        !draggedFolderOnThisPage
-    val showAppendedIconSilhouette = dragState.draggingPkg != null &&
+        isThisPaneDropTarget
+    val isDraggingIconHere = dragState.draggingPkg != null &&
         !dragState.hoveredOverDock &&
         !dragState.hoveredOverRemove &&
-        isThisPaneDropTarget &&
-        dragState.hoveredTargetPkg == null &&
-        !draggedAppOnThisPage
+        isThisPaneDropTarget
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(columns.coerceAtLeast(1)),
-        userScrollEnabled = !dragState.isDraggingAnything,
-        modifier = modifier,
-        contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
-        verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Box(
+        modifier = modifier.onGloballyPositioned { coords ->
+            gridBounds = coords.boundsInRoot()
+        },
     ) {
-        if (folders.isNotEmpty()) {
-            itemsIndexed(
-                items = folders,
-                key = { _, folder -> "folder:${folder.id}" },
-                contentType = { _, _ -> "home_folder_tile" },
-            ) { index, folder ->
-                val col = index % columns.coerceAtLeast(1)
-                val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
-                val isDraggedFolder = dragState.draggingFolderId == folder.id
-                val isHoveredFolderTarget = dragState.hoveredTargetFolderId == folder.id && !dragState.hoveredOverRemove
-                val showInPlaceFolderSilhouette = isDraggedFolder &&
-                    !dragState.hoveredOverRemove &&
-                    isThisPaneDropTarget &&
-                    dragState.hoveredTargetFolderId == null
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns.coerceAtLeast(1)),
+            userScrollEnabled = !dragState.isDraggingAnything,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
+            verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (folders.isNotEmpty()) {
+                itemsIndexed(
+                    items = folders,
+                    key = { _, folder -> "folder:${folder.id}" },
+                    contentType = { _, _ -> "home_folder_tile" },
+                ) { index, folder ->
+                    val col = index % columns.coerceAtLeast(1)
+                    val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
+                    val isDraggedFolder = dragState.draggingFolderId == folder.id
+                    val isHoveredFolderTarget = dragState.hoveredTargetFolderId == folder.id && !dragState.hoveredOverRemove
 
-                Box(
-                    modifier = Modifier
-                        .onGloballyPositioned { coords ->
-                            dragState.folderItemBounds[folder.id] = coords.boundsInRoot()
-                        }
-                        .draggableFolderPointer(
-                            folder = folder,
-                            inUnfolded = isUnfoldedContext,
-                            canDrag = canDrag,
-                            dragHapticsEnabled = settings.dragHapticsEnabled,
-                            haptics = haptics,
-                            boundsLookup = { dragState.folderItemBounds[folder.id] },
-                            dragState = dragState,
-                            onTap = { onOpenFolder(folder) },
-                            onShowMenu = { folderMenuId = folder.id },
-                        )
-                        .then(
-                            when {
-                                isHoveredFolderTarget -> Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
-                                    .dashedSilhouetteBorder(
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
-                                        cornerRadiusDp = 16.dp,
+                    Box(
+                        modifier = Modifier
+                            .animateItem(
+                                placementSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
+                            )
+                            .onGloballyPositioned { coords ->
+                                dragState.folderItemBounds[folder.id] = coords.boundsInRoot()
+                            }
+                            .draggableFolderPointer(
+                                folder = folder,
+                                inUnfolded = isUnfoldedContext,
+                                canDrag = canDrag,
+                                dragHapticsEnabled = settings.dragHapticsEnabled,
+                                haptics = haptics,
+                                boundsLookup = { dragState.folderItemBounds[folder.id] },
+                                dragState = dragState,
+                                onTap = { onOpenFolder(folder) },
+                                onShowMenu = { folderMenuId = folder.id },
+                            )
+                            .then(
+                                when {
+                                    isHoveredFolderTarget -> Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+                                        .dashedSilhouetteBorder(
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                                            cornerRadiusDp = 16.dp,
+                                        )
+                                    showGridGuides -> Modifier.border(
+                                        1.dp,
+                                        Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(14.dp),
                                     )
-                                showGridGuides -> Modifier.border(
-                                    1.dp,
-                                    Color.White.copy(alpha = 0.16f),
-                                    RoundedCornerShape(14.dp),
-                                )
-                                else -> Modifier
-                            },
-                        ),
-                ) {
-                    if (showInPlaceFolderSilhouette) {
-                        DropSlotSilhouetteTile(
-                            iconSizeDp = iconSizeDp,
-                            iconShape = settings.iconShape,
-                            showLabel = settings.showLabels,
-                            label = folder.title.ifBlank { "Folder" },
-                            isFolder = true,
-                        )
-                    } else {
+                                    else -> Modifier
+                                },
+                            ),
+                    ) {
                         HomeFolderTile(
                             folder = folder,
                             appByPkg = appByPkg,
@@ -3112,101 +3232,75 @@ fun HomeIconGridPane(
                                     alpha = if (isDraggedFolder) 0.22f else 1f
                                 },
                         )
-                    }
-                    if (folderMenuId == folder.id) {
-                        FolderContextDropdown(
-                            folder = folder,
-                            expanded = true,
-                            settings = settings,
-                            onDismiss = { folderMenuId = null },
-                            onOpenFolder = { onOpenFolder(folder) },
-                            onEditFolder = { onEditFolder(folder) },
-                            onMovePage = { delta -> onMoveFolderPage(folder.id, delta) },
-                            onDeleteFolder = { onDeleteFolder(folder.id) },
-                        )
+                        if (folderMenuId == folder.id) {
+                            FolderContextDropdown(
+                                folder = folder,
+                                expanded = true,
+                                settings = settings,
+                                onDismiss = { folderMenuId = null },
+                                onOpenFolder = { onOpenFolder(folder) },
+                                onEditFolder = { onEditFolder(folder) },
+                                onMovePage = { delta -> onMoveFolderPage(folder.id, delta) },
+                                onDeleteFolder = { onDeleteFolder(folder.id) },
+                            )
+                        }
                     }
                 }
             }
-        }
-        if (showAppendedFolderSilhouette) {
-            item(
-                key = "folder_drop_silhouette",
-                contentType = "drop_silhouette",
-            ) {
-                DropSlotSilhouetteTile(
-                    iconSizeDp = iconSizeDp,
-                    iconShape = settings.iconShape,
-                    showLabel = settings.showLabels,
-                    label = dragState.draggingFolderTitle.ifBlank { "Folder" },
-                    isFolder = true,
-                )
-            }
-        }
-        itemsIndexed(
-            items = apps,
-            key = { _, app -> app.packageName },
-            contentType = { _, _ -> "home_app_tile" },
-        ) { index, app ->
-            val col = (index + folders.size) % columns.coerceAtLeast(1)
-            val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
-            val isDragged = dragState.draggingPkg == app.packageName
-            val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && !dragState.hoveredOverDock
-            val showInPlaceIconSilhouette = isDragged &&
-                !dragState.hoveredOverDock &&
-                !dragState.hoveredOverRemove &&
-                isThisPaneDropTarget &&
-                dragState.hoveredTargetPkg == null
+            itemsIndexed(
+                items = apps,
+                key = { _, app -> app.packageName },
+                contentType = { _, _ -> "home_app_tile" },
+            ) { index, app ->
+                val col = (index + folders.size) % columns.coerceAtLeast(1)
+                val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
+                val isDragged = dragState.draggingPkg == app.packageName
+                val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && !dragState.hoveredOverDock
 
-            Box(
-                modifier = Modifier
-                    .onGloballyPositioned { coords ->
-                        dragState.homeItemBounds[app.packageName] = coords.boundsInRoot()
-                    }
-                    .draggableTilePointer(
-                        packageName = app.packageName,
-                        fromDock = false,
-                        inUnfolded = isUnfoldedContext,
-                        canDrag = canDrag,
-                        dragHapticsEnabled = settings.dragHapticsEnabled,
-                        haptics = haptics,
-                        boundsLookup = { dragState.homeItemBounds[app.packageName] },
-                        dragState = dragState,
-                        onTap = { onAppClick(app.packageName) },
-                        onShowMenu = {
-                            appMenuPkg = app.packageName
-                            onShowMenu(app)
-                        },
-                        onDrop = { target, toDock ->
-                            onDropAppMove(app.packageName, target, false, toDock, isUnfoldedContext)
-                        },
-                    )
-                    .then(
-                        when {
-                            isHoveredTarget -> Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
-                                .dashedSilhouetteBorder(
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
-                                    cornerRadiusDp = 16.dp,
+                Box(
+                    modifier = Modifier
+                        .animateItem(
+                            placementSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
+                        )
+                        .onGloballyPositioned { coords ->
+                            dragState.homeItemBounds[app.packageName] = coords.boundsInRoot()
+                        }
+                        .draggableTilePointer(
+                            packageName = app.packageName,
+                            fromDock = false,
+                            inUnfolded = isUnfoldedContext,
+                            canDrag = canDrag,
+                            dragHapticsEnabled = settings.dragHapticsEnabled,
+                            haptics = haptics,
+                            boundsLookup = { dragState.homeItemBounds[app.packageName] },
+                            dragState = dragState,
+                            onTap = { onAppClick(app.packageName) },
+                            onShowMenu = {
+                                appMenuPkg = app.packageName
+                                onShowMenu(app)
+                            },
+                            onDrop = { target, toDock ->
+                                onDropAppMove(app.packageName, target, false, toDock, isUnfoldedContext)
+                            },
+                        )
+                        .then(
+                            when {
+                                isHoveredTarget -> Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+                                    .dashedSilhouetteBorder(
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                                        cornerRadiusDp = 16.dp,
+                                    )
+                                showGridGuides -> Modifier.border(
+                                    1.dp,
+                                    Color.White.copy(alpha = 0.16f),
+                                    RoundedCornerShape(14.dp),
                                 )
-                            showGridGuides -> Modifier.border(
-                                1.dp,
-                                Color.White.copy(alpha = 0.16f),
-                                RoundedCornerShape(14.dp),
-                            )
-                            else -> Modifier
-                        },
-                    ),
-            ) {
-                if (showInPlaceIconSilhouette) {
-                    DropSlotSilhouetteTile(
-                        iconSizeDp = iconSizeDp,
-                        iconShape = settings.iconShape,
-                        showLabel = settings.showLabels,
-                        label = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label,
-                        isFolder = false,
-                    )
-                } else {
+                                else -> Modifier
+                            },
+                        ),
+                ) {
                     FastAppIconTile(
                         app = app,
                         iconSizeDp = iconSizeDp,
@@ -3227,35 +3321,78 @@ fun HomeIconGridPane(
                                 alpha = if (isDragged) 0.22f else 1f
                             },
                     )
-                }
-                if (appMenuPkg == app.packageName) {
-                    AppContextDropdown(
-                        app = app,
-                        expanded = true,
-                        settings = settings,
-                        isUnfoldedContext = isUnfoldedContext,
-                        onDismiss = { appMenuPkg = null },
-                        onEditIcon = { onEditAppIcon(app) },
-                        onToggleDockPin = { onToggleDockPin(app.packageName) },
-                        onToggleHomePin = onToggleHomePin?.let { cb ->
-                            { cb(app.packageName, isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
-                        },
-                        onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
-                    )
+                    if (appMenuPkg == app.packageName) {
+                        AppContextDropdown(
+                            app = app,
+                            expanded = true,
+                            settings = settings,
+                            isUnfoldedContext = isUnfoldedContext,
+                            onDismiss = { appMenuPkg = null },
+                            onEditIcon = { onEditAppIcon(app) },
+                            onToggleDockPin = { onToggleDockPin(app.packageName) },
+                            onToggleHomePin = onToggleHomePin?.let { cb ->
+                                { cb(app.packageName, isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
+                            },
+                            onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
+                        )
+                    }
                 }
             }
         }
-        if (showAppendedIconSilhouette) {
-            item(
-                key = "icon_drop_silhouette",
-                contentType = "drop_silhouette",
+
+        // Live Finger-Following, Grid-Snapped Silhouette Preview for Folders & Icons
+        val bounds = gridBounds
+        val showMovingSilhouette = (isDraggingFolderHere || isDraggingIconHere) &&
+            bounds != null && bounds.width > 16f && bounds.height > 16f &&
+            !(isDraggingFolderHere && dragState.hoveredTargetFolderId != null) &&
+            !(isDraggingIconHere && dragState.hoveredTargetPkg != null)
+
+        if (showMovingSilhouette && bounds != null) {
+            val safeCols = columns.coerceAtLeast(1)
+            val cellWidthPx = (bounds.width / safeCols).coerceAtLeast(1f)
+            val rowHeightPx = with(density) { (iconSizeDp + (if (settings.showLabels) 36f else 18f) + 14f).dp.toPx() }.coerceAtLeast(1f)
+            val maxRows = (bounds.height / rowHeightPx).toInt().coerceIn(1, 6)
+
+            val relX = (dragState.pointerInRoot.x - bounds.left).coerceIn(0f, bounds.width - 1f)
+            val relY = (dragState.pointerInRoot.y - bounds.top).coerceIn(0f, bounds.height - 1f)
+            val snapCol = (relX / cellWidthPx).toInt().coerceIn(0, safeCols - 1)
+            val snapRow = (relY / rowHeightPx).toInt().coerceIn(0, maxRows - 1)
+
+            val cellX = (snapCol * cellWidthPx).roundToInt()
+            val cellY = (snapRow * rowHeightPx).roundToInt()
+                .coerceIn(0, (bounds.height - rowHeightPx).coerceAtLeast(0f).roundToInt())
+
+            val animatedCellOffset by animateIntOffsetAsState(
+                targetValue = IntOffset(cellX, cellY),
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f),
+                label = "GridCellSilhouetteSnap",
+            )
+
+            var lastCellKey by remember { mutableStateOf("") }
+            val cellKey = "${snapCol}_${snapRow}_$pageIndex"
+            LaunchedEffect(cellKey) {
+                if (lastCellKey.isNotEmpty() && lastCellKey != cellKey && settings.dragHapticsEnabled) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                lastCellKey = cellKey
+            }
+
+            Box(
+                modifier = Modifier
+                    .offset { animatedCellOffset }
+                    .width(with(density) { cellWidthPx.toDp() })
+                    .zIndex(12f),
             ) {
                 DropSlotSilhouetteTile(
                     iconSizeDp = iconSizeDp,
                     iconShape = settings.iconShape,
                     showLabel = settings.showLabels,
-                    label = "Drop here",
-                    isFolder = false,
+                    label = if (isDraggingFolderHere) {
+                        dragState.draggingFolderTitle.ifBlank { "Folder" }
+                    } else {
+                        "Drop here"
+                    },
+                    isFolder = isDraggingFolderHere,
                 )
             }
         }
@@ -3702,6 +3839,7 @@ fun HomeFolderPopupOverlay(
     onRemoveAppFromFolder: (String) -> Unit,
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit,
+    visible: Boolean = true,
 ) {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
@@ -3718,6 +3856,38 @@ fun HomeFolderPopupOverlay(
     }
     val isPaginated = settings.folderPopupMode == FolderPopupMode.PAGINATED
     val pagerState = rememberPagerState(pageCount = { pages.size })
+
+    val scrimEnter = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
+        else -> fadeIn(tween(180))
+    }
+    val scrimExit = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
+        else -> fadeOut(tween(150))
+    }
+    val cardEnter = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(170)) + scaleIn(
+            initialScale = 0.78f,
+            animationSpec = spring(dampingRatio = 0.74f, stiffness = 430f),
+        )
+        FolderOpenAnimation.MORPH_EXPAND -> fadeIn(tween(150)) + scaleIn(
+            initialScale = 0.52f,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+        )
+        FolderOpenAnimation.SLIDE_UP -> fadeIn(tween(170)) + slideInVertically(
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f),
+            initialOffsetY = { it / 4 },
+        ) + scaleIn(initialScale = 0.92f, animationSpec = tween(170))
+        FolderOpenAnimation.FADE -> fadeIn(tween(220))
+        FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
+    }
+    val cardExit = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(140)) + scaleOut(targetScale = 0.84f, animationSpec = tween(140))
+        FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(130)) + scaleOut(targetScale = 0.68f, animationSpec = tween(130))
+        FolderOpenAnimation.SLIDE_UP -> fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 5 }
+        FolderOpenAnimation.FADE -> fadeOut(tween(160))
+        FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
+    }
 
     val renderFolderTile: @Composable (AppInfo) -> Unit = { app ->
         Box {
@@ -3765,195 +3935,209 @@ fun HomeFolderPopupOverlay(
         }
     }
 
-    Box(
+    AnimatedVisibility(
+        visible = visible,
+        enter = scrimEnter,
+        exit = scrimExit,
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(30f)
-            .background(Color.Black.copy(alpha = 0.36f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.Center,
+            .zIndex(30f),
     ) {
-        ThemedPanel(
-            shape = shape,
-            settings = settings,
-            expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-            alphaOverride = if (spec.glass) (settings.glassOpacity + 0.45f).coerceAtMost(0.95f) else 0.98f,
+        Box(
             modifier = Modifier
-                .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
-                .heightIn(max = 500.dp)
-                .then(
-                    if (!spec.glass) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = if (spec.accentChrome) {
-                                accent.onPanel.copy(alpha = 0.16f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            },
-                            shape = shape,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.36f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {},
+                    onClick = onDismiss,
                 ),
+            contentAlignment = Alignment.Center,
         ) {
-            val contentColor = LocalContentColor.current
-            val isDarkPanel = contentColor.luminance() > 0.5f
-            val headerActionTint = if (spec.accentChrome) contentColor else MaterialTheme.colorScheme.primary
-            val headerDeleteTint = if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
-
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            AnimatedVisibility(
+                visible = visible,
+                enter = cardEnter,
+                exit = cardExit,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                ThemedPanel(
+                    shape = shape,
+                    settings = settings,
+                    expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
+                    alphaOverride = if (spec.glass) (settings.glassOpacity + 0.45f).coerceAtMost(0.95f) else 0.98f,
+                    modifier = Modifier
+                        .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
+                        .heightIn(max = 500.dp)
+                        .then(
+                            if (!spec.glass) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = if (spec.accentChrome) {
+                                        accent.onPanel.copy(alpha = 0.16f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                    },
+                                    shape = shape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = folder.title.ifBlank { "Folder" },
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val subtitle = if (isPaginated && pages.size > 1) {
-                            "${folderApps.size} apps • Page ${pagerState.currentPage + 1}/${pages.size}"
-                        } else {
-                            "${folderApps.size} apps"
-                        }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = contentColor.copy(alpha = 0.72f),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (!settings.lockDesktop) {
-                            IconButton(onClick = onEditFolder) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Edit folder",
-                                    tint = headerActionTint,
-                                )
-                            }
-                            IconButton(onClick = onDeleteFolder) {
-                                Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Delete folder",
-                                    tint = headerDeleteTint,
-                                )
-                            }
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close folder",
-                                tint = contentColor,
-                            )
-                        }
-                    }
-                }
+                    val contentColor = LocalContentColor.current
+                    val isDarkPanel = contentColor.luminance() > 0.5f
+                    val headerActionTint = if (spec.accentChrome) contentColor else MaterialTheme.colorScheme.primary
+                    val headerDeleteTint = if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
 
-                if (isPaginated) {
-                    val rowPlaceholderHeight = (settings.iconSizeDp + 32f).dp
-                    val visibleRows = if (pages.size > 1) {
-                        rowsPerPage
-                    } else {
-                        ((folderApps.size + cols - 1) / cols).coerceIn(1, rowsPerPage)
-                    }
-
-                    HorizontalPager(
-                        state = pagerState,
-                        beyondViewportPageCount = 1,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { pageIdx ->
-                        val pageApps = pages.getOrElse(pageIdx) { emptyList() }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            for (rowIndex in 0 until visibleRows) {
-                                val start = rowIndex * cols
-                                if (start < pageApps.size) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        for (colIndex in 0 until cols) {
-                                            val app = pageApps.getOrNull(start + colIndex)
-                                            if (app != null) {
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    renderFolderTile(app)
-                                                }
-                                            } else {
-                                                Spacer(modifier = Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.title.ifBlank { "Folder" },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val subtitle = if (isPaginated && pages.size > 1) {
+                                    "${folderApps.size} apps • Page ${pagerState.currentPage + 1}/${pages.size}"
                                 } else {
-                                    Spacer(modifier = Modifier.height(rowPlaceholderHeight))
+                                    "${folderApps.size} apps"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = contentColor.copy(alpha = 0.72f),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                if (!settings.lockDesktop) {
+                                    IconButton(onClick = onEditFolder) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit folder",
+                                            tint = headerActionTint,
+                                        )
+                                    }
+                                    IconButton(onClick = onDeleteFolder) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete folder",
+                                            tint = headerDeleteTint,
+                                        )
+                                    }
+                                }
+                                IconButton(onClick = onDismiss) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Close folder",
+                                        tint = contentColor,
+                                    )
                                 }
                             }
                         }
-                    }
 
-                    if (pages.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            repeat(pages.size) { idx ->
-                                val selected = idx == pagerState.currentPage
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .height(6.dp)
-                                        .width(if (selected) 18.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                            },
-                                        ),
-                                )
+                        if (isPaginated) {
+                            val rowPlaceholderHeight = (settings.iconSizeDp + 32f).dp
+                            val visibleRows = if (pages.size > 1) {
+                                rowsPerPage
+                            } else {
+                                ((folderApps.size + cols - 1) / cols).coerceIn(1, rowsPerPage)
                             }
-                        }
-                    }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(bottom = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(
-                            items = folderApps,
-                            key = { it.packageName },
-                            contentType = { "folder_popup_app" },
-                        ) { app ->
-                            renderFolderTile(app)
+
+                            HorizontalPager(
+                                state = pagerState,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) { pageIdx ->
+                                val pageApps = pages.getOrElse(pageIdx) { emptyList() }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    for (rowIndex in 0 until visibleRows) {
+                                        val start = rowIndex * cols
+                                        if (start < pageApps.size) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.Top,
+                                            ) {
+                                                for (colIndex in 0 until cols) {
+                                                    val app = pageApps.getOrNull(start + colIndex)
+                                                    if (app != null) {
+                                                        Box(modifier = Modifier.weight(1f)) {
+                                                            renderFolderTile(app)
+                                                        }
+                                                    } else {
+                                                        Spacer(modifier = Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(modifier = Modifier.height(rowPlaceholderHeight))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (pages.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    repeat(pages.size) { idx ->
+                                        val selected = idx == pagerState.currentPage
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 3.dp)
+                                                .height(6.dp)
+                                                .width(if (selected) 18.dp else 6.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        contentColor.copy(alpha = 0.35f)
+                                                    },
+                                                ),
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(cols),
+                                contentPadding = PaddingValues(bottom = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                items(
+                                    items = folderApps,
+                                    key = { it.packageName },
+                                    contentType = { "folder_popup_app" },
+                                ) { app ->
+                                    renderFolderTile(app)
+                                }
+                            }
                         }
                     }
                 }
@@ -4127,14 +4311,39 @@ fun ThemedContextMenu(
     ) {
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
+        val animMode = settings.popupMenuAnimation
+        val startScale = when (animMode) {
+            PopupMenuAnimation.SPRING_POP -> 0.82f
+            PopupMenuAnimation.GLIDE_REVEAL -> 0.94f
+            PopupMenuAnimation.FADE, PopupMenuAnimation.INSTANT -> 1f
+        }
+        val startOffsetYPx = with(LocalDensity.current) {
+            if (animMode == PopupMenuAnimation.GLIDE_REVEAL) 16.dp.toPx() else 0f
+        }
         val scale by animateFloatAsState(
-            targetValue = if (entered) 1f else 0.90f,
-            animationSpec = if (spec.lite) tween(90) else spring(dampingRatio = 0.80f, stiffness = 540f),
+            targetValue = if (entered) 1f else startScale,
+            animationSpec = when (animMode) {
+                PopupMenuAnimation.SPRING_POP -> spring(dampingRatio = 0.72f, stiffness = 520f)
+                PopupMenuAnimation.GLIDE_REVEAL -> spring(dampingRatio = 0.84f, stiffness = 480f)
+                PopupMenuAnimation.FADE -> tween(170)
+                PopupMenuAnimation.INSTANT -> tween(35)
+            },
             label = "ContextMenuScale",
+        )
+        val translateY by animateFloatAsState(
+            targetValue = if (entered) 0f else startOffsetYPx,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+            label = "ContextMenuTranslateY",
         )
         val alpha by animateFloatAsState(
             targetValue = if (entered) 1f else 0f,
-            animationSpec = tween(if (spec.lite) 80 else 130),
+            animationSpec = tween(
+                when (animMode) {
+                    PopupMenuAnimation.INSTANT -> 35
+                    PopupMenuAnimation.FADE -> 190
+                    else -> 135
+                },
+            ),
             label = "ContextMenuAlpha",
         )
 
@@ -4150,6 +4359,7 @@ fun ThemedContextMenu(
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
+                    translationY = translateY
                     this.alpha = alpha
                 }
                 .then(

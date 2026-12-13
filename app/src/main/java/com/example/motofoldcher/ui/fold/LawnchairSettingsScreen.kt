@@ -108,10 +108,12 @@ import androidx.compose.ui.unit.sp
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
+import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
@@ -121,6 +123,7 @@ import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
+import com.rafyvitto.MotoFoldcher.fold.PopupMenuAnimation
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
@@ -153,9 +156,9 @@ enum class SettingsDestination(
     ),
     HOME_SCREEN(
         title = "Home & Search Bar",
-        subtitle = "Folders, page animations, depth shadow, popup menu, search bar & widgets",
+        subtitle = "Animations, folders, depth shadow, popup menu, search bar & widgets",
         icon = Icons.Default.Home,
-        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget corner radius padding backdrop grid columns glance clock labels page dots lock swipe animation depth cube stack fade wallpaper shadow popup menu folder paginated pages scrolling edit icon rename",
+        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget corner radius padding backdrop grid columns glance clock labels page dots lock swipe animation app opening launch zoom slide crossfade folder opening spring morph popup menu animation depth cube stack fade wallpaper shadow paginated pages scrolling edit icon rename",
     ),
     FOLDABLE(
         title = "Foldable screen",
@@ -1204,6 +1207,47 @@ private fun HomeScreenSettingsContent(
         }
 
         HorizontalDivider()
+        Text("App opening animation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Choose the transition played when launching apps from Home, Dock, folders, or the App Drawer.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        AppOpenAnimation.entries.forEach { anim ->
+            val selected = settings.appOpenAnimation == anim
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(appOpenAnimation = anim) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            anim.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(appOpenAnimation = anim) } },
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider()
         Text("Wallpaper depth & top shadow", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         SwitchPreferenceRow(
             title = "Wallpaper depth effect",
@@ -1276,6 +1320,45 @@ private fun HomeScreenSettingsContent(
             checked = settings.popupShowLockLayout,
             onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
         )
+        Text(
+            text = "Long-press popup menu animation",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        PopupMenuAnimation.entries.forEach { anim ->
+            val selected = settings.popupMenuAnimation == anim
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(popupMenuAnimation = anim) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            anim.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(popupMenuAnimation = anim) } },
+                    )
+                }
+            }
+        }
 
         HorizontalDivider()
         Text("Folder options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1313,6 +1396,45 @@ private fun HomeScreenSettingsContent(
                     RadioButton(
                         selected = selected,
                         onClick = { onUpdate { it.copy(folderPopupMode = mode) } },
+                    )
+                }
+            }
+        }
+        Text(
+            text = "Folder opening animation",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        FolderOpenAnimation.entries.forEach { anim ->
+            val selected = settings.folderOpenAnimation == anim
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(folderOpenAnimation = anim) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            anim.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(folderOpenAnimation = anim) } },
                     )
                 }
             }

@@ -8,9 +8,12 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.UserHandle
+import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -55,6 +58,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -67,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,6 +84,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -86,6 +92,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
@@ -131,12 +138,69 @@ class MainActivity : ComponentActivity() {
 
     private var homeReturnSignal by mutableIntStateOf(0)
     private var widgetConfigVersion by mutableIntStateOf(0)
+    private var appsRefreshSignal by mutableIntStateOf(0)
+    private var wallpaperSyncSignal by mutableIntStateOf(0)
+
+    private var launcherAppsService: LauncherApps? = null
+    private val launcherAppsCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            AppIconCache.invalidatePackage(packageName)
+            appsRefreshSignal++
+        }
+
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            AppIconCache.invalidatePackage(packageName)
+            appsRefreshSignal++
+        }
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) {
+            AppIconCache.invalidatePackage(packageName)
+            appsRefreshSignal++
+        }
+
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach { AppIconCache.invalidatePackage(it) }
+            appsRefreshSignal++
+        }
+
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            packageNames.forEach { AppIconCache.invalidatePackage(it) }
+            appsRefreshSignal++
+        }
+
+        override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) {
+            appsRefreshSignal++
+        }
+
+        override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) {
+            appsRefreshSignal++
+        }
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             homeReturnSignal++
+            wallpaperSyncSignal++
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appsRefreshSignal++
+        wallpaperSyncSignal++
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            wallpaperSyncSignal++
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION")
@@ -151,11 +215,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        launcherAppsService = getSystemService(LauncherApps::class.java)
+        runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
+
         setContent {
             val context = LocalContext.current
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(appsRefreshSignal) {
                 installedApps = AppIconCache.loadInstalledAppsFast(context)
             }
 
@@ -212,7 +279,16 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         homeReturnSignal = homeReturnSignal,
                         widgetConfigVersion = widgetConfigVersion,
-                        onLaunchApp = { pkg -> launchSingleApp(this, pkg) },
+                        wallpaperSyncSignal = wallpaperSyncSignal,
+                        onLaunchApp = { pkg, view, bounds ->
+                            launchSingleApp(
+                                context = this,
+                                hostView = view,
+                                packageName = pkg,
+                                animation = settings.appOpenAnimation,
+                                sourceBounds = bounds,
+                            )
+                        },
                         onLaunchAppPair = { pkg1, pkg2 -> launchSplitScreenPair(this, pkg1, pkg2) },
                     )
                 }
@@ -228,7 +304,8 @@ fun ExpressiveFoldableHome(
     settings: LauncherSettings,
     homeReturnSignal: Int,
     widgetConfigVersion: Int = 0,
-    onLaunchApp: (String) -> Unit,
+    wallpaperSyncSignal: Int = 0,
+    onLaunchApp: (packageName: String, hostView: View, sourceBounds: Rect?) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -273,6 +350,7 @@ fun ExpressiveFoldableHome(
     val view = LocalView.current
     val latestSettings by rememberUpdatedState(settings)
     val latestActiveHomePage by rememberUpdatedState(activeHomePage)
+    val latestScreenState by rememberUpdatedState(screenState)
 
     LaunchedEffect(homeReturnSignal) {
         if (homeReturnSignal > 0) {
@@ -300,20 +378,72 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    // Subtle Android system wallpaper parallax when Wallpaper Depth Effect is enabled
-    LaunchedEffect(activeHomePage, settings.wallpaperDepthEffect, settings.coverHomePages.size) {
-        if (settings.wallpaperDepthEffect) {
-            val pageCount = settings.coverHomePages.size.coerceAtLeast(1)
-            val fraction = if (pageCount <= 1) 0.5f else (activeHomePage.toFloat() / (pageCount - 1).toFloat()).coerceIn(0f, 1f)
+    // Keep Android system wallpaper perfectly centered on Home (Page 0 = 0.5f, zoom = 0f),
+    // with balanced gentle parallax across pages and reliable re-sync after window attach or fold/unfold.
+    val totalHomePages = remember(settings.coverHomePages, settings.pinnedWidgets, settings.homeFolders) {
+        maxOf(
+            settings.coverHomePages.size,
+            (settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0) + 1,
+            (settings.homeFolders.maxOfOrNull { it.pageIndex } ?: 0) + 1,
+            1,
+        )
+    }
+    val hasActiveOverlay = isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
+
+    fun applyWallpaperAlignment() {
+        view.post {
+            val token = view.windowToken ?: return@post
             runCatching {
                 val wm = WallpaperManager.getInstance(context)
-                val token = view.windowToken
-                if (token != null) {
-                    wm.setWallpaperOffsetSteps(1f / pageCount.coerceAtLeast(1), 1f)
-                    wm.setWallpaperOffsets(token, fraction, 0.5f)
+                if (!settings.wallpaperDepthEffect || totalHomePages <= 1) {
+                    wm.setWallpaperOffsetSteps(1f, 1f)
+                    wm.setWallpaperOffsets(token, 0.5f, 0.5f)
+                } else {
+                    val steps = (totalHomePages - 1).coerceAtLeast(1)
+                    val pageProgress = (activeHomePage.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+                    // Keep Page 0 centered at 0.5f so the main home wallpaper is never shoved off-center
+                    val xOffset = (0.5f + pageProgress * 0.24f).coerceIn(0f, 1f)
+                    wm.setWallpaperOffsetSteps(1f / steps.toFloat(), 1f)
+                    wm.setWallpaperOffsets(token, xOffset, 0.5f)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val targetZoom = if (settings.wallpaperDepthEffect && hasActiveOverlay) 0.28f else 0f
+                    runCatching {
+                        WallpaperManager::class.java
+                            .getMethod("setWallpaperZoomOut", android.os.IBinder::class.java, Float::class.javaPrimitiveType)
+                            .invoke(wm, token, targetZoom)
+                    }
                 }
             }
         }
+    }
+
+    DisposableEffect(view) {
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                applyWallpaperAlignment()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        view.addOnAttachStateChangeListener(listener)
+        if (view.isAttachedToWindow) {
+            applyWallpaperAlignment()
+        }
+        onDispose { view.removeOnAttachStateChangeListener(listener) }
+    }
+
+    LaunchedEffect(
+        activeHomePage,
+        totalHomePages,
+        settings.wallpaperDepthEffect,
+        hasActiveOverlay,
+        screenState.isLargeScreen,
+        screenState.screenWidthDp,
+        screenState.screenHeightDp,
+        wallpaperSyncSignal,
+    ) {
+        applyWallpaperAlignment()
     }
 
     // Pre-warm lightweight widget metadata off-thread so Widget Picker opens instantly
@@ -369,7 +499,25 @@ fun ExpressiveFoldableHome(
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    cur.copy(pinnedWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId } + newEntry)
+                    val maxCols = if (latestScreenState.isLargeScreen) {
+                        if (cur.homeLayout == FoldHomeLayout.EXPAND) cur.unfoldedColumns * 2 else cur.unfoldedColumns
+                    } else {
+                        cur.coverColumns
+                    }
+                    val (snapX, snapY) = HomeReorderLogic.snapWidgetFractionsToGrid(
+                        rawXFraction = newEntry.offsetXFraction,
+                        rawYFraction = if (newEntry.offsetYFraction < 0f) 0f else newEntry.offsetYFraction,
+                        spanCols = newEntry.spanCols,
+                        spanRows = newEntry.spanRows,
+                        maxCols = maxCols,
+                        maxRows = 5,
+                    )
+                    val snappedEntry = newEntry.copy(
+                        offsetXFraction = snapX,
+                        offsetYFraction = snapY,
+                        placeAtBottom = snapY >= 0.5f,
+                    )
+                    cur.copy(pinnedWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId } + snappedEntry)
                 },
             )
         }
@@ -418,7 +566,11 @@ fun ExpressiveFoldableHome(
                 },
             )
         }
-        onLaunchApp(pkg)
+        onLaunchApp(
+            pkg,
+            view,
+            dragState.homeItemBounds[pkg] ?: dragState.dockItemBounds[pkg],
+        )
     }
 
     val appByPkg = remember(apps) { apps.associateBy { it.packageName } }
@@ -507,15 +659,29 @@ fun ExpressiveFoldableHome(
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
+                    val targetEntry = cur.pinnedWidgets.firstOrNull { it.appWidgetId == widgetId }
+                    val maxCols = if (latestScreenState.isLargeScreen) {
+                        if (cur.homeLayout == FoldHomeLayout.EXPAND) cur.unfoldedColumns * 2 else cur.unfoldedColumns
+                    } else {
+                        cur.coverColumns
+                    }
+                    val (snapX, snapY) = HomeReorderLogic.snapWidgetFractionsToGrid(
+                        rawXFraction = offsetXFraction,
+                        rawYFraction = offsetYFraction,
+                        spanCols = targetEntry?.spanCols ?: 4,
+                        spanRows = targetEntry?.spanRows ?: 2,
+                        maxCols = maxCols,
+                        maxRows = 5,
+                    )
                     cur.copy(
                         pinnedWidgets = HomeReorderLogic.placeWidget(
                             widgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
                             widgetId = widgetId,
                             targetPage = targetPage,
                             targetPane = targetPane,
-                            placeAtBottom = offsetYFraction >= 0.5f,
-                            offsetXFraction = offsetXFraction,
-                            offsetYFraction = offsetYFraction,
+                            placeAtBottom = snapY >= 0.5f,
+                            offsetXFraction = snapX,
+                            offsetYFraction = snapY,
                         ),
                     )
                 },
@@ -873,7 +1039,6 @@ fun ExpressiveFoldableHome(
     val latestOpenFolderOpen by rememberUpdatedState(openFolderId != null)
     val isFoldableDevice = screenState.supportsBookFoldLayout ||
         (hingeAngleState.hasSensor && !screenState.isClamshellFlip)
-    val latestScreenState by rememberUpdatedState(screenState)
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
@@ -1610,12 +1775,18 @@ fun ExpressiveFoldableHome(
         )
 
         // Full-screen edge-to-edge folder popup (mounted at root so scrim never forms a squared inner box)
+        var lastOpenFolder by remember { mutableStateOf<HomeFolderEntry?>(null) }
         val activeOpenFolder = openFolderId?.let { id ->
             settings.homeFolders.firstOrNull { it.id == id }
         }
         if (activeOpenFolder != null) {
+            lastOpenFolder = activeOpenFolder
+        }
+        val renderedFolder = activeOpenFolder ?: lastOpenFolder
+        if (renderedFolder != null) {
             HomeFolderPopupOverlay(
-                folder = activeOpenFolder,
+                visible = activeOpenFolder != null,
+                folder = renderedFolder,
                 appByPkg = appByPkg,
                 settings = settings,
                 isLargeScreen = screenState.isLargeScreen,
@@ -1625,18 +1796,18 @@ fun ExpressiveFoldableHome(
                 },
                 onEditFolder = {
                     openFolderId = null
-                    editingFolderId = activeOpenFolder.id
+                    editingFolderId = renderedFolder.id
                 },
                 onEditAppIcon = { app ->
                     openFolderId = null
                     editingAppIcon = app
                 },
                 onRemoveAppFromFolder = { pkg ->
-                    removeAppFromFolder(activeOpenFolder.id, pkg)
+                    removeAppFromFolder(renderedFolder.id, pkg)
                 },
                 onDeleteFolder = {
                     openFolderId = null
-                    deleteFolder(activeOpenFolder.id)
+                    deleteFolder(renderedFolder.id)
                 },
                 onDismiss = { openFolderId = null },
             )
@@ -1725,9 +1896,58 @@ private fun expandQuickSettingsPanel(context: Context) {
     }
 }
 
-fun launchSingleApp(context: Context, packageName: String) {
-    context.packageManager.getLaunchIntentForPackage(packageName)?.let {
-        context.startActivity(it)
+fun launchSingleApp(
+    context: Context,
+    hostView: View,
+    packageName: String,
+    animation: AppOpenAnimation = AppOpenAnimation.ICON_ZOOM,
+    sourceBounds: Rect? = null,
+) {
+    val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
+    val optionsBundle = when (animation) {
+        AppOpenAnimation.SYSTEM_DEFAULT -> null
+        AppOpenAnimation.ICON_ZOOM -> {
+            val left = sourceBounds?.left?.toInt() ?: (hostView.width / 2 - 48)
+            val top = sourceBounds?.top?.toInt() ?: (hostView.height / 2 - 48)
+            val w = sourceBounds?.width?.toInt()?.coerceAtLeast(24) ?: 96
+            val h = sourceBounds?.height?.toInt()?.coerceAtLeast(24) ?: 96
+            runCatching {
+                ActivityOptions.makeClipRevealAnimation(hostView, left, top, w, h).toBundle()
+            }.getOrNull()
+        }
+        AppOpenAnimation.SLIDE_UP -> {
+            runCatching {
+                ActivityOptions.makeCustomAnimation(
+                    context,
+                    R.anim.app_enter_slide_up,
+                    R.anim.app_exit_subtle_scale,
+                ).toBundle()
+            }.getOrNull()
+        }
+        AppOpenAnimation.CROSSFADE -> {
+            runCatching {
+                ActivityOptions.makeCustomAnimation(
+                    context,
+                    R.anim.app_enter_fade,
+                    R.anim.app_exit_subtle_scale,
+                ).toBundle()
+            }.getOrNull()
+        }
+        AppOpenAnimation.HORIZONTAL_GLIDE -> {
+            runCatching {
+                ActivityOptions.makeCustomAnimation(
+                    context,
+                    R.anim.app_enter_slide_horizontal,
+                    R.anim.app_exit_subtle_scale,
+                ).toBundle()
+            }.getOrNull()
+        }
+    }
+    if (optionsBundle != null) {
+        runCatching { context.startActivity(intent, optionsBundle) }
+            .onFailure { context.startActivity(intent) }
+    } else {
+        context.startActivity(intent)
     }
 }
 

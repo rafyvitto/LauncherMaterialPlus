@@ -94,6 +94,20 @@ object AppIconCache {
         return hit
     }
 
+    fun invalidatePackage(packageName: String) {
+        if (packageName.isBlank()) return
+        packageToActivity.remove(packageName)
+        cache.remove(packageName)
+        val snapshot = cache.snapshot()
+        for (key in snapshot.keys) {
+            if (key.endsWith("::$packageName")) {
+                cache.remove(key)
+            }
+        }
+        parsedPacks.remove(packageName)
+        failedPacks.remove(packageName)
+    }
+
     suspend fun discoverInstalledIconPacks(context: Context): List<InstalledIconPack> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val themeActions = listOf(

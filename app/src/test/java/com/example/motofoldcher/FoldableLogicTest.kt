@@ -2,6 +2,7 @@ package com.rafyvitto.MotoFoldcher
 
 import androidx.window.layout.FoldingFeature
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
+import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.BackupManifest
 import com.rafyvitto.MotoFoldcher.fold.BackupPayload
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
@@ -15,6 +16,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
@@ -27,6 +29,7 @@ import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.PopupMenuAnimation
 import com.rafyvitto.MotoFoldcher.fold.Posture
 import com.rafyvitto.MotoFoldcher.fold.classifyFoldScreen
 import com.rafyvitto.MotoFoldcher.fold.decodeDockSlots
@@ -884,5 +887,50 @@ class FoldableLogicTest {
         assertEquals(FolderPopupMode.SCROLLING, restored.folderPopupMode)
         assertEquals(labels, restored.customAppLabels)
         assertEquals(icons, restored.customAppIcons)
+    }
+
+    @Test
+    fun folderPopupAppOpenAnimationsAndWidgetGridSnap_workCleanly() {
+        FolderOpenAnimation.entries.forEach { assertEquals(it, FolderOpenAnimation.fromKey(it.key)) }
+        PopupMenuAnimation.entries.forEach { assertEquals(it, PopupMenuAnimation.fromKey(it.key)) }
+        AppOpenAnimation.entries.forEach { assertEquals(it, AppOpenAnimation.fromKey(it.key)) }
+
+        val custom = LauncherSettings(
+            folderOpenAnimation = FolderOpenAnimation.MORPH_EXPAND,
+            popupMenuAnimation = PopupMenuAnimation.GLIDE_REVEAL,
+            appOpenAnimation = AppOpenAnimation.SLIDE_UP,
+        )
+        val restored = LauncherBackupManager.applySettingsJson(
+            LauncherSettings(),
+            LauncherBackupManager.encodeSettingsJson(custom),
+        )
+        assertEquals(FolderOpenAnimation.MORPH_EXPAND, restored.folderOpenAnimation)
+        assertEquals(PopupMenuAnimation.GLIDE_REVEAL, restored.popupMenuAnimation)
+        assertEquals(AppOpenAnimation.SLIDE_UP, restored.appOpenAnimation)
+
+        // 2x2 widget on a 4x5 grid has valid column slots 0, 1, 2 (fractions 0.0, 0.5, 1.0)
+        // and valid row slots 0, 1, 2, 3 (fractions 0.0, 0.333, 0.666, 1.0)
+        val (snapX, snapY) = HomeReorderLogic.snapWidgetFractionsToGrid(
+            rawXFraction = 0.41f,
+            rawYFraction = 0.62f,
+            spanCols = 2,
+            spanRows = 2,
+            maxCols = 4,
+            maxRows = 5,
+        )
+        assertEquals(0.5f, snapX, 0.01f)
+        assertEquals(2f / 3f, snapY, 0.01f)
+
+        // Full-width 4x2 widget always snaps horizontally to 0.0
+        val (fullX, fullY) = HomeReorderLogic.snapWidgetFractionsToGrid(
+            rawXFraction = 0.85f,
+            rawYFraction = 0.05f,
+            spanCols = 4,
+            spanRows = 2,
+            maxCols = 4,
+            maxRows = 5,
+        )
+        assertEquals(0f, fullX, 0.001f)
+        assertEquals(0f, fullY, 0.001f)
     }
 }

@@ -140,6 +140,9 @@ object LauncherBackupManager {
         put("widgetPaddingDp", settings.widgetPaddingDp.toDouble())
         put("widgetShowBackground", settings.widgetShowBackground)
         put("folderPopupMode", settings.folderPopupMode.key)
+        put("folderOpenAnimation", settings.folderOpenAnimation.key)
+        put("popupMenuAnimation", settings.popupMenuAnimation.key)
+        put("appOpenAnimation", settings.appOpenAnimation.key)
     }
 
     fun applySettingsJson(base: LauncherSettings, json: JSONObject): LauncherSettings = base.copy(
@@ -205,6 +208,9 @@ object LauncherBackupManager {
         widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 16f),
         widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
         folderPopupMode = FolderPopupMode.fromKey(json.optString("folderPopupMode", base.folderPopupMode.key)),
+        folderOpenAnimation = FolderOpenAnimation.fromKey(json.optString("folderOpenAnimation", base.folderOpenAnimation.key)),
+        popupMenuAnimation = PopupMenuAnimation.fromKey(json.optString("popupMenuAnimation", base.popupMenuAnimation.key)),
+        appOpenAnimation = AppOpenAnimation.fromKey(json.optString("appOpenAnimation", base.appOpenAnimation.key)),
     )
 
     fun encodeLayoutAndIconsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {

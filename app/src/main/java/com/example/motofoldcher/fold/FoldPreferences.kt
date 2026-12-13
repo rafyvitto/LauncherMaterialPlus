@@ -671,6 +671,9 @@ object PrefKeys {
     val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
     val FOLDER_POPUP_MODE = stringPreferencesKey("lc_folder_popup_mode")
+    val FOLDER_OPEN_ANIMATION = stringPreferencesKey("lc_folder_open_anim")
+    val POPUP_MENU_ANIMATION = stringPreferencesKey("lc_popup_menu_anim")
+    val APP_OPEN_ANIMATION = stringPreferencesKey("lc_app_open_anim")
     val CUSTOM_APP_LABELS = stringPreferencesKey("lc_custom_app_labels")
     val CUSTOM_APP_ICONS = stringPreferencesKey("lc_custom_app_icons")
 
@@ -697,6 +700,62 @@ enum class FolderPopupMode(
     companion object {
         fun fromKey(key: String?): FolderPopupMode =
             entries.firstOrNull { it.key == key } ?: PAGINATED
+    }
+}
+
+/** Fluid animation played when opening and closing a home screen folder window. */
+enum class FolderOpenAnimation(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    SPRING_ZOOM("spring_zoom", "Spring Zoom", "Expressive spring scale-up with soft blur-free backdrop fade"),
+    MORPH_EXPAND("morph_expand", "Fluid Expand", "Smooth elastic expansion from a compact center card"),
+    SLIDE_UP("slide_up", "Glide Up", "Silky upward float with subtle scale into focus"),
+    FADE("fade", "Soft Fade", "Clean minimalist opacity dissolve"),
+    INSTANT("instant", "Instant", "Snappy zero-delay reveal for maximum speed"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FolderOpenAnimation =
+            entries.firstOrNull { it.key == key } ?: SPRING_ZOOM
+    }
+}
+
+/** Fluid animation played when opening home long-press options and icon/folder context menus. */
+enum class PopupMenuAnimation(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    SPRING_POP("spring_pop", "Spring Pop", "Bouncy Material 3 Expressive scale-in pop"),
+    GLIDE_REVEAL("glide_reveal", "Glide Reveal", "Smooth vertical glide with gentle fade"),
+    FADE("fade", "Soft Fade", "Clean, understated opacity dissolve"),
+    INSTANT("instant", "Instant", "Immediate pop-in with minimal transition"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): PopupMenuAnimation =
+            entries.firstOrNull { it.key == key } ?: SPRING_POP
+    }
+}
+
+/** Transition animation used when launching apps from the home screen, dock, folders, or drawer. */
+enum class AppOpenAnimation(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    SYSTEM_DEFAULT("system_default", "System default", "Use your device's native Android app opening transition"),
+    ICON_ZOOM("icon_zoom", "Icon Zoom", "Clip-reveal zoom smoothly expanding from the tapped app icon"),
+    SLIDE_UP("slide_up", "Slide Up", "App smoothly glides up from the bottom"),
+    CROSSFADE("crossfade", "Crossfade", "Clean, gentle fade transition into the app"),
+    HORIZONTAL_GLIDE("horizontal_glide", "Horizontal Glide", "Crisp side-slide card transition"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): AppOpenAnimation =
+            entries.firstOrNull { it.key == key } ?: ICON_ZOOM
     }
 }
 
@@ -789,8 +848,11 @@ data class LauncherSettings(
     val widgetCornerRadiusDp: Float = 22f,
     val widgetPaddingDp: Float = 4f,
     val widgetShowBackground: Boolean = false,
-    // Folder behavior & per-app icon/label customization
+    // Folder behavior, open animations & per-app icon/label customization
     val folderPopupMode: FolderPopupMode = FolderPopupMode.PAGINATED,
+    val folderOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
+    val popupMenuAnimation: PopupMenuAnimation = PopupMenuAnimation.SPRING_POP,
+    val appOpenAnimation: AppOpenAnimation = AppOpenAnimation.ICON_ZOOM,
     val customAppLabels: Map<String, String> = emptyMap(),
     val customAppIcons: Map<String, String> = emptyMap(),
     // Folders & Widgets
@@ -1011,6 +1073,9 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
             folderPopupMode = FolderPopupMode.fromKey(prefs[PrefKeys.FOLDER_POPUP_MODE]),
+            folderOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.FOLDER_OPEN_ANIMATION]),
+            popupMenuAnimation = PopupMenuAnimation.fromKey(prefs[PrefKeys.POPUP_MENU_ANIMATION]),
+            appOpenAnimation = AppOpenAnimation.fromKey(prefs[PrefKeys.APP_OPEN_ANIMATION]),
             customAppLabels = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_LABELS]),
             customAppIcons = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_ICONS]),
             homeFolders = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS]),
@@ -1114,6 +1179,9 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
         prefs[PrefKeys.FOLDER_POPUP_MODE] = updated.folderPopupMode.key
+        prefs[PrefKeys.FOLDER_OPEN_ANIMATION] = updated.folderOpenAnimation.key
+        prefs[PrefKeys.POPUP_MENU_ANIMATION] = updated.popupMenuAnimation.key
+        prefs[PrefKeys.APP_OPEN_ANIMATION] = updated.appOpenAnimation.key
         prefs[PrefKeys.CUSTOM_APP_LABELS] = encodeStringMap(updated.customAppLabels)
         prefs[PrefKeys.CUSTOM_APP_ICONS] = encodeStringMap(updated.customAppIcons)
         prefs[PrefKeys.HOME_FOLDERS] = encodeFolderList(updated.homeFolders)
