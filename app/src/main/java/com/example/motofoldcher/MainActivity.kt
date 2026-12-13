@@ -20,6 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -63,6 +64,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +80,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -390,6 +393,9 @@ fun ExpressiveFoldableHome(
     val dragState = remember { HomeDragState() }
     var activeHomePage by remember { mutableIntStateOf(0) }
     var isDrawerOpen by remember { mutableStateOf(false) }
+    val drawerProgress = remember { Animatable(0f) }
+    var isInteractiveDrawerDrag by remember { mutableStateOf(false) }
+    var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var isOverviewMode by remember { mutableStateOf(false) }
     var homeOptionsAnchor by remember { mutableStateOf<Offset?>(null) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
@@ -400,6 +406,21 @@ fun ExpressiveFoldableHome(
     var editingFolderId by remember { mutableStateOf<String?>(null) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag) {
+        if (!isInteractiveDrawerDrag) {
+            val target = if (isDrawerOpen) 1f else 0f
+            if (kotlin.math.abs(drawerProgress.value - target) > 0.001f) {
+                drawerProgress.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = if (isDrawerOpen) 0.86f else 0.92f,
+                        stiffness = if (isDrawerOpen) 420f else 480f,
+                    ),
+                )
+            }
+        }
+    }
 
     // Immediately close empty-spot options popup if any item, folder, or widget drag starts
     LaunchedEffect(dragState.isDraggingAnything) {
@@ -1119,8 +1140,9 @@ fun ExpressiveFoldableHome(
     val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
     val latestTriggerAppPair by rememberUpdatedState(triggerAppPair)
 
+    val hasOtherDepthOverlay = isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
     val depthScaleState = animateFloatAsState(
-        targetValue = if (settings.wallpaperDepthEffect && (isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null)) {
+        targetValue = if (settings.wallpaperDepthEffect && hasOtherDepthOverlay) {
             0.965f
         } else {
             1f
@@ -1141,6 +1163,7 @@ fun ExpressiveFoldableHome(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { if (it.height > 0) rootHeightPx = it.height.toFloat() }
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
             .wallpaperDepthAndTopShadow(
                 showTopShadow = settings.wallpaperTopShadow,
@@ -1150,13 +1173,54 @@ fun ExpressiveFoldableHome(
             // Persistent root gesture handler (keyed on Unit so closing drawer/widget picker or flipping pages never cancels an active drag!)
             .pointerInput(Unit) {
                 val longPressMs = viewConfiguration.longPressTimeoutMillis
+                val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val startPos = down.position
                     val downTime = SystemClock.uptimeMillis()
+                    var trackingInteractiveDrawer = false
+                    var drawerDragAnchorY = startPos.y
+                    var lastY = startPos.y
+                    var lastMoveMs = downTime
+                    var velocityYPxPerSec = 0f
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                        // 0. Live 1:1 finger-following App Drawer swipe-up tracking (holds under user's finger!)
+                        if (trackingInteractiveDrawer) {
+                            val nowMs = SystemClock.uptimeMillis()
+                            val dtMs = (nowMs - lastMoveMs).coerceAtLeast(1L)
+                            val frameDy = change.position.y - lastY
+                            if (kotlin.math.abs(frameDy) > 0.25f) {
+                                velocityYPxPerSec = (frameDy / dtMs) * 1000f
+                                lastY = change.position.y
+                                lastMoveMs = nowMs
+                            }
+                            val travelPx = (size.height * 0.72f).coerceAtLeast(360f)
+                            val nextProgress = (-(change.position.y - drawerDragAnchorY) / travelPx).coerceIn(0f, 1f)
+                            change.consume()
+
+                            if (!change.pressed) {
+                                val shouldOpen = velocityYPxPerSec < -650f ||
+                                    (velocityYPxPerSec < 450f && nextProgress >= 0.24f)
+                                isInteractiveDrawerDrag = false
+                                isDrawerOpen = shouldOpen
+                                scope.launch {
+                                    drawerProgress.animateTo(
+                                        targetValue = if (shouldOpen) 1f else 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = if (shouldOpen) 0.86f else 0.92f,
+                                            stiffness = if (shouldOpen) 420f else 480f,
+                                        ),
+                                    )
+                                }
+                                break
+                            } else {
+                                scope.launch { drawerProgress.snapTo(nextProgress) }
+                                continue
+                            }
+                        }
 
                         // 1. Track & finalize any active app icon drag (from App Drawer, Home, or Dock)
                         if (dragState.draggingPkg != null) {
@@ -1310,6 +1374,32 @@ fun ExpressiveFoldableHome(
                         val elapsed = SystemClock.uptimeMillis() - downTime
                         val dx = change.position.x - startPos.x
                         val dy = change.position.y - startPos.y
+                        val interactiveUpSlop = (touchSlop * 1.15f).coerceAtLeast(14f) /
+                            latestSettings.gestureSensitivity.coerceIn(0.6f, 1.6f)
+                        val canStartInteractiveDrawer = elapsed < longPressMs &&
+                            dy < -interactiveUpSlop &&
+                            abs(dy) > abs(dx) * 1.25f &&
+                            (latestSettings.swipeUpAnywhere || startPos.y >= size.height * 0.72f) &&
+                            (latestSettings.swipeUpAction == SwipeUpAction.APP_DRAWER ||
+                                latestSettings.swipeUpAction == SwipeUpAction.SEARCH)
+
+                        if (canStartInteractiveDrawer) {
+                            trackingInteractiveDrawer = true
+                            isInteractiveDrawerDrag = true
+                            isOverviewMode = false
+                            homeOptionsAnchor = null
+                            resizingWidgetId = null
+                            drawerDragAnchorY = startPos.y
+                            lastY = change.position.y
+                            lastMoveMs = SystemClock.uptimeMillis()
+                            velocityYPxPerSec = 0f
+                            val travelPx = (size.height * 0.72f).coerceAtLeast(360f)
+                            val initialP = (-(change.position.y - drawerDragAnchorY) / travelPx).coerceIn(0f, 1f)
+                            scope.launch { drawerProgress.snapTo(initialP) }
+                            change.consume()
+                            continue
+                        }
+
                         val effectiveThreshold = baseSwipeThresholdPx / latestSettings.gestureSensitivity.coerceIn(0.6f, 1.6f)
                         if (elapsed < longPressMs && abs(dy) > effectiveThreshold && abs(dy) > abs(dx) * 1.25f) {
                             if (dy < 0f) {
@@ -1409,7 +1499,12 @@ fun ExpressiveFoldableHome(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val s = depthScaleState.value
+                    val drawerDepthScale = if (settings.wallpaperDepthEffect) {
+                        1f - 0.035f * drawerProgress.value.coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                    val s = minOf(depthScaleState.value, drawerDepthScale)
                     scaleX = s
                     scaleY = s
                 }
@@ -1728,35 +1823,69 @@ fun ExpressiveFoldableHome(
         // Light Wave transition overlay
         WaveFoldOverlay(transition = transitionState)
 
-        // Smooth App Drawer
-        AnimatedVisibility(
-            visible = isDrawerOpen,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it }),
-        ) {
-            LawnchairAppDrawer(
-                apps = apps,
-                screenState = screenState,
-                settings = settings,
-                dragState = dragState,
-                onAppClick = { pkg ->
-                    isDrawerOpen = false
-                    recordAndLaunchApp(pkg)
-                },
-                onStartDragToHome = {
-                    isDrawerOpen = false
-                },
-                onToggleDockPin = toggleDockPin,
-                onToggleHomePin = toggleHomePin,
-                onHideApp = hideApp,
-                onOpenSettings = { dest ->
-                    isDrawerOpen = false
-                    settingsOpenDestination = dest
-                    isSettingsOpen = true
-                },
-                onClose = { isDrawerOpen = false },
-                isFoldableDevice = isFoldableDevice,
-            )
+        // Interactive 1:1 Finger-Following App Drawer (pure GPU Draw-phase slide + fade)
+        if (drawerProgress.value > 0.002f || isDrawerOpen || isInteractiveDrawerDrag) {
+            val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = drawerProgress.value.coerceIn(0f, 1f)
+                        translationY = (1f - p) * size.height
+                        alpha = (p * 4f).coerceIn(0f, 1f)
+                    },
+            ) {
+                LawnchairAppDrawer(
+                    apps = apps,
+                    screenState = screenState,
+                    settings = settings,
+                    dragState = dragState,
+                    onAppClick = { pkg ->
+                        isInteractiveDrawerDrag = false
+                        isDrawerOpen = false
+                        recordAndLaunchApp(pkg)
+                    },
+                    onStartDragToHome = {
+                        isInteractiveDrawerDrag = false
+                        isDrawerOpen = false
+                        scope.launch { drawerProgress.snapTo(0f) }
+                    },
+                    onToggleDockPin = toggleDockPin,
+                    onToggleHomePin = toggleHomePin,
+                    onHideApp = hideApp,
+                    onOpenSettings = { dest ->
+                        isInteractiveDrawerDrag = false
+                        isDrawerOpen = false
+                        settingsOpenDestination = dest
+                        isSettingsOpen = true
+                    },
+                    onClose = {
+                        isInteractiveDrawerDrag = false
+                        isDrawerOpen = false
+                    },
+                    onInteractivePullDelta = { deltaYPx ->
+                        isInteractiveDrawerDrag = true
+                        val nextP = (drawerProgress.value - (deltaYPx / travelPx)).coerceIn(0f, 1f)
+                        scope.launch { drawerProgress.snapTo(nextP) }
+                    },
+                    onInteractivePullRelease = { velocityY ->
+                        val shouldClose = velocityY > 550f ||
+                            (velocityY > -450f && drawerProgress.value < 0.76f)
+                        isInteractiveDrawerDrag = false
+                        isDrawerOpen = !shouldClose
+                        scope.launch {
+                            drawerProgress.animateTo(
+                                targetValue = if (shouldClose) 0f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = if (shouldClose) 0.92f else 0.86f,
+                                    stiffness = if (shouldClose) 480f else 420f,
+                                ),
+                            )
+                        }
+                    },
+                    isFoldableDevice = isFoldableDevice,
+                )
+            }
         }
 
         // Launcher Settings with smooth Material 3 Expressive scale + vertical glide transition
