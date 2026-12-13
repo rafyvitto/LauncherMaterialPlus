@@ -96,6 +96,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -181,7 +182,9 @@ import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -2271,13 +2274,51 @@ private fun DragEdgeAutoFlip(
         px <= bounds.left + edgeWidthPx -> -1
         else -> 0
     }
+    val latestDirection by rememberUpdatedState(direction)
+    val latestPageCount by rememberUpdatedState(pagerState.pageCount)
 
-    LaunchedEffect(direction, pagerState.currentPage, pagerState.pageCount) {
-        if (direction == 0) return@LaunchedEffect
-        delay(420L)
-        val next = (pagerState.currentPage + direction).coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0))
-        if (next != pagerState.currentPage) {
-            pagerState.animateScrollToPage(next)
+    // Keyed only on pagerState & isDragging so currentPage changing mid-scroll or moving out of
+    // the edge strip NEVER cancels an in-flight animateScrollToPage halfway between pages!
+    LaunchedEffect(pagerState, isDragging) {
+        if (!isDragging) {
+            if (abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+                pagerState.animateScrollToPage(
+                    pagerState.currentPage.coerceIn(0, (latestPageCount - 1).coerceAtLeast(0)),
+                )
+            }
+            return@LaunchedEffect
+        }
+
+        var dwellMs = 0L
+        var dwellDir = 0
+        while (true) {
+            val dir = latestDirection
+            if (dir == 0) {
+                dwellMs = 0L
+                dwellDir = 0
+                delay(40L)
+                continue
+            }
+            if (dir != dwellDir) {
+                dwellDir = dir
+                dwellMs = 0L
+            }
+            delay(40L)
+            dwellMs += 40L
+            if (dwellMs >= 380L) {
+                val maxIdx = (latestPageCount - 1).coerceAtLeast(0)
+                val target = (pagerState.currentPage + dwellDir).coerceIn(0, maxIdx)
+                if (target != pagerState.currentPage) {
+                    withContext(NonCancellable) {
+                        pagerState.animateScrollToPage(target)
+                    }
+                    dwellMs = 0L
+                    delay(260L)
+                } else {
+                    dwellMs = 0L
+                    delay(120L)
+                }
+            }
         }
     }
 }
@@ -2974,15 +3015,21 @@ fun HomeIconGridPane(
         isSplitPages = isSplitPane,
         paneIdx = dragState.hoveredPaneIndex,
     ) && (!isSplitPane || paneIndex == dragState.hoveredPaneIndex)
-    val showFolderDropSilhouette = dragState.draggingFolderId != null &&
+    val draggedFolderOnThisPage = dragState.draggingFolderId != null &&
+        folders.any { it.id == dragState.draggingFolderId }
+    val draggedAppOnThisPage = dragState.draggingPkg != null &&
+        apps.any { it.packageName == dragState.draggingPkg }
+    val showAppendedFolderSilhouette = dragState.draggingFolderId != null &&
         !dragState.hoveredOverRemove &&
         isThisPaneDropTarget &&
-        dragState.hoveredTargetFolderId == null
-    val showIconDropSilhouette = dragState.draggingPkg != null &&
+        dragState.hoveredTargetFolderId == null &&
+        !draggedFolderOnThisPage
+    val showAppendedIconSilhouette = dragState.draggingPkg != null &&
         !dragState.hoveredOverDock &&
         !dragState.hoveredOverRemove &&
         isThisPaneDropTarget &&
-        dragState.hoveredTargetPkg == null
+        dragState.hoveredTargetPkg == null &&
+        !draggedAppOnThisPage
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
@@ -3002,6 +3049,10 @@ fun HomeIconGridPane(
                 val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
                 val isDraggedFolder = dragState.draggingFolderId == folder.id
                 val isHoveredFolderTarget = dragState.hoveredTargetFolderId == folder.id && !dragState.hoveredOverRemove
+                val showInPlaceFolderSilhouette = isDraggedFolder &&
+                    !dragState.hoveredOverRemove &&
+                    isThisPaneDropTarget &&
+                    dragState.hoveredTargetFolderId == null
 
                 Box(
                     modifier = Modifier
@@ -3037,21 +3088,31 @@ fun HomeIconGridPane(
                             },
                         ),
                 ) {
-                    HomeFolderTile(
-                        folder = folder,
-                        appByPkg = appByPkg,
-                        iconSizeDp = iconSizeDp,
-                        settings = settings,
-                        onWallpaper = onWallpaper,
-                        interactive = false,
-                        onClick = {},
-                        modifier = Modifier
-                            .foldWaveItemEffect(transition, normX)
-                            .graphicsLayer {
-                                rotationZ = if (isDraggedFolder) 0f else jiggleAngleProvider()
-                                alpha = if (isDraggedFolder) 0.22f else 1f
-                            },
-                    )
+                    if (showInPlaceFolderSilhouette) {
+                        DropSlotSilhouetteTile(
+                            iconSizeDp = iconSizeDp,
+                            iconShape = settings.iconShape,
+                            showLabel = settings.showLabels,
+                            label = folder.title.ifBlank { "Folder" },
+                            isFolder = true,
+                        )
+                    } else {
+                        HomeFolderTile(
+                            folder = folder,
+                            appByPkg = appByPkg,
+                            iconSizeDp = iconSizeDp,
+                            settings = settings,
+                            onWallpaper = onWallpaper,
+                            interactive = false,
+                            onClick = {},
+                            modifier = Modifier
+                                .foldWaveItemEffect(transition, normX)
+                                .graphicsLayer {
+                                    rotationZ = if (isDraggedFolder) 0f else jiggleAngleProvider()
+                                    alpha = if (isDraggedFolder) 0.22f else 1f
+                                },
+                        )
+                    }
                     if (folderMenuId == folder.id) {
                         FolderContextDropdown(
                             folder = folder,
@@ -3067,7 +3128,7 @@ fun HomeIconGridPane(
                 }
             }
         }
-        if (showFolderDropSilhouette) {
+        if (showAppendedFolderSilhouette) {
             item(
                 key = "folder_drop_silhouette",
                 contentType = "drop_silhouette",
@@ -3090,6 +3151,11 @@ fun HomeIconGridPane(
             val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
             val isDragged = dragState.draggingPkg == app.packageName
             val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && !dragState.hoveredOverDock
+            val showInPlaceIconSilhouette = isDragged &&
+                !dragState.hoveredOverDock &&
+                !dragState.hoveredOverRemove &&
+                isThisPaneDropTarget &&
+                dragState.hoveredTargetPkg == null
 
             Box(
                 modifier = Modifier
@@ -3132,26 +3198,36 @@ fun HomeIconGridPane(
                         },
                     ),
             ) {
-                FastAppIconTile(
-                    app = app,
-                    iconSizeDp = iconSizeDp,
-                    iconShape = settings.iconShape,
-                    showLabel = settings.showLabels,
-                    onWallpaper = onWallpaper,
-                    onClick = {},
-                    onLongClick = null,
-                    interactive = false,
-                    iconPackMode = settings.iconPackMode,
-                    customIconPackPackage = settings.customIconPackPackage,
-                    customLabel = settings.customAppLabels[app.packageName],
-                    customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
-                    modifier = Modifier
-                        .foldWaveItemEffect(transition, normX)
-                        .graphicsLayer {
-                            rotationZ = if (isDragged) 0f else jiggleAngleProvider()
-                            alpha = if (isDragged) 0.22f else 1f
-                        },
-                )
+                if (showInPlaceIconSilhouette) {
+                    DropSlotSilhouetteTile(
+                        iconSizeDp = iconSizeDp,
+                        iconShape = settings.iconShape,
+                        showLabel = settings.showLabels,
+                        label = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label,
+                        isFolder = false,
+                    )
+                } else {
+                    FastAppIconTile(
+                        app = app,
+                        iconSizeDp = iconSizeDp,
+                        iconShape = settings.iconShape,
+                        showLabel = settings.showLabels,
+                        onWallpaper = onWallpaper,
+                        onClick = {},
+                        onLongClick = null,
+                        interactive = false,
+                        iconPackMode = settings.iconPackMode,
+                        customIconPackPackage = settings.customIconPackPackage,
+                        customLabel = settings.customAppLabels[app.packageName],
+                        customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                        modifier = Modifier
+                            .foldWaveItemEffect(transition, normX)
+                            .graphicsLayer {
+                                rotationZ = if (isDragged) 0f else jiggleAngleProvider()
+                                alpha = if (isDragged) 0.22f else 1f
+                            },
+                    )
+                }
                 if (appMenuPkg == app.packageName) {
                     AppContextDropdown(
                         app = app,
@@ -3169,7 +3245,7 @@ fun HomeIconGridPane(
                 }
             }
         }
-        if (showIconDropSilhouette) {
+        if (showAppendedIconSilhouette) {
             item(
                 key = "icon_drop_silhouette",
                 contentType = "drop_silhouette",
