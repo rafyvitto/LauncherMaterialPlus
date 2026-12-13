@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -83,6 +84,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Splitscreen
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
@@ -95,6 +97,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -154,6 +157,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.AppShortcutItem
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
@@ -183,6 +187,9 @@ import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.foldFixedHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldMovingHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldWaveItemEffect
+import com.rafyvitto.MotoFoldcher.fold.launchAppShortcut
+import com.rafyvitto.MotoFoldcher.fold.rememberAppShortcuts
+import com.rafyvitto.MotoFoldcher.fold.rememberHasAppWidgets
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
@@ -209,6 +216,9 @@ private val WallpaperTextShadow = Shadow(
 private val GrayscaleColorFilter: ColorFilter = ColorFilter.colorMatrix(
     ColorMatrix().apply { setToSaturation(0f) },
 )
+
+/** CompositionLocal letting any Home/Dock/Drawer app long-press menu open Widget Picker filtered to that app. */
+val LocalOpenAppWidgets = compositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Draws the optional top status-bar contrast gradient shadow and bottom wallpaper depth vignette
@@ -1031,11 +1041,27 @@ fun LawnchairWorkspace(
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val appByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
 
+    val isDragging = dragState.isDraggingAnything
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
     val overviewScaleState = animateFloatAsState(
-        targetValue = if (isOverviewMode) 0.85f else 1f,
-        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
+        targetValue = when {
+            isOverviewMode -> 0.85f
+            isDragging -> 0.91f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.80f),
         label = "OverviewScale",
+    )
+    // Lawnchair 16-dev spring-loaded drag zoom-out reveals adjacent Home pages peeking on left/right!
+    val dragPeekPaddingDp by animateDpAsState(
+        targetValue = if (isDragging || isOverviewMode) 22.dp else 0.dp,
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
+        label = "DragPeekPadding",
+    )
+    val dragPageSpacingDp by animateDpAsState(
+        targetValue = if (isDragging || isOverviewMode) 14.dp else 0.dp,
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
+        label = "DragPageSpacing",
     )
     val widgetsByPage = remember(settings.pinnedWidgets) {
         settings.pinnedWidgets.groupBy { it.pageIndex }
@@ -1132,7 +1158,6 @@ fun LawnchairWorkspace(
         }
     }
 
-    val isDragging = dragState.isDraggingAnything
     val coverPageCountWithNew = coverPages.size + if (isDragging) 1 else 0
 
     var currentCoverPage by remember { mutableIntStateOf(0) }
@@ -1194,18 +1219,13 @@ fun LawnchairWorkspace(
             )
 
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
-                    color = overviewBg,
-                    shape = frameShape,
-                    border = overviewBorder,
-                ) {
+                Box(modifier = Modifier.weight(1f)) {
                     HorizontalPager(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
+                        contentPadding = PaddingValues(horizontal = dragPeekPaddingDp),
+                        pageSpacing = dragPageSpacingDp,
                         modifier = Modifier
                             .fillMaxSize()
                             .homeEdgeBoundaryHaptics(
@@ -1213,6 +1233,16 @@ fun LawnchairWorkspace(
                                 enabled = !isDragging && resizingWidgetId == null,
                             ),
                     ) { pageIndex ->
+                        val showPageCard = isDragging || isOverviewMode
+                        val pageCardShape = RoundedCornerShape(26.dp)
+                        Surface(
+                            shape = pageCardShape,
+                            color = if (showPageCard) Color.White.copy(alpha = 0.13f) else Color.Transparent,
+                            border = if (showPageCard) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .glassEdge(pageCardShape, enabled = showPageCard && spec.glass),
+                        ) {
                         if (pageIndex >= coverPages.size) {
                             NewPageDropZone(
                                 isWidget = isDraggingWidget,
@@ -1246,6 +1276,9 @@ fun LawnchairWorkspace(
                                         isFoldAnimating = transition.isAnimating,
                                     ),
                             ) {
+                                if (isDraggingWidget && settings.showEditGridGuides) {
+                                    DragRowSlotGuides(rows = maxGridRows)
+                                }
                                 HomeIconGridPane(
                                     apps = coverPages[pageIndex],
                                     folders = pageFolders,
@@ -1310,6 +1343,7 @@ fun LawnchairWorkspace(
                                     onResizeWidgetGrid = onResizeWidgetGrid,
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -2603,8 +2637,42 @@ private fun PageDotsRow(
 }
 
 /**
- * Lawnchair 16-dev / Launcher3 top "Remove" drop target bar shown while dragging
- * an app from Home/Dock or an existing widget.
+ * Subtle Lawnchair 16-dev horizontal rounded-rectangle row guides shown inside the zoomed-out
+ * workspace card while dragging a widget so users see clear snap lanes.
+ */
+@Composable
+private fun DragRowSlotGuides(
+    rows: Int,
+    modifier: Modifier = Modifier,
+) {
+    val safeRows = rows.coerceIn(3, 6)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        repeat(safeRows) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(18.dp),
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * Lawnchair 16-dev / Launcher3 dual top action pills shown while dragging on Home:
+ * - Left pill: "× Remove" (for Home/Dock apps, folders, and widgets)
+ * - Right pill: "⚙ Widget settings" (shown automatically when dragging a configurable widget)
  */
 @Composable
 fun DeleteDropTargetBar(
@@ -2614,53 +2682,105 @@ fun DeleteDropTargetBar(
     val showRemove = (dragState.draggingPkg != null && !dragState.draggingFromDrawer) ||
         dragState.draggingFolderId != null ||
         dragState.draggingWidgetId != null
-    val hovered = dragState.hoveredOverRemove
+    val showWidgetSettings = dragState.draggingWidgetId != null && dragState.draggingWidgetConfigurable
+    val hoveredRemove = dragState.hoveredOverRemove
+    val hoveredSettings = dragState.hoveredOverWidgetSettings
 
     AnimatedVisibility(
         visible = showRemove,
-        enter = fadeIn() + slideInVertically { -it },
-        exit = fadeOut() + slideOutVertically { -it },
+        enter = fadeIn(tween(150)) + slideInVertically(spring(dampingRatio = 0.82f, stiffness = 460f)) { -it },
+        exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { -it },
         modifier = modifier,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = if (hovered) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            },
-            border = BorderStroke(
-                width = if (hovered) 2.dp else 1.dp,
-                color = if (hovered) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                },
-            ),
-            tonalElevation = 6.dp,
-            shadowElevation = if (hovered) 10.dp else 4.dp,
-            modifier = Modifier
-                .onGloballyPositioned { coords ->
-                    dragState.removeTargetBounds = coords.boundsInRoot()
-                },
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Surface(
+                shape = CircleShape,
+                color = if (hoveredRemove) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    Color.Black.copy(alpha = 0.62f)
+                },
+                border = BorderStroke(
+                    width = if (hoveredRemove) 2.dp else 1.2.dp,
+                    color = if (hoveredRemove) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        Color.White.copy(alpha = 0.72f)
+                    },
+                ),
+                tonalElevation = 6.dp,
+                shadowElevation = if (hoveredRemove) 10.dp else 4.dp,
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        dragState.removeTargetBounds = coords.boundsInRoot()
+                    },
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Remove",
-                    tint = if (hovered) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = if (hovered) "Release to remove" else "Remove",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (hovered) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Remove",
+                        tint = if (hoveredRemove) MaterialTheme.colorScheme.onErrorContainer else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (hoveredRemove) "Release to remove" else "Remove",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hoveredRemove) MaterialTheme.colorScheme.onErrorContainer else Color.White,
+                    )
+                }
+            }
+
+            if (showWidgetSettings) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (hoveredSettings) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Black.copy(alpha = 0.62f)
+                    },
+                    border = BorderStroke(
+                        width = if (hoveredSettings) 2.dp else 1.2.dp,
+                        color = if (hoveredSettings) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.White.copy(alpha = 0.72f)
+                        },
+                    ),
+                    tonalElevation = 6.dp,
+                    shadowElevation = if (hoveredSettings) 10.dp else 4.dp,
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            dragState.widgetSettingsTargetBounds = coords.boundsInRoot()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Widget settings",
+                            tint = if (hoveredSettings) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Widget settings",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hoveredSettings) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
+                        )
+                    }
+                }
             }
         }
     }
@@ -3908,9 +4028,12 @@ fun HomeFolderPopupOverlay(
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit,
     visible: Boolean = true,
+    sourceBounds: Rect? = null,
 ) {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
+    val config = LocalConfiguration.current
+    val density = LocalDensity.current
     val folderApps = remember(folder.packages, appByPkg) {
         folder.packages.mapNotNull { appByPkg[it] }
     }
@@ -3925,35 +4048,59 @@ fun HomeFolderPopupOverlay(
     val isPaginated = settings.folderPopupMode == FolderPopupMode.PAGINATED
     val pagerState = rememberPagerState(pageCount = { pages.size })
 
+    // Anchor folder morph origin directly toward the tapped folder icon (Lawnchair 16-dev in-place expansion!)
+    val morphOrigin = remember(sourceBounds, config.screenWidthDp, config.screenHeightDp) {
+        if (sourceBounds == null) {
+            TransformOrigin.Center
+        } else {
+            val sw = with(density) { config.screenWidthDp.dp.toPx() }.coerceAtLeast(1f)
+            val sh = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
+            TransformOrigin(
+                pivotFractionX = (sourceBounds.center.x / sw).coerceIn(0.15f, 0.85f),
+                pivotFractionY = (sourceBounds.center.y / sh).coerceIn(0.15f, 0.85f),
+            )
+        }
+    }
+
     val scrimEnter = when (settings.folderOpenAnimation) {
         FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
-        else -> fadeIn(tween(180))
+        else -> fadeIn(tween(170))
     }
     val scrimExit = when (settings.folderOpenAnimation) {
         FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
-        else -> fadeOut(tween(150))
+        else -> fadeOut(tween(140))
     }
     val cardEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(170)) + scaleIn(
-            initialScale = 0.78f,
-            animationSpec = spring(dampingRatio = 0.74f, stiffness = 430f),
+        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(160)) + scaleIn(
+            initialScale = 0.62f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 440f),
         )
         FolderOpenAnimation.MORPH_EXPAND -> fadeIn(tween(150)) + scaleIn(
-            initialScale = 0.52f,
-            animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+            initialScale = 0.36f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f),
         )
         FolderOpenAnimation.SLIDE_UP -> fadeIn(tween(170)) + slideInVertically(
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f),
             initialOffsetY = { it / 4 },
-        ) + scaleIn(initialScale = 0.92f, animationSpec = tween(170))
-        FolderOpenAnimation.FADE -> fadeIn(tween(220))
+        ) + scaleIn(initialScale = 0.90f, transformOrigin = morphOrigin, animationSpec = tween(170))
+        FolderOpenAnimation.FADE -> fadeIn(tween(210))
         FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
     }
     val cardExit = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(140)) + scaleOut(targetScale = 0.84f, animationSpec = tween(140))
-        FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(130)) + scaleOut(targetScale = 0.68f, animationSpec = tween(130))
+        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(130)) + scaleOut(
+            targetScale = 0.72f,
+            transformOrigin = morphOrigin,
+            animationSpec = tween(130),
+        )
+        FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(120)) + scaleOut(
+            targetScale = 0.50f,
+            transformOrigin = morphOrigin,
+            animationSpec = tween(120),
+        )
         FolderOpenAnimation.SLIDE_UP -> fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 5 }
-        FolderOpenAnimation.FADE -> fadeOut(tween(160))
+        FolderOpenAnimation.FADE -> fadeOut(tween(150))
         FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
     }
 
@@ -4063,60 +4210,9 @@ fun HomeFolderPopupOverlay(
                     val headerDeleteTint = if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
 
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = folder.title.ifBlank { "Folder" },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val subtitle = if (isPaginated && pages.size > 1) {
-                                    "${folderApps.size} apps • Page ${pagerState.currentPage + 1}/${pages.size}"
-                                } else {
-                                    "${folderApps.size} apps"
-                                }
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentColor.copy(alpha = 0.72f),
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (!settings.lockDesktop) {
-                                    IconButton(onClick = onEditFolder) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit folder",
-                                            tint = headerActionTint,
-                                        )
-                                    }
-                                    IconButton(onClick = onDeleteFolder) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete folder",
-                                            tint = headerDeleteTint,
-                                        )
-                                    }
-                                }
-                                IconButton(onClick = onDismiss) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Close folder",
-                                        tint = contentColor,
-                                    )
-                                }
-                            }
-                        }
-
                         if (isPaginated) {
                             val rowPlaceholderHeight = (settings.iconSizeDp + 32f).dp
                             val visibleRows = if (pages.size > 1) {
@@ -4134,15 +4230,15 @@ fun HomeFolderPopupOverlay(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        .padding(bottom = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     for (rowIndex in 0 until visibleRows) {
                                         val start = rowIndex * cols
                                         if (start < pageApps.size) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                 verticalAlignment = Alignment.Top,
                                             ) {
                                                 for (colIndex in 0 until cols) {
@@ -4162,41 +4258,15 @@ fun HomeFolderPopupOverlay(
                                     }
                                 }
                             }
-
-                            if (pages.size > 1) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 2.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    repeat(pages.size) { idx ->
-                                        val selected = idx == pagerState.currentPage
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(horizontal = 3.dp)
-                                                .height(6.dp)
-                                                .width(if (selected) 18.dp else 6.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (selected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        contentColor.copy(alpha = 0.35f)
-                                                    },
-                                                ),
-                                        )
-                                    }
-                                }
-                            }
                         } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
-                                contentPadding = PaddingValues(bottom = 14.dp),
+                                contentPadding = PaddingValues(bottom = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false),
                             ) {
                                 items(
                                     items = folderApps,
@@ -4204,6 +4274,85 @@ fun HomeFolderPopupOverlay(
                                     contentType = { "folder_popup_app" },
                                 ) { app ->
                                     renderFolderTile(app)
+                                }
+                            }
+                        }
+
+                        // Lawnchair 16-dev bottom footer: clickable Folder Title on left + elongated pill page dots & subtle actions on right
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = folder.title.ifBlank { "Folder" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (spec.boldHeadlines) FontWeight.Bold else FontWeight.SemiBold,
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (!settings.lockDesktop) Modifier.clickable(onClick = onEditFolder)
+                                        else Modifier,
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (isPaginated && pages.size > 1) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        repeat(pages.size) { idx ->
+                                            val selected = idx == pagerState.currentPage
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(6.dp)
+                                                    .width(if (selected) 18.dp else 6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (selected) {
+                                                            contentColor
+                                                        } else {
+                                                            contentColor.copy(alpha = 0.35f)
+                                                        },
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!settings.lockDesktop) {
+                                    IconButton(
+                                        onClick = onEditFolder,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit folder",
+                                            tint = headerActionTint,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onDeleteFolder,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete folder",
+                                            tint = headerDeleteTint,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4537,6 +4686,7 @@ fun AppContextDropdown(
     alignment: Alignment = Alignment.TopStart,
 ) {
     val context = LocalContext.current
+    val openAppWidgets = LocalOpenAppWidgets.current
     val isPinnedDock = settings.dockPackages.contains(app.packageName)
     val isPinnedHome = if (isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
         settings.unfoldedHomePackages.contains(app.packageName)
@@ -4548,22 +4698,115 @@ fun AppContextDropdown(
     } else {
         "Home"
     }
-    val resolvedTitle = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label
+    val shortcuts = rememberAppShortcuts(packageName = app.packageName, enabled = expanded, maxCount = 4)
+    val hasWidgets = rememberHasAppWidgets(packageName = app.packageName, enabled = expanded)
 
     ThemedContextMenu(
         expanded = expanded,
         settings = settings,
         onDismiss = onDismiss,
-        headerTitle = resolvedTitle,
         alignment = alignment,
     ) {
-        if (onEditIcon != null && !settings.lockDesktop) {
-            ThemedContextMenuRow(
-                icon = Icons.Default.Edit,
-                label = "Edit icon",
+        val contentColor = LocalContentColor.current
+
+        // Lawnchair 16-dev Tier 1: Compact horizontal quick-action icon row
+        // [ App info | Uninstall | Customize | Open in store ]
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
                 onClick = {
                     onDismiss()
-                    onEditIcon()
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "App info",
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(
+                onClick = {
+                    onDismiss()
+                    val intent = Intent(Intent.ACTION_DELETE).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Uninstall",
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (onEditIcon != null && !settings.lockDesktop) {
+                IconButton(
+                    onClick = {
+                        onDismiss()
+                        onEditIcon()
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Customize",
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = {
+                    onDismiss()
+                    val marketIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=${app.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val webFallback = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(marketIntent) }.onFailure {
+                        runCatching { context.startActivity(webFallback) }
+                    }
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ShoppingBag,
+                    contentDescription = "Open in store",
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        HorizontalDivider(
+            color = contentColor.copy(alpha = 0.14f),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+
+        // Lawnchair 16-dev Tier 2: Contextual actions (Widgets, Dock, Home, Hide)
+        if (hasWidgets && openAppWidgets != null) {
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.Widgets,
+                label = "Widgets",
+                onClick = {
+                    onDismiss()
+                    openAppWidgets(app.packageName)
                 },
             )
         }
@@ -4577,7 +4820,7 @@ fun AppContextDropdown(
         )
         if (onToggleHomePin != null && !settings.lockDesktop) {
             ThemedContextMenuRow(
-                icon = Icons.Outlined.Home,
+                icon = if (isPinnedHome) Icons.Default.Close else Icons.Outlined.Home,
                 label = if (isPinnedHome) "Remove from $homePinTargetLabel" else "Add to $homePinTargetLabel",
                 onClick = {
                     onDismiss()
@@ -4595,28 +4838,71 @@ fun AppContextDropdown(
                 },
             )
         }
-        ThemedContextMenuRow(
-            icon = Icons.Outlined.Info,
-            label = "App info",
-            onClick = {
-                onDismiss()
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", app.packageName, null)
+
+        // Lawnchair 16-dev Tier 3: Real Android App Shortcuts (e.g. "New tab", "Open dial pad")
+        if (shortcuts.isNotEmpty()) {
+            HorizontalDivider(
+                color = contentColor.copy(alpha = 0.14f),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+            shortcuts.forEach { shortcut ->
+                AppShortcutMenuRow(
+                    shortcut = shortcut,
+                    onClick = {
+                        onDismiss()
+                        launchAppShortcut(context, shortcut)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppShortcutMenuRow(
+    shortcut: AppShortcutItem,
+    onClick: () -> Unit,
+) {
+    val contentColor = LocalContentColor.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = contentColor.copy(alpha = 0.12f),
+            modifier = Modifier.size(28.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                if (shortcut.icon != null) {
+                    Image(
+                        bitmap = shortcut.icon,
+                        contentDescription = shortcut.label,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
-                context.startActivity(intent)
-            },
-        )
-        ThemedContextMenuRow(
-            icon = Icons.Outlined.DeleteOutline,
-            label = "Uninstall",
-            isDestructive = true,
-            onClick = {
-                onDismiss()
-                val intent = Intent(Intent.ACTION_DELETE).apply {
-                    data = Uri.fromParts("package", app.packageName, null)
-                }
-                context.startActivity(intent)
-            },
+            }
+        }
+        Text(
+            text = shortcut.label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -1,8 +1,11 @@
 package com.rafyvitto.MotoFoldcher.fold
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -12,6 +15,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.os.Process
 import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -452,3 +456,106 @@ fun rememberAppIconBitmap(
     packageName: String,
     customPackPkg: String = "",
 ): ImageBitmap? = rememberResolvedAppIcon(packageName, customPackPkg)?.fullBitmap
+
+@Immutable
+data class AppShortcutItem(
+    val id: String,
+    val packageName: String,
+    val label: String,
+    val icon: ImageBitmap?,
+    val shortcutInfo: ShortcutInfo,
+)
+
+/**
+ * Loads real Android app shortcuts (manifest + dynamic) via [LauncherApps.getShortcuts] off-thread
+ * for the Lawnchair 16-dev long-press app popup menu. Gracefully returns empty list if MotoFoldcher
+ * is not currently the default launcher or the app defines no shortcuts.
+ */
+@Composable
+fun rememberAppShortcuts(
+    packageName: String,
+    enabled: Boolean,
+    maxCount: Int = 4,
+): List<AppShortcutItem> {
+    val context = LocalContext.current
+    val state by produceState<List<AppShortcutItem>>(
+        initialValue = emptyList(),
+        key1 = packageName,
+        key2 = enabled,
+    ) {
+        if (!enabled) {
+            value = emptyList()
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val launcherApps = context.getSystemService(LauncherApps::class.java)
+                    ?: return@runCatching emptyList()
+                if (!launcherApps.hasShortcutHostPermission()) return@runCatching emptyList()
+                val query = LauncherApps.ShortcutQuery().apply {
+                    setPackage(packageName)
+                    setQueryFlags(
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                            LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC,
+                    )
+                }
+                val shortcuts = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
+                val densityDpi = context.resources.displayMetrics.densityDpi
+                shortcuts
+                    .filter { it.isEnabled }
+                    .sortedWith(compareByDescending<ShortcutInfo> { it.isDeclaredInManifest }.thenBy { it.rank })
+                    .take(maxCount)
+                    .map { info ->
+                        val label = (info.shortLabel ?: info.longLabel)?.toString()?.trim().orEmpty()
+                            .ifBlank { info.id }
+                        val iconBmp = runCatching {
+                            launcherApps.getShortcutIconDrawable(info, densityDpi)?.let { d ->
+                                val size = 72
+                                val bmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                                val canvas = Canvas(bmp)
+                                d.setBounds(0, 0, size, size)
+                                d.draw(canvas)
+                                bmp.asImageBitmap()
+                            }
+                        }.getOrNull()
+                        AppShortcutItem(
+                            id = info.id,
+                            packageName = info.`package`,
+                            label = label,
+                            icon = iconBmp,
+                            shortcutInfo = info,
+                        )
+                    }
+            }.getOrDefault(emptyList())
+        }
+    }
+    return state
+}
+
+fun launchAppShortcut(context: Context, item: AppShortcutItem) {
+    runCatching {
+        val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return
+        launcherApps.startShortcut(item.shortcutInfo, null, null)
+    }
+}
+
+@Composable
+fun rememberHasAppWidgets(
+    packageName: String,
+    enabled: Boolean,
+): Boolean {
+    val context = LocalContext.current
+    val hasWidgets by produceState(initialValue = false, key1 = packageName, key2 = enabled) {
+        if (!enabled) {
+            value = false
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                AppWidgetManager.getInstance(context).installedProviders
+                    .any { it.provider.packageName == packageName }
+            }.getOrDefault(false)
+        }
+    }
+    return hasWidgets
+}

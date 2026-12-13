@@ -309,6 +309,7 @@ class HomeDragState {
     var draggingWidgetLabel by mutableStateOf<String>("")
     var draggingWidgetSpanCols by mutableStateOf(4)
     var draggingWidgetSpanRows by mutableStateOf(2)
+    var draggingWidgetConfigurable by mutableStateOf(false)
     var draggingPickerWidget by mutableStateOf<AvailableWidgetItem?>(null)
     var lastWidgetLongPressMs: Long = 0L
     var lastItemLongPressMs: Long = 0L
@@ -319,6 +320,7 @@ class HomeDragState {
     var hoveredOverDock by mutableStateOf(false)
     var hoveredDockRank by mutableStateOf<Int?>(null)
     var hoveredOverRemove by mutableStateOf(false)
+    var hoveredOverWidgetSettings by mutableStateOf(false)
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
     var hoveredWidgetXFraction by mutableStateOf(0f)
@@ -335,6 +337,7 @@ class HomeDragState {
     val dockSlotBounds = mutableStateMapOf<Int, Rect>()
     var dockContainerBounds by mutableStateOf<Rect?>(null)
     var removeTargetBounds by mutableStateOf<Rect?>(null)
+    var widgetSettingsTargetBounds by mutableStateOf<Rect?>(null)
     var workspaceBounds by mutableStateOf<Rect?>(null)
 
     val isDraggingAnything: Boolean
@@ -393,6 +396,7 @@ class HomeDragState {
         startPosInRoot: Offset,
         spanCols: Int = 4,
         spanRows: Int = 2,
+        isConfigurable: Boolean = false,
     ) {
         draggingPkg = null
         draggingFolderId = null
@@ -401,9 +405,11 @@ class HomeDragState {
         draggingWidgetLabel = label
         draggingWidgetSpanCols = spanCols.coerceAtLeast(1)
         draggingWidgetSpanRows = spanRows.coerceAtLeast(1)
+        draggingWidgetConfigurable = isConfigurable
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredOverRemove = false
+        hoveredOverWidgetSettings = false
         updatePointer(startPosInRoot)
     }
 
@@ -428,12 +434,19 @@ class HomeDragState {
     fun updatePointer(posInRoot: Offset) {
         pointerInRoot = posInRoot
 
-        // Top Lawnchair 16-dev Remove drop target (for Home/Dock apps, folders, and existing widgets)
+        // Top Lawnchair 16-dev Remove & Widget Settings drop targets
         val removeRect = removeTargetBounds
         hoveredOverRemove = removeRect != null &&
             draggingPickerWidget == null &&
             !draggingFromDrawer &&
             removeRect.inflate(24f).contains(posInRoot)
+
+        val settingsRect = widgetSettingsTargetBounds
+        hoveredOverWidgetSettings = settingsRect != null &&
+            draggingWidgetId != null &&
+            draggingWidgetConfigurable &&
+            !hoveredOverRemove &&
+            settingsRect.inflate(24f).contains(posInRoot)
 
         val dockRect = dockContainerBounds
         val overDock = if (draggingPkg != null && !hoveredOverRemove && dockRect != null) {
@@ -517,11 +530,13 @@ class HomeDragState {
         draggingWidgetLabel = ""
         draggingWidgetSpanCols = 4
         draggingWidgetSpanRows = 2
+        draggingWidgetConfigurable = false
         draggingPickerWidget = null
         hoveredTargetPkg = null
         hoveredTargetFolderId = null
         hoveredOverDock = false
         hoveredDockRank = null
         hoveredOverRemove = false
+        hoveredOverWidgetSettings = false
     }
 }

@@ -58,6 +58,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -122,6 +123,7 @@ import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
+import com.rafyvitto.MotoFoldcher.ui.fold.LocalOpenAppWidgets
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
 import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
@@ -372,6 +374,7 @@ fun ExpressiveFoldableHome(
     var isOverviewMode by remember { mutableStateOf(false) }
     var homeOptionsAnchor by remember { mutableStateOf<Offset?>(null) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
+    var widgetPickerFilterPkg by remember { mutableStateOf<String?>(null) }
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var editingAppIcon by remember { mutableStateOf<AppInfo?>(null) }
@@ -1077,6 +1080,7 @@ fun ExpressiveFoldableHome(
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
     val latestRemoveWidget by rememberUpdatedState(removeWidget)
+    val latestConfigureWidget by rememberUpdatedState(configureWidget)
     val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
     val latestTriggerAppPair by rememberUpdatedState(triggerAppPair)
 
@@ -1090,6 +1094,15 @@ fun ExpressiveFoldableHome(
         label = "WallpaperDepthScale",
     )
 
+    CompositionLocalProvider(
+        LocalOpenAppWidgets provides { pkg ->
+            isDrawerOpen = false
+            homeOptionsAnchor = null
+            openFolderId = null
+            widgetPickerFilterPkg = pkg
+            isWidgetPickerOpen = true
+        },
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1190,6 +1203,7 @@ fun ExpressiveFoldableHome(
                                 change.consume()
                                 val widgetId = dragState.draggingWidgetId!!
                                 val toRemove = dragState.hoveredOverRemove
+                                val toSettings = dragState.hoveredOverWidgetSettings
                                 val paneIdx = dragState.hoveredPaneIndex
                                 val offsetX = dragState.hoveredWidgetXFraction
                                 val offsetY = dragState.hoveredWidgetYFraction
@@ -1203,6 +1217,8 @@ fun ExpressiveFoldableHome(
                                     widgetController.deleteId(widgetId)
                                     latestRemoveWidget(widgetId)
                                     Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                } else if (toSettings) {
+                                    latestConfigureWidget(widgetId)
                                 } else {
                                     latestDropWidget(widgetId, resolvedPage, paneIdx, offsetX, offsetY)
                                 }
@@ -1635,6 +1651,7 @@ fun ExpressiveFoldableHome(
             },
             onOpenWidgets = {
                 homeOptionsAnchor = null
+                widgetPickerFilterPkg = null
                 isWidgetPickerOpen = true
             },
             onOpenSettings = {
@@ -1787,6 +1804,7 @@ fun ExpressiveFoldableHome(
             ) {
                 WidgetPickerSheet(
                     controller = widgetController,
+                    initialFilterPackage = widgetPickerFilterPkg,
                     onStartDragWidget = { widget, startRoot ->
                         dragState.startPickerWidgetDrag(
                             widget = widget,
@@ -1794,9 +1812,13 @@ fun ExpressiveFoldableHome(
                             startPosInRoot = startRoot,
                         )
                         isWidgetPickerOpen = false
+                        widgetPickerFilterPkg = null
                         isOverviewMode = false
                     },
-                    onClose = { isWidgetPickerOpen = false },
+                    onClose = {
+                        isWidgetPickerOpen = false
+                        widgetPickerFilterPkg = null
+                    },
                 )
             }
         }
@@ -1824,6 +1846,7 @@ fun ExpressiveFoldableHome(
                 appByPkg = appByPkg,
                 settings = settings,
                 isLargeScreen = screenState.isLargeScreen,
+                sourceBounds = dragState.folderItemBounds[renderedFolder.id],
                 onLaunchApp = { pkg ->
                     openFolderId = null
                     recordAndLaunchApp(pkg)
@@ -1904,6 +1927,7 @@ fun ExpressiveFoldableHome(
                 },
             )
         }
+    }
     }
 }
 

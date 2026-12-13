@@ -1075,6 +1075,7 @@ fun HostedWidgetCard(
                                                         startPosInRoot = startWindowPos,
                                                         spanCols = committedCols,
                                                         spanRows = committedRows,
+                                                        isConfigurable = isConfigurable,
                                                     )
                                                 }
                                             }
@@ -1088,6 +1089,7 @@ fun HostedWidgetCard(
                                                     latestOnStartResize()
                                                 } else if (dragState.draggingWidgetId == entry.appWidgetId) {
                                                     val toRemove = dragState.hoveredOverRemove
+                                                    val toSettings = dragState.hoveredOverWidgetSettings
                                                     val dropPane = dragState.hoveredPaneIndex
                                                     val dropX = dragState.hoveredWidgetXFraction
                                                     val dropY = dragState.hoveredWidgetYFraction
@@ -1096,6 +1098,8 @@ fun HostedWidgetCard(
                                                         controller.deleteId(entry.appWidgetId)
                                                         latestOnRemove()
                                                         Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                                    } else if (toSettings) {
+                                                        onConfigureWidget(entry.appWidgetId)
                                                     } else {
                                                         latestOnDropWidget(entry.appWidgetId, dropPane, dropX, dropY)
                                                     }
@@ -1478,7 +1482,7 @@ fun WidgetResizeOverlay(
                 }
             },
     ) {
-        // Live Resize Frame + 4 Edge Handle Pills + In-Widget Edit (Pencil) Button
+        // Lawnchair 16-dev crisp white rounded resize frame + 4 circular edge handles + bottom-right pencil button
         Box(
             modifier = Modifier
                 .offset { IntOffset(frameLeft.roundToInt(), frameTop.roundToInt()) }
@@ -1489,10 +1493,15 @@ fun WidgetResizeOverlay(
         ) {
             Surface(
                 shape = shape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(
-                    alpha = if (activeEdge != null) 0.28f else 0.12f,
+                color = if (activeEdge != null) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                } else {
+                    Color.Transparent
+                },
+                border = BorderStroke(
+                    width = if (activeEdge != null) 2.5.dp else 2.dp,
+                    color = if (activeEdge != null) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.92f),
                 ),
-                border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxSize(),
             ) {}
 
@@ -1500,44 +1509,43 @@ fun WidgetResizeOverlay(
                 WidgetResizeHandle(
                     isVerticalEdge = true,
                     active = activeEdge == ResizeEdge.LEFT,
-                    modifier = Modifier.align(Alignment.CenterStart),
+                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (-7).dp),
                 )
                 WidgetResizeHandle(
                     isVerticalEdge = true,
                     active = activeEdge == ResizeEdge.RIGHT,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 7.dp),
                 )
                 WidgetResizeHandle(
                     isVerticalEdge = false,
                     active = activeEdge == ResizeEdge.TOP,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-7).dp),
                 )
                 WidgetResizeHandle(
                     isVerticalEdge = false,
                     active = activeEdge == ResizeEdge.BOTTOM,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 7.dp),
                 )
             }
 
             if (isConfigurable && activeEdge == null) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(14.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
+                        .padding(12.dp)
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onConfigureWidget(entry.appWidgetId) },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Edit widget settings",
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -1716,15 +1724,13 @@ private fun WidgetResizeHandle(
     active: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val diameter = if (active) 20.dp else 15.dp
     Surface(
         shape = CircleShape,
-        color = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+        color = if (active) MaterialTheme.colorScheme.primary else Color.White,
+        border = BorderStroke(1.5.dp, if (active) Color.White else Color.Black.copy(alpha = 0.22f)),
         shadowElevation = if (active) 8.dp else 4.dp,
-        modifier = modifier.size(
-            width = if (isVerticalEdge) (if (active) 14.dp else 10.dp) else (if (active) 44.dp else 36.dp),
-            height = if (isVerticalEdge) (if (active) 44.dp else 36.dp) else (if (active) 14.dp else 10.dp),
-        ),
+        modifier = modifier.size(diameter),
     ) {}
 }
 
@@ -1738,28 +1744,44 @@ fun WidgetPickerSheet(
     onStartDragWidget: (AvailableWidgetItem, Offset) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    initialFilterPackage: String? = null,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var allGroups by remember(controller) { mutableStateOf(controller.cachedWidgetGroups) }
     var isLoading by remember(controller) { mutableStateOf(allGroups.isEmpty()) }
-    var query by remember { mutableStateOf("") }
-    val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+    var query by remember(initialFilterPackage) { mutableStateOf("") }
+    val expandedMap = remember(initialFilterPackage) {
+        mutableStateMapOf<String, Boolean>().apply {
+            if (!initialFilterPackage.isNullOrBlank()) {
+                this[initialFilterPackage] = true
+            }
+        }
+    }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, initialFilterPackage) {
         if (allGroups.isEmpty()) {
             isLoading = true
         }
         allGroups = controller.loadWidgetGroupsAsync()
         isLoading = false
+        if (!initialFilterPackage.isNullOrBlank()) {
+            expandedMap[initialFilterPackage] = true
+        }
     }
 
-    val filteredGroups = remember(allGroups, query) {
-        if (query.isBlank()) {
+    val filteredGroups = remember(allGroups, query, initialFilterPackage) {
+        val baseGroups = if (!initialFilterPackage.isNullOrBlank() && query.isBlank()) {
+            val matched = allGroups.filter { it.packageName == initialFilterPackage }
+            matched.ifEmpty { allGroups }
+        } else {
             allGroups
+        }
+        if (query.isBlank()) {
+            baseGroups
         } else {
             val q = query.trim().lowercase()
-            allGroups.mapNotNull { group ->
+            baseGroups.mapNotNull { group ->
                 if (group.appLabel.lowercase().contains(q)) {
                     group
                 } else {
