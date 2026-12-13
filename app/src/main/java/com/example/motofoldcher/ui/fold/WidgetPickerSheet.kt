@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -109,6 +110,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Popup
@@ -630,6 +632,7 @@ fun HostedWidgetCard(
     modifier: Modifier = Modifier,
     containerWidthPx: Float = 0f,
     maxAllowedHeightDp: Int = 560,
+    maxResizeHeightDp: Int = maxAllowedHeightDp,
     maxCols: Int = 4,
     maxRows: Int = 5,
     cellRowHeightDp: Int = 88,
@@ -678,7 +681,7 @@ fun HostedWidgetCard(
 
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
-    val safeRowHeight = cellRowHeightDp.coerceIn(52, 120)
+    val safeRowHeight = cellRowHeightDp.coerceIn(52, 148)
 
     // AppWidgetProviderInfo.minResizeWidth/minResizeHeight are in PIXELS — convert to DP first!
     val minCols = remember(providerInfo, safeMaxCols, density.density) {
@@ -693,6 +696,7 @@ fun HostedWidgetCard(
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
     val committedRows = entry.spanRows.coerceIn(minRows, safeMaxRows)
     val committedWidthFraction = (committedCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
+    val maxPaneResizeHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, maxResizeHeightDp.coerceAtLeast(safeMaxRows * safeRowHeight))
     val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, maxAllowedHeightDp.coerceAtLeast(72))
     val committedHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
 
@@ -770,15 +774,15 @@ fun HostedWidgetCard(
 
         val maxWidthPx = availableWidthPx.coerceAtLeast(cellWidthPx)
         val minWidthPx = (minCols * cellWidthPx).coerceIn(cellWidthPx.coerceAtMost(maxWidthPx), maxWidthPx)
-        val maxHeightPx = with(density) { maxCommittedHeightDp.dp.toPx() }.coerceAtLeast(cellHeightPx)
+        val maxHeightPx = with(density) { maxPaneResizeHeightDp.dp.toPx() }.coerceAtLeast(cellHeightPx)
         val minHeightPx = (minRows * cellHeightPx).coerceIn(cellHeightPx.coerceAtMost(maxHeightPx), maxHeightPx)
 
-        val frameWidthDp = with(density) {
-            (if (activeEdge != null && dragPreviewWidthPx > 0f) dragPreviewWidthPx else committedWidthPx).toDp()
-        }
-        val frameHeightDp = with(density) {
-            (if (activeEdge != null && dragPreviewHeightPx > 0f) dragPreviewHeightPx else committedHeightPx).toDp()
-        }
+        val frameWidthPx = if (activeEdge != null && dragPreviewWidthPx > 0f) dragPreviewWidthPx else committedWidthPx
+        val frameHeightPx = if (activeEdge != null && dragPreviewHeightPx > 0f) dragPreviewHeightPx else committedHeightPx
+        val frameWidthDp = with(density) { frameWidthPx.toDp() }
+        val frameHeightDp = with(density) { frameHeightPx.toDp() }
+        val frameOffsetXPx = if (activeEdge == ResizeEdge.LEFT) (committedWidthPx - frameWidthPx).roundToInt() else 0
+        val frameOffsetYPx = if (activeEdge == ResizeEdge.TOP) (committedHeightPx - frameHeightPx).roundToInt() else 0
         val committedWidthDp = with(density) { committedWidthPx.toDp() }
         val availableWidthDp = with(density) { availableWidthPx.toDp() }
         val displayCols = if (activeEdge != null) previewCols else committedCols
@@ -1050,7 +1054,7 @@ fun HostedWidgetCard(
                                     // Commit snapped grid span ONCE on finger lift (zero flicker / zero DataStore spam!)
                                     val finalCols = previewCols.coerceIn(minCols, safeMaxCols)
                                     val finalRows = previewRows.coerceIn(minRows, safeMaxRows)
-                                    val finalHeightDp = (finalRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
+                                    val finalHeightDp = (finalRows * safeRowHeight).coerceIn(72, maxPaneResizeHeightDp)
                                     activeEdge = null
                                     dragPreviewWidthPx = 0f
                                     dragPreviewHeightPx = 0f
@@ -1208,6 +1212,7 @@ fun HostedWidgetCard(
                 if (isResizing) {
                     Box(
                         modifier = Modifier
+                            .offset { IntOffset(frameOffsetXPx, frameOffsetYPx) }
                             .width(frameWidthDp)
                             .height(frameHeightDp),
                     ) {

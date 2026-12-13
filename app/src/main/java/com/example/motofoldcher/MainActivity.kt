@@ -378,16 +378,9 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    // Keep Android system wallpaper perfectly centered on Home (Page 0 = 0.5f, zoom = 0f),
-    // with balanced gentle parallax across pages and reliable re-sync after window attach or fold/unfold.
-    val totalHomePages = remember(settings.coverHomePages, settings.pinnedWidgets, settings.homeFolders) {
-        maxOf(
-            settings.coverHomePages.size,
-            (settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0) + 1,
-            (settings.homeFolders.maxOfOrNull { it.pageIndex } ?: 0) + 1,
-            1,
-        )
-    }
+    // Keep Android system wallpaper locked dead-center at (0.5f, 0.5f) across all home pages
+    // (matches One UI Home / Lawnchair static alignment so portrait wallpapers never drift off-center),
+    // and cleanly reset Android 11+ wallpaper zoom-out to 0f on Home.
     val hasActiveOverlay = isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
 
     fun applyWallpaperAlignment() {
@@ -395,17 +388,8 @@ fun ExpressiveFoldableHome(
             val token = view.windowToken ?: return@post
             runCatching {
                 val wm = WallpaperManager.getInstance(context)
-                if (!settings.wallpaperDepthEffect || totalHomePages <= 1) {
-                    wm.setWallpaperOffsetSteps(1f, 1f)
-                    wm.setWallpaperOffsets(token, 0.5f, 0.5f)
-                } else {
-                    val steps = (totalHomePages - 1).coerceAtLeast(1)
-                    val pageProgress = (activeHomePage.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
-                    // Keep Page 0 centered at 0.5f so the main home wallpaper is never shoved off-center
-                    val xOffset = (0.5f + pageProgress * 0.24f).coerceIn(0f, 1f)
-                    wm.setWallpaperOffsetSteps(1f / steps.toFloat(), 1f)
-                    wm.setWallpaperOffsets(token, xOffset, 0.5f)
-                }
+                wm.setWallpaperOffsetSteps(0f, 0f)
+                wm.setWallpaperOffsets(token, 0.5f, 0.5f)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val targetZoom = if (settings.wallpaperDepthEffect && hasActiveOverlay) 0.28f else 0f
                     runCatching {
@@ -435,7 +419,6 @@ fun ExpressiveFoldableHome(
 
     LaunchedEffect(
         activeHomePage,
-        totalHomePages,
         settings.wallpaperDepthEffect,
         hasActiveOverlay,
         screenState.isLargeScreen,
@@ -887,7 +870,7 @@ fun ExpressiveFoldableHome(
                                 it.copy(
                                     spanCols = spanCols.coerceIn(1, 8),
                                     spanRows = spanRows.coerceIn(1, 5),
-                                    heightDp = heightDp.coerceIn(72, 520),
+                                    heightDp = heightDp.coerceIn(72, 720),
                                 )
                             } else {
                                 it

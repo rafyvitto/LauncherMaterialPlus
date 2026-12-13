@@ -527,7 +527,7 @@ data class PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
                 label = parts[2],
-                heightDp = h.coerceIn(72, 520),
+                heightDp = h.coerceIn(72, 720),
                 paneIndex = pane.coerceIn(0, 1),
                 spanFullWidth = full,
                 pageIndex = page.coerceAtLeast(0),

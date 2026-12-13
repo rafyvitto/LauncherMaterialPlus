@@ -1858,9 +1858,9 @@ private fun FreeWidgetLayer(
     } else {
         (cellRowHeightDp * safeMaxRows).toFloat()
     }
-    // Derive cell row height directly from this pane's actual laid-out height so stacked widgets never overflow!
-    val safeRowHeight = (paneHeightDp / safeMaxRows).toInt().coerceIn(52, 114)
-    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 560)
+    // Derive cell row height directly from this pane's actual laid-out height so stacked widgets fill the screen cleanly!
+    val safeRowHeight = (paneHeightDp / safeMaxRows).toInt().coerceIn(52, 144)
+    val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 720)
     val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 16f)
     val widgetPadPx = with(density) { widgetPadDp.dp.toPx() }
     val gapPx = with(density) { 6.dp.toPx() }
@@ -1998,6 +1998,7 @@ private fun FreeWidgetLayer(
                         onRemove = { onRemoveWidget(widget.appWidgetId) },
                         containerWidthPx = paneWidthPx,
                         maxAllowedHeightDp = placed.maxAllowedHeightDp,
+                        maxResizeHeightDp = maxCommittedHeightDp,
                         maxCols = maxCols,
                         maxRows = maxGridRows,
                         cellRowHeightDp = safeRowHeight,
