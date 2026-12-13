@@ -2,6 +2,21 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.0.1] - 2026-12-13
+
+Stability & polish release fixing random blank widgets and the lower-screen widget slide-in animation on back gesture.
+
+### Bug Fixes & Stability Improvements
+- **Eliminated Random Blank Widgets**
+  - Fixed a background DataStore collector reset in `MainActivity` (`observeLauncherSettings` now combines DataStore with a stable `StateFlow` of installed packages) so `onResume` and background Play Store app updates never unmount the Home workspace or tear down `AppWidgetHost`.
+  - Hoisted `LauncherWidgetController` to `MainActivity` lifecycle so `AppWidgetHost` stays listening across app switches (`onStop`) and only stops in `onDestroy()`, running automatic blank-widget recovery (`recoverBlankWidgetsIfNeeded`) on `onStart()`.
+  - Added per-widget `AppWidgetHostView` instance caching across `HorizontalPager` recycles and fold/unfold layout switches, preventing redundant `createView()` / `setAppWidget()` calls and preserving live inflated `RemoteViews`.
+  - Guarded `LauncherAppWidgetHostView.updateAppWidget` against transient `null` RemoteViews clearing already-rendered widget content, handled `onProvidersChanged` / `onProviderChanged`, and switched widget size updates to Android 12+ `updateAppWidgetSize(existingOpts, listOf(SizeF(w, h)))`.
+  - Expanded `MainActivity` `android:configChanges` (`density|uiMode|fontScale|keyboard|navigation`) to avoid unnecessary activity recreations when folding/unfolding or toggling dark mode.
+- **Fixed Lower-Screen Widget Slide-In on Back Gesture**
+  - Enabled Home `BackHandler` unconditionally so performing the back gesture on the far left (or any page) of the homepage stays cleanly on Home instead of finishing and restarting `MainActivity`.
+  - Guarded `FreeWidgetLayer` to wait for non-zero laid-out pane bounds before mounting widgets and switched widget offsets to an `Animatable` that initializes directly at the final position and snaps cleanly on pane resizes (spring-animating only when a widget's saved position or span actually changes).
+
 ## [v1.0.0] - 2026-12-13
 
 First signed release build of **MotoFoldcher** — a pure Jetpack Compose Android launcher combining Lawnchair-style customization, Expressive / Liquid Glass / Material You Lite design systems, and first-class foldable support.

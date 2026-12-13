@@ -19,10 +19,20 @@ jobs:
         id: notes
         shell: bash
         run: |
+          TAG="${{ github.ref_name }}"
           if [ -f CHANGELOG.md ]; then
-            cp CHANGELOG.md release_notes.md
-          else
-            echo "Release ${{ github.ref_name }}" > release_notes.md
+            awk -v tag="$TAG" '
+              $0 ~ "^## \\[" tag "\\]" { found=1; print; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md > release_notes.md
+          fi
+          if [ ! -s release_notes.md ]; then
+            if [ -f CHANGELOG.md ]; then
+              cp CHANGELOG.md release_notes.md
+            else
+              echo "Release $TAG" > release_notes.md
+            fi
           fi
 
       - name: Create GitHub Release with APK
