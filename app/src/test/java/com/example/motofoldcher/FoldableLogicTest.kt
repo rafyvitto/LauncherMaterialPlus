@@ -974,6 +974,16 @@ class FoldableLogicTest {
                 isLargeScreen = false,
             ),
         )
+        // Never shows on Lock Screen / Keyguard even when unfolded and not on Home
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = true,
+                isLargeScreen = true,
+                isKeyguardLocked = true,
+            ),
+        )
         // Large unfolded inner screen shows cleanly even when outer-screen toggle is OFF
         assertTrue(
             TaskbarRecentsResolver.shouldShowTaskbarOverlay(
@@ -981,6 +991,7 @@ class FoldableLogicTest {
                 isLauncherForeground = false,
                 enableOnOuterScreen = false,
                 isLargeScreen = true,
+                isKeyguardLocked = false,
             ),
         )
 

@@ -1,7 +1,9 @@
 package com.rafyvitto.MotoFoldcher.taskbar
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.database.ContentObserver
 import android.graphics.PixelFormat
@@ -165,6 +167,7 @@ class TaskbarOverlayHost(
     private val usageRecentsFlow = MutableStateFlow<List<String>>(emptyList())
     private val displayInfoFlow = MutableStateFlow(LiveDisplayInfo(360, 800, false))
     private val isButtonNavFlow = MutableStateFlow(false)
+    private val isLockedFlow = MutableStateFlow(false)
     private val isBarVisibleFlow = MutableStateFlow(false)
     private val isExpandedFlow = MutableStateFlow(false)
     private val isDrawerOpenFlow = MutableStateFlow(false)
@@ -186,11 +189,30 @@ class TaskbarOverlayHost(
     }
 
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = refreshDisplayMetrics()
-        override fun onDisplayRemoved(displayId: Int) = refreshDisplayMetrics()
+        override fun onDisplayAdded(displayId: Int) {
+            refreshLockState()
+            refreshDisplayMetrics()
+        }
+        override fun onDisplayRemoved(displayId: Int) {
+            refreshLockState()
+            refreshDisplayMetrics()
+        }
         override fun onDisplayChanged(displayId: Int) {
             if (displayId == Display.DEFAULT_DISPLAY) {
+                refreshLockState()
                 refreshDisplayMetrics()
+            }
+        }
+    }
+
+    private val lockScreenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> isLockedFlow.value = true
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    refreshLockState()
+                    refreshDisplayMetrics()
+                }
             }
         }
     }
@@ -210,10 +232,24 @@ class TaskbarOverlayHost(
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
+        refreshLockState()
         refreshDisplayMetrics()
         refreshNavigationMode()
 
         runCatching { displayManager?.registerDisplayListener(displayListener, mainHandler) }
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                hostContext.registerReceiver(lockScreenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                hostContext.registerReceiver(lockScreenReceiver, filter)
+            }
+        }
         runCatching {
             hostContext.contentResolver.registerContentObserver(
                 Settings.Secure.getUriFor("navigation_mode"),
@@ -232,6 +268,7 @@ class TaskbarOverlayHost(
         if (!isStarted) return
         isStarted = false
         runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+        runCatching { hostContext.unregisterReceiver(lockScreenReceiver) }
         runCatching { hostContext.contentResolver.unregisterContentObserver(navModeObserver) }
         runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
         detachDrawerWindow()
@@ -255,6 +292,13 @@ class TaskbarOverlayHost(
         val buttonNav = TaskbarRecentsResolver.isButtonNavigationMode(hostContext)
         if (isButtonNavFlow.value != buttonNav) {
             isButtonNavFlow.value = buttonNav
+        }
+    }
+
+    fun refreshLockState() {
+        val locked = TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)
+        if (isLockedFlow.value != locked) {
+            isLockedFlow.value = locked
         }
     }
 
@@ -291,31 +335,40 @@ class TaskbarOverlayHost(
 
         scope.launch {
             var lastDisplayMode: TaskbarDisplayMode? = null
-            combine(
-                settingsFlow,
+            val foregroundAndLockFlow = combine(
                 LauncherForegroundTracker.isLauncherForeground,
                 LauncherForegroundTracker.isAnyHomeLauncherForeground,
+                isLockedFlow,
+            ) { motoForeground, anyHomeForeground, locked ->
+                Triple(motoForeground, anyHomeForeground, locked)
+            }
+            combine(
+                settingsFlow,
+                foregroundAndLockFlow,
                 displayInfoFlow,
                 isButtonNavFlow,
-            ) { settings, motoForeground, anyHomeForeground, displayInfo, isButtonNav ->
+            ) { settings, fgAndLock, displayInfo, isButtonNav ->
+                val (motoForeground, anyHomeForeground, locked) = fgAndLock
                 val onHomeScreen = motoForeground || anyHomeForeground
                 val visible = TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                     enabled = settings.taskbarEnabled,
                     isLauncherForeground = onHomeScreen,
                     enableOnOuterScreen = settings.taskbarEnableOnOuterScreen,
                     isLargeScreen = displayInfo.isLargeUnfoldedScreen,
+                    isKeyguardLocked = locked,
                 )
-                Triple(settings, visible to motoForeground, isButtonNav to displayInfo.isLargeUnfoldedScreen)
-            }.collect { (settings, visibleAndMoto, navAndLarge) ->
-                val (visible, motoForeground) = visibleAndMoto
+                Triple(settings, Triple(visible, motoForeground, locked), isButtonNav to displayInfo.isLargeUnfoldedScreen)
+            }.collect { (settings, visState, navAndLarge) ->
+                val (visible, motoForeground, locked) = visState
                 val wasVisible = isBarVisibleFlow.value
                 val modeChanged = lastDisplayMode != null && lastDisplayMode != settings.taskbarDisplayMode
                 lastDisplayMode = settings.taskbarDisplayMode
 
                 if (!visible) {
                     val immediateHide = !settings.taskbarEnabled ||
+                        locked ||
                         motoForeground ||
-                        !navAndLarge.second // Folding closed to outer screen hides immediately!
+                        !navAndLarge.second // Folding closed or lock screen hides immediately!
                     pendingHideJob?.cancel()
                     if (immediateHide) {
                         applyHiddenState(settings)
@@ -329,6 +382,12 @@ class TaskbarOverlayHost(
                 } else {
                     pendingHideJob?.cancel()
                     pendingHideJob = null
+                    // Final synchronous lock check before attaching so the bar never flashes on Keyguard
+                    if (TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)) {
+                        isLockedFlow.value = true
+                        applyHiddenState(settings)
+                        return@collect
+                    }
                     isBarVisibleFlow.value = true
                     refreshDisplayMetrics()
                     refreshNavigationMode()
@@ -358,10 +417,11 @@ class TaskbarOverlayHost(
             }
         }
 
-        // Lightweight safety poll while visible to keep recents, display posture, and nav mode fresh
+        // Lightweight safety poll while visible/locked to keep lock state, display posture, nav mode & recents synced
         scope.launch {
             while (true) {
                 delay(2_000L)
+                refreshLockState()
                 if (isBarVisibleFlow.value) {
                     refreshDisplayMetrics()
                     refreshNavigationMode()

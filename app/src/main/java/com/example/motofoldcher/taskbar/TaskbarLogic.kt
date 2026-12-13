@@ -1,6 +1,7 @@
 package com.rafyvitto.MotoFoldcher.taskbar
 
 import android.app.AppOpsManager
+import android.app.KeyguardManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.ComponentName
@@ -9,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -94,7 +96,7 @@ object TaskbarRecentsResolver {
 
     /**
      * Pure deterministic visibility rule for the floating Persistent Taskbar overlay.
-     * - Never displays when disabled or while on the Home screen.
+     * - Never displays when disabled, on the Lock Screen / screen off, or while on the Home screen.
      * - On the outer cover screen (`!isLargeScreen`), ONLY shows when [enableOnOuterScreen]
      *   is explicitly ticked ON in Taskbar settings.
      */
@@ -103,11 +105,30 @@ object TaskbarRecentsResolver {
         isLauncherForeground: Boolean,
         enableOnOuterScreen: Boolean,
         isLargeScreen: Boolean,
+        isKeyguardLocked: Boolean = false,
     ): Boolean {
         if (!enabled) return false
+        if (isKeyguardLocked) return false
         if (isLauncherForeground) return false
         if (!isLargeScreen && !enableOnOuterScreen) return false
         return true
+    }
+
+    /**
+     * Returns `true` whenever the Lock Screen (Keyguard) is showing or the display is off/non-interactive.
+     * Prevents `TYPE_ACCESSIBILITY_OVERLAY` from ever appearing on top of the lock screen when
+     * folding/unfolding or waking a Galaxy Z Fold.
+     */
+    fun isDeviceLockedOrScreenOff(context: Context): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km != null && (km.isKeyguardLocked || km.isDeviceLocked)) {
+            return true
+        }
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm != null && !pm.isInteractive) {
+            return true
+        }
+        return false
     }
 
     /**

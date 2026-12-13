@@ -84,6 +84,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
         // ignore our own overlay/dialog window events here so they never fight MainActivity.
         if (pkg == packageName) return
 
+        overlayHost?.refreshLockState()
         overlayHost?.refreshDisplayMetrics()
         overlayHost?.refreshNavigationMode()
 
@@ -102,6 +103,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        overlayHost?.refreshLockState()
         overlayHost?.refreshDisplayMetrics()
         overlayHost?.refreshNavigationMode()
     }
