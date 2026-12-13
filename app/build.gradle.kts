@@ -1,6 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val releasePropsFile = rootProject.file("release.properties")
+val releaseProps = Properties().apply {
+    if (releasePropsFile.exists()) {
+        releasePropsFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -15,12 +24,29 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        if (releasePropsFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(releaseProps.getProperty("storeFile", "release.keystore"))
+                storePassword = releaseProps.getProperty("storePassword")
+                keyAlias = releaseProps.getProperty("keyAlias")
+                keyPassword = releaseProps.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
             )
         }
     }

@@ -1,5 +1,6 @@
 package com.rafyvitto.MotoFoldcher
 
+import androidx.window.layout.FoldingFeature
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.BackupManifest
 import com.rafyvitto.MotoFoldcher.fold.BackupPayload
@@ -25,6 +26,8 @@ import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.Posture
+import com.rafyvitto.MotoFoldcher.fold.classifyFoldScreen
 import com.rafyvitto.MotoFoldcher.fold.decodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.decodeHomePages
 import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
@@ -776,5 +779,71 @@ class FoldableLogicTest {
         assertTrue(isFoldableHardwareAvailable(hasHingeFeature = true, hasHingeSensor = false, hasFoldingFeature = false))
         assertTrue(isFoldableHardwareAvailable(hasHingeFeature = false, hasHingeSensor = true, hasFoldingFeature = false))
         assertTrue(isFoldableHardwareAvailable(hasHingeFeature = false, hasHingeSensor = false, hasFoldingFeature = true))
+    }
+
+    @Test
+    fun classifyFoldScreen_keepsZFlip5SinglePaneAndZFold6DualPane() {
+        // Samsung Galaxy Z Flip 5 unfolded (tall 22:9 narrow display with FLAT horizontal hinge)
+        val zFlip5Flat = classifyFoldScreen(
+            screenWidthDp = 384,
+            screenHeightDp = 880,
+            hasFoldableHardware = true,
+            foldingFeatureState = FoldingFeature.State.FLAT,
+            foldingFeatureOrientation = FoldingFeature.Orientation.HORIZONTAL,
+        )
+        assertTrue(zFlip5Flat.isClamshellFlip)
+        assertFalse(zFlip5Flat.isLargeScreen)
+        assertFalse(zFlip5Flat.supportsBookFoldLayout)
+        assertEquals(Posture.FOLDED_COVER, zFlip5Flat.posture)
+
+        // Z Flip 5 rotated landscape (height < 500dp) still never triggers dual-pane tablet mode
+        val zFlip5Landscape = classifyFoldScreen(
+            screenWidthDp = 880,
+            screenHeightDp = 384,
+            hasFoldableHardware = true,
+            foldingFeatureState = FoldingFeature.State.FLAT,
+            foldingFeatureOrientation = FoldingFeature.Orientation.HORIZONTAL,
+            seenHorizontalClamshell = true,
+        )
+        assertTrue(zFlip5Landscape.isClamshellFlip)
+        assertFalse(zFlip5Landscape.isLargeScreen)
+        assertFalse(zFlip5Landscape.supportsBookFoldLayout)
+
+        // Samsung Galaxy Z Fold 6 unfolded (wide dual-pane square display with VERTICAL hinge)
+        val zFold6Unfolded = classifyFoldScreen(
+            screenWidthDp = 690,
+            screenHeightDp = 720,
+            hasFoldableHardware = true,
+            foldingFeatureState = FoldingFeature.State.FLAT,
+            foldingFeatureOrientation = FoldingFeature.Orientation.VERTICAL,
+        )
+        assertFalse(zFold6Unfolded.isClamshellFlip)
+        assertTrue(zFold6Unfolded.isLargeScreen)
+        assertTrue(zFold6Unfolded.supportsBookFoldLayout)
+        assertEquals(Posture.UNFOLDED_TABLET, zFold6Unfolded.posture)
+
+        // Samsung Galaxy Z Fold 6 cover screen (folded)
+        val zFold6Cover = classifyFoldScreen(
+            screenWidthDp = 344,
+            screenHeightDp = 836,
+            hasFoldableHardware = true,
+            foldingFeatureState = null,
+            foldingFeatureOrientation = null,
+        )
+        assertFalse(zFold6Cover.isLargeScreen)
+        assertTrue(zFold6Cover.supportsBookFoldLayout)
+        assertEquals(Posture.FOLDED_COVER, zFold6Cover.posture)
+
+        // Non-foldable candybar phone (portrait and landscape)
+        val candybarLandscape = classifyFoldScreen(
+            screenWidthDp = 915,
+            screenHeightDp = 411,
+            hasFoldableHardware = false,
+            foldingFeatureState = null,
+            foldingFeatureOrientation = null,
+        )
+        assertFalse(candybarLandscape.isDeviceFoldable)
+        assertFalse(candybarLandscape.isLargeScreen)
+        assertFalse(candybarLandscape.supportsBookFoldLayout)
     }
 }

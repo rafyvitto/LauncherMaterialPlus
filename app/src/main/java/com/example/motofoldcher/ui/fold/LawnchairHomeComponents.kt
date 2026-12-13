@@ -1162,6 +1162,15 @@ fun LawnchairWorkspace(
                             val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
                                 pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
 
+                            val effectiveCoverCols = if (screenState.screenWidthDp < 340) {
+                                settings.coverColumns.coerceAtMost(4)
+                            } else {
+                                settings.coverColumns
+                            }
+                            val effectiveCoverIconSize = settings.iconSizeDp
+                                .coerceAtMost(((screenState.screenWidthDp - 36f) / effectiveCoverCols.coerceAtLeast(1)) - 14f)
+                                .coerceAtLeast(38f)
+
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1178,9 +1187,9 @@ fun LawnchairWorkspace(
                                     apps = coverPages[pageIndex],
                                     folders = pageFolders,
                                     appByPkg = appByPkg,
-                                    columns = settings.coverColumns,
+                                    columns = effectiveCoverCols,
                                     settings = settings,
-                                    iconSizeDp = settings.iconSizeDp,
+                                    iconSizeDp = effectiveCoverIconSize,
                                     transition = transition,
                                     dragState = dragState,
                                     jiggleAngleProvider = jiggleAngleProvider,
@@ -2331,6 +2340,9 @@ fun LawnchairDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val totalSlots = orderedSlots.size.coerceAtLeast(1)
+            val dockIconSizeDp = settings.iconSizeDp
+                .coerceAtMost(((screenState.screenWidthDp - 40f) / totalSlots) - 10f)
+                .coerceAtLeast(36f)
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
 
             orderedSlots.forEachIndexed { visualIdx, (rank, pkg) ->
@@ -2376,7 +2388,7 @@ fun LawnchairDock(
                     if (app != null) {
                         FastAppIconTile(
                             app = app,
-                            iconSizeDp = settings.iconSizeDp,
+                            iconSizeDp = dockIconSizeDp,
                             iconShape = settings.iconShape,
                             showLabel = false,
                             onWallpaper = true,

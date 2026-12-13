@@ -145,13 +145,21 @@ fun LawnchairAppDrawer(
     }
 
     val effectiveColumns = when {
-        !screenState.isLargeScreen -> settings.coverColumns
+        !screenState.isLargeScreen -> if (screenState.screenWidthDp < 340) {
+            settings.coverColumns.coerceIn(3, 4)
+        } else {
+            settings.coverColumns.coerceIn(3, 5)
+        }
         settings.drawerLayout == FoldDrawerLayout.BIG_ICONS -> settings.coverColumns
         settings.drawerLayout == FoldDrawerLayout.PAGES -> settings.unfoldedColumns
         else -> settings.drawerExpandedColumns.coerceAtLeast(5)
     }
     val effectiveIconSize = if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.BIG_ICONS) {
         (settings.iconSizeDp * 1.24f).coerceAtMost(74f)
+    } else if (!screenState.isLargeScreen) {
+        settings.iconSizeDp
+            .coerceAtMost(((screenState.screenWidthDp - 36f) / effectiveColumns.coerceAtLeast(1)) - 14f)
+            .coerceAtLeast(38f)
     } else {
         settings.iconSizeDp
     }
@@ -369,11 +377,16 @@ fun LawnchairAppDrawer(
         color = sheetColor,
         contentColor = sheetContentColor,
     ) {
+        val drawerHorizontalPad = when {
+            screenState.isCompactSquareScreen -> 10.dp
+            screenState.screenWidthDp < 395 -> 12.dp
+            else -> 16.dp
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = drawerHorizontalPad, vertical = 12.dp),
         ) {
             if (!settings.drawerSearchAtBottom) {
                 searchPill()

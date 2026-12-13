@@ -785,7 +785,8 @@ fun ExpressiveFoldableHome(
     val latestHomeOptionsOpen by rememberUpdatedState(homeOptionsAnchor != null)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
     val latestResizingWidgetId by rememberUpdatedState(resizingWidgetId)
-    val isFoldableDevice = screenState.isDeviceFoldable || hingeAngleState.hasSensor
+    val isFoldableDevice = screenState.supportsBookFoldLayout ||
+        (hingeAngleState.hasSensor && !screenState.isClamshellFlip)
     val latestScreenState by rememberUpdatedState(screenState)
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
@@ -1088,6 +1089,12 @@ fun ExpressiveFoldableHome(
             settingsOpenDestination = SettingsDestination.HOME_SCREEN
             isSettingsOpen = true
         }
+        val homeHorizontalPad = when {
+            screenState.isCompactSquareScreen -> 8.dp
+            screenState.screenWidthDp < 395 -> 12.dp
+            else -> 16.dp
+        }
+        val homeVerticalPad = if (screenState.isCompactSquareScreen) 6.dp else 10.dp
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1097,7 +1104,7 @@ fun ExpressiveFoldableHome(
                     scaleY = s
                 }
                 .systemBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = homeHorizontalPad, vertical = homeVerticalPad),
         ) {
             if (settings.showSearchBar && settings.searchBarPlacement == SearchBarPlacement.TOP && !isOverviewMode) {
                 LawnchairQsbBar(

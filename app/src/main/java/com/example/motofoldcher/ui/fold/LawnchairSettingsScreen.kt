@@ -196,9 +196,12 @@ fun LawnchairSettingsOverlay(
     onResetLayoutOrder: () -> Unit,
     onTryFoldAnimation: () -> Unit,
     onClose: () -> Unit,
-    isFoldableDevice: Boolean = screenState.isDeviceFoldable || hingeAngleState.hasSensor,
+    isFoldableDevice: Boolean = screenState.supportsBookFoldLayout ||
+        (hingeAngleState.hasSensor && !screenState.isClamshellFlip),
 ) {
-    val isTwoPane = screenState.isLargeScreen
+    val isTwoPane = screenState.isLargeScreen &&
+        screenState.screenWidthDp >= 600 &&
+        screenState.screenHeightDp >= 500
     val sanitizedInitial = if (!isFoldableDevice && initialDestination == SettingsDestination.FOLDABLE) {
         null
     } else {

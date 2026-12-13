@@ -3,3 +3,7 @@ build/
 app/build/
 .idea/
 local.properties
+*.keystore
+*.jks
+release.properties
+keystore.properties

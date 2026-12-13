@@ -30,6 +30,74 @@ fun isFoldableHardwareAvailable(
     hasFoldingFeature: Boolean,
 ): Boolean = hasHingeFeature || hasHingeSensor || hasFoldingFeature
 
+/**
+ * Pure classification of display layout posture & form factor so:
+ * - Book-style foldables unfolded (width >= 600dp, e.g. Z Fold / Pixel Fold) use dual-pane large-screen UI.
+ * - Clamshell flip foldables (horizontal hinge with narrow width < 600dp, e.g. Z Flip 5 / Razr)
+ *   ALWAYS use full-width single-pane phone layouts and hide dual-pane book-foldable settings.
+ * - Standard non-foldable phones never trigger dual-pane foldable layouts.
+ */
+data class FoldClassification(
+    val posture: Posture,
+    val hingeOrientation: HingeOrientation,
+    val isDeviceFoldable: Boolean,
+    val isClamshellFlip: Boolean,
+    val isLargeScreen: Boolean,
+    val supportsBookFoldLayout: Boolean,
+)
+
+fun classifyFoldScreen(
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    hasFoldableHardware: Boolean,
+    foldingFeatureState: FoldingFeature.State?,
+    foldingFeatureOrientation: FoldingFeature.Orientation?,
+    seenHorizontalClamshell: Boolean = false,
+    seenVerticalFoldable: Boolean = false,
+): FoldClassification {
+    val isWideScreen = screenWidthDp >= 600 && screenHeightDp >= 500
+    val hasLiveFeature = foldingFeatureState != null
+    val isDeviceFoldable = isFoldableHardwareAvailable(
+        hasHingeFeature = hasFoldableHardware,
+        hasHingeSensor = false,
+        hasFoldingFeature = hasLiveFeature || seenHorizontalClamshell || seenVerticalFoldable,
+    )
+
+    // Clamshell flip (Galaxy Z Flip, Moto Razr): horizontal hinge on a narrow portrait phone
+    // or tall clamshell rotated sideways (height < 500dp)
+    val liveHorizontalClamshell = foldingFeatureOrientation == FoldingFeature.Orientation.HORIZONTAL && !isWideScreen
+    val isClamshellFlip = !seenVerticalFoldable && (liveHorizontalClamshell || (seenHorizontalClamshell && !isWideScreen))
+
+    // Large two-pane screen ONLY when the window is genuinely wide & tall enough (>= 600x500dp)!
+    // Never treat a 384x880dp (or rotated 880x384dp) Z Flip 5 screen as UNFOLDED_TABLET.
+    val isLargeScreen = isWideScreen && (
+        isDeviceFoldable || foldingFeatureOrientation == FoldingFeature.Orientation.VERTICAL
+    )
+
+    val posture = when {
+        isLargeScreen && foldingFeatureState == FoldingFeature.State.HALF_OPENED -> Posture.HALF_OPENED_TENT
+        isLargeScreen -> Posture.UNFOLDED_TABLET
+        else -> Posture.FOLDED_COVER
+    }
+
+    val hingeOrientation = when (foldingFeatureOrientation) {
+        FoldingFeature.Orientation.VERTICAL -> HingeOrientation.VERTICAL
+        FoldingFeature.Orientation.HORIZONTAL -> HingeOrientation.HORIZONTAL
+        else -> if (isLargeScreen) HingeOrientation.VERTICAL else HingeOrientation.NONE
+    }
+
+    val supportsBookFoldLayout = isDeviceFoldable && !isClamshellFlip
+
+    return FoldClassification(
+        posture = posture,
+        hingeOrientation = hingeOrientation,
+        isDeviceFoldable = isDeviceFoldable,
+        isClamshellFlip = isClamshellFlip,
+        isLargeScreen = isLargeScreen,
+        supportsBookFoldLayout = supportsBookFoldLayout,
+    )
+}
+
 fun detectFoldableHardware(context: Context): Boolean {
     val hasHingeFeature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         runCatching {
@@ -73,9 +141,24 @@ data class FoldScreenState(
     val isMovingHalfLeftNow: Boolean = true,
     val isMovingHalfLeftUpright: Boolean = true,
     val isDeviceFoldable: Boolean = false,
+    val isClamshellFlip: Boolean = false,
+    val screenWidthDp: Int = 411,
+    val screenHeightDp: Int = 891,
 ) {
+    /** True only when the display is genuinely wide & tall enough (>= 600x500dp) for dual-pane layouts. */
     val isLargeScreen: Boolean
-        get() = posture == Posture.UNFOLDED_TABLET || posture == Posture.HALF_OPENED_TENT
+        get() = (posture == Posture.UNFOLDED_TABLET || posture == Posture.HALF_OPENED_TENT) &&
+            screenWidthDp >= 600 &&
+            screenHeightDp >= 500 &&
+            !isClamshellFlip
+
+    /** True for book-style foldables (Z Fold / Pixel Fold); false for candybar phones and clamshell flips (Z Flip). */
+    val supportsBookFoldLayout: Boolean
+        get() = isDeviceFoldable && !isClamshellFlip
+
+    /** True on ultra-compact screens such as a Z Flip outer Flex Window. */
+    val isCompactSquareScreen: Boolean
+        get() = screenWidthDp < 400 && screenHeightDp < 460
 }
 
 @Composable
@@ -84,7 +167,8 @@ fun rememberFoldScreenState(): FoldScreenState {
     val configuration = LocalConfiguration.current
     val hasFoldableHardware = remember(context) { detectFoldableHardware(context) }
     var foldingFeature by remember { mutableStateOf<FoldingFeature?>(null) }
-    var seenFoldable by remember { mutableStateOf(false) }
+    var seenHorizontalClamshell by remember { mutableStateOf(false) }
+    var seenVerticalFoldable by remember { mutableStateOf(false) }
 
     LaunchedEffect(context) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
@@ -94,7 +178,12 @@ fun rememberFoldScreenState(): FoldScreenState {
                 val feature = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
                 foldingFeature = feature
                 if (feature != null) {
-                    seenFoldable = true
+                    val widthDp = activity.resources.configuration.screenWidthDp
+                    if (feature.orientation == FoldingFeature.Orientation.HORIZONTAL && widthDp < 600) {
+                        seenHorizontalClamshell = true
+                    } else if (feature.orientation == FoldingFeature.Orientation.VERTICAL || widthDp >= 600) {
+                        seenVerticalFoldable = true
+                    }
                 }
             }
     }
@@ -107,29 +196,21 @@ fun rememberFoldScreenState(): FoldScreenState {
         hasFoldableHardware,
         foldingFeature,
         configuration.screenWidthDp,
-        configuration.smallestScreenWidthDp,
+        configuration.screenHeightDp,
         rotation,
-        seenFoldable,
+        seenHorizontalClamshell,
+        seenVerticalFoldable,
     ) {
-        val isDeviceFoldable = isFoldableHardwareAvailable(
-            hasHingeFeature = hasFoldableHardware,
-            hasHingeSensor = false,
-            hasFoldingFeature = seenFoldable || foldingFeature != null,
+        val classification = classifyFoldScreen(
+            screenWidthDp = configuration.screenWidthDp,
+            screenHeightDp = configuration.screenHeightDp,
+            hasFoldableHardware = hasFoldableHardware,
+            foldingFeatureState = foldingFeature?.state,
+            foldingFeatureOrientation = foldingFeature?.orientation,
+            seenHorizontalClamshell = seenHorizontalClamshell,
+            seenVerticalFoldable = seenVerticalFoldable,
         )
-        val isLargeWidth = configuration.screenWidthDp >= 600
-        val posture = when {
-            foldingFeature?.state == FoldingFeature.State.HALF_OPENED -> Posture.HALF_OPENED_TENT
-            foldingFeature?.state == FoldingFeature.State.FLAT || (isDeviceFoldable && isLargeWidth) -> Posture.UNFOLDED_TABLET
-            else -> Posture.FOLDED_COVER
-        }
-        val hingeOrientation = when (foldingFeature?.orientation) {
-            FoldingFeature.Orientation.VERTICAL -> HingeOrientation.VERTICAL
-            FoldingFeature.Orientation.HORIZONTAL -> HingeOrientation.HORIZONTAL
-            else -> if (isDeviceFoldable && isLargeWidth) HingeOrientation.VERTICAL else HingeOrientation.NONE
-        }
-        // Standard book-style foldable upright (Pixel Fold, Z Fold, etc.): cover is on the right half,
-        // so the moving half unfolds to the left when upright (rotation 0 or 180).
-        // When rotated 90 or 270, the moving half rotates accordingly.
+
         val uprightMovingLeft = true
         val movingHalfLeftNow = when (rotation) {
             Surface.ROTATION_180 -> !uprightMovingLeft
@@ -139,12 +220,15 @@ fun rememberFoldScreenState(): FoldScreenState {
         }
         val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
         FoldScreenState(
-            posture = posture,
-            hingeOrientation = hingeOrientation,
+            posture = classification.posture,
+            hingeOrientation = classification.hingeOrientation,
             foldingFeature = foldingFeature,
             isMovingHalfLeftNow = if (isRtl) !movingHalfLeftNow else movingHalfLeftNow,
             isMovingHalfLeftUpright = if (isRtl) !uprightMovingLeft else uprightMovingLeft,
-            isDeviceFoldable = isDeviceFoldable,
+            isDeviceFoldable = classification.isDeviceFoldable,
+            isClamshellFlip = classification.isClamshellFlip,
+            screenWidthDp = configuration.screenWidthDp,
+            screenHeightDp = configuration.screenHeightDp,
         )
     }
 }
