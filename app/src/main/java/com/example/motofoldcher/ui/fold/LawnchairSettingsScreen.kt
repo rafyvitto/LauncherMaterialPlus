@@ -2313,15 +2313,18 @@ private fun TaskbarSettingsContent(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
+    var accessibilityGranted by remember { mutableStateOf(TaskbarRecentsResolver.isAccessibilityTaskbarEnabled(context)) }
     var overlayGranted by remember { mutableStateOf(TaskbarRecentsResolver.hasOverlayPermission(context)) }
     var usageGranted by remember { mutableStateOf(TaskbarRecentsResolver.hasUsageStatsPermission(context)) }
+    val hasAnyHostPermission = accessibilityGranted || overlayGranted
 
     DisposableEffect(lifecycleOwner, context, settings.taskbarEnabled) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                accessibilityGranted = TaskbarRecentsResolver.isAccessibilityTaskbarEnabled(context)
                 overlayGranted = TaskbarRecentsResolver.hasOverlayPermission(context)
                 usageGranted = TaskbarRecentsResolver.hasUsageStatsPermission(context)
-                if (overlayGranted && settings.taskbarEnabled) {
+                if ((accessibilityGranted || overlayGranted) && settings.taskbarEnabled) {
                     PersistentTaskbarController.syncServiceState(context, settings)
                 }
             }
@@ -2354,26 +2357,50 @@ private fun TaskbarSettingsContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                    text = "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer overlay cleanly above the navigation bar whenever you use other apps. Note: Android's security policy automatically hides third-party overlays on protected System Settings / permission screens; test over apps like Chrome, WhatsApp, YouTube, or Play Store.",
+                    text = "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable MotoFoldcher Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
+                )
+                val activeModeText = when {
+                    !settings.taskbarEnabled -> "Status: Disabled"
+                    accessibilityGranted -> "Active engine: Accessibility Overlay (works inside Phone Settings • no notification)"
+                    overlayGranted -> "Active engine: Standard Overlay (hidden by Android inside Phone Settings)"
+                    else -> "Status: Grant Accessibility or Overlay permission below"
+                }
+                Text(
+                    text = activeModeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
 
         // Permissions section
         Text(
-            text = "Required & Optional Permissions",
+            text = "Permissions",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
         )
 
         TaskbarPermissionCard(
-            title = "Display over other apps",
-            subtitle = if (overlayGranted) {
-                "Granted — floating taskbar can stay visible outside MotoFoldcher"
+            title = "Accessibility service (Recommended)",
+            subtitle = if (accessibilityGranted) {
+                "Enabled — stays visible inside Phone Settings, hides on any Home screen, instant recents, no notification"
             } else {
-                "Required to show the persistent taskbar & drawer over other apps"
+                "Enable \"MotoFoldcher Taskbar\" in Installed apps so the taskbar stays visible in Phone Settings (does not read screen content)"
+            },
+            granted = accessibilityGranted,
+            actionLabel = "Enable",
+            onAction = { TaskbarRecentsResolver.openAccessibilitySettings(context) },
+        )
+
+        TaskbarPermissionCard(
+            title = "Display over other apps (Fallback)",
+            subtitle = if (overlayGranted) {
+                "Granted — fallback overlay ready if Accessibility service is turned off"
+            } else {
+                "Optional fallback if you prefer not to use Accessibility (Android hides standard overlays inside Phone Settings)"
             },
             granted = overlayGranted,
             actionLabel = "Grant",
@@ -2381,11 +2408,11 @@ private fun TaskbarSettingsContent(
         )
 
         TaskbarPermissionCard(
-            title = "Usage access (Live system recents)",
+            title = "Usage access (Historical recents)",
             subtitle = if (usageGranted) {
-                "Granted — tracks all recently opened apps including notifications & Quick Settings"
+                "Granted — populates recent apps immediately even after a reboot"
             } else {
-                "Optional — without this, recents fall back to apps launched from MotoFoldcher"
+                "Optional — supplements live recents with 24-hour recent app history"
             },
             granted = usageGranted,
             actionLabel = "Enable",
@@ -2407,21 +2434,21 @@ private fun TaskbarSettingsContent(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Automatically hides on Home and appears when using other apps",
+                    text = "Hides automatically on Home & cover screen, stays active across apps",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Switch(
-                checked = settings.taskbarEnabled && overlayGranted,
+                checked = settings.taskbarEnabled && hasAnyHostPermission,
                 onCheckedChange = { wantEnable ->
-                    if (wantEnable && !TaskbarRecentsResolver.hasOverlayPermission(context)) {
+                    if (wantEnable && !TaskbarRecentsResolver.hasAnyTaskbarPermission(context)) {
                         Toast.makeText(
                             context,
-                            "Grant \"Display over other apps\" first to enable Persistent Taskbar",
+                            "Enable MotoFoldcher Taskbar in Accessibility (or Display over other apps) first",
                             Toast.LENGTH_LONG,
                         ).show()
-                        TaskbarRecentsResolver.openOverlayPermissionSettings(context)
+                        TaskbarRecentsResolver.openAccessibilitySettings(context)
                     } else {
                         onUpdate { it.copy(taskbarEnabled = wantEnable) }
                     }

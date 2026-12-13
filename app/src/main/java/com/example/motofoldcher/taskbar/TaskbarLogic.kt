@@ -3,12 +3,14 @@ package com.rafyvitto.MotoFoldcher.taskbar
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.net.Uri
-import android.os.Build
 import android.os.Process
 import android.provider.Settings
+import android.view.Display
 import androidx.core.content.ContextCompat
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import kotlinx.coroutines.Dispatchers
@@ -16,18 +18,51 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
- * Instant, zero-polling tracker for whether MotoFoldcher's Home activity is currently
- * in the foreground so the floating Persistent Taskbar hides immediately on Home and
- * reappears immediately when switching into another app.
+ * Shared in-process state bridging MainActivity, TaskbarAccessibilityService, and
+ * PersistentTaskbarService for instant Home-screen hiding, foldable hardware state,
+ * and zero-latency real-time recent apps tracking.
  */
 object LauncherForegroundTracker {
     private val _isLauncherForeground = MutableStateFlow(true)
     val isLauncherForeground: StateFlow<Boolean> = _isLauncherForeground.asStateFlow()
 
+    private val _isAnyHomeLauncherForeground = MutableStateFlow(false)
+    val isAnyHomeLauncherForeground: StateFlow<Boolean> = _isAnyHomeLauncherForeground.asStateFlow()
+
+    private val _detectedFoldableHardware = MutableStateFlow(false)
+    val detectedFoldableHardware: StateFlow<Boolean> = _detectedFoldableHardware.asStateFlow()
+
+    private val _realtimeRecentPackages = MutableStateFlow<List<String>>(emptyList())
+    val realtimeRecentPackages: StateFlow<List<String>> = _realtimeRecentPackages.asStateFlow()
+
     fun setLauncherForeground(inForeground: Boolean) {
         _isLauncherForeground.value = inForeground
+        if (inForeground) {
+            _isAnyHomeLauncherForeground.value = true
+        } else if (!TaskbarAccessibilityService.isRunning) {
+            // In fallback overlay mode (no AccessibilityService), clear external-home flag immediately
+            // so leaving MotoFoldcher reveals the taskbar right away.
+            _isAnyHomeLauncherForeground.value = false
+        }
+    }
+
+    fun setAnyHomeLauncherForeground(inHome: Boolean) {
+        _isAnyHomeLauncherForeground.value = inHome
+    }
+
+    fun reportFoldableHardware(isFoldable: Boolean) {
+        if (isFoldable) {
+            _detectedFoldableHardware.value = true
+        }
+    }
+
+    fun recordRealtimeRecentPackage(packageName: String) {
+        if (packageName.isBlank()) return
+        val updated = (listOf(packageName) + _realtimeRecentPackages.value.filterNot { it == packageName }).take(16)
+        _realtimeRecentPackages.value = updated
     }
 }
 
@@ -40,8 +75,9 @@ object TaskbarRecentsResolver {
 
     /**
      * Pure deterministic visibility rule for the floating Persistent Taskbar overlay.
-     * - Never displays when disabled or while MotoFoldcher Home itself is in the foreground.
-     * - On foldables with [unfoldedOnly] enabled, displays only on the large unfolded display.
+     * - Never displays when disabled or while MotoFoldcher (or another Home launcher) is foreground.
+     * - On foldables (or any device that has seen an unfolded screen) with [unfoldedOnly] enabled,
+     *   displays ONLY on the large unfolded display and immediately hides on the outer cover screen.
      */
     fun shouldShowTaskbarOverlay(
         enabled: Boolean,
@@ -54,6 +90,53 @@ object TaskbarRecentsResolver {
         if (isLauncherForeground) return false
         if (isFoldableDevice && unfoldedOnly && !isLargeScreen) return false
         return true
+    }
+
+    /**
+     * Reads the live physical dimensions of [Display.DEFAULT_DISPLAY] using a fresh display context
+     * so fold/unfold transitions on Galaxy Z Fold devices update accurately inside Services
+     * (where `Service.resources` or `Service.windowManager` can otherwise report stale dimensions).
+     */
+    fun isLargeDisplayNow(context: Context): Boolean {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (display != null) {
+            val displayCtx = runCatching { context.createDisplayContext(display) }.getOrNull()
+            if (displayCtx != null) {
+                val cfg = displayCtx.resources.configuration
+                val metrics = displayCtx.resources.displayMetrics
+                val density = metrics.density.coerceAtLeast(1f)
+                val widthDp = (metrics.widthPixels / density).roundToInt()
+                val heightDp = (metrics.heightPixels / density).roundToInt()
+                val smallestDp = cfg.smallestScreenWidthDp.takeIf { it > 0 } ?: minOf(widthDp, heightDp)
+                // Fold 6 cover screen: ~320-360dp wide; unfolded inner screen: ~660-720dp wide.
+                // Clamshell Z Flip 5: ~384x880dp (smallestDp ~384dp).
+                return widthDp >= 580 && heightDp >= 480 && smallestDp >= 560
+            }
+        }
+        val cfg = context.resources.configuration
+        val sw = cfg.smallestScreenWidthDp.takeIf { it > 0 } ?: minOf(cfg.screenWidthDp, cfg.screenHeightDp)
+        return cfg.screenWidthDp >= 580 && cfg.screenHeightDp >= 480 && sw >= 560
+    }
+
+    /**
+     * Returns all installed `CATEGORY_HOME` launcher package names (including MotoFoldcher)
+     * so the floating taskbar stays hidden on Home screens even if another launcher is active.
+     */
+    fun queryHomeLauncherPackages(context: Context): Set<String> {
+        val result = HashSet<String>()
+        result.add(context.packageName)
+        runCatching {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val resolved = context.packageManager.queryIntentActivities(homeIntent, 0)
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName
+                if (!pkg.isNullOrBlank()) {
+                    result.add(pkg)
+                }
+            }
+        }
+        return result
     }
 
     /**
@@ -131,7 +214,6 @@ object TaskbarRecentsResolver {
         val now = System.currentTimeMillis()
         val latestTimestampByPkg = HashMap<String, Long>()
 
-        // 1. High-precision recent foreground events over the last 30 minutes
         runCatching {
             val events = usm.queryEvents(now - 30L * 60L * 1000L, now)
             val event = UsageEvents.Event()
@@ -149,7 +231,6 @@ object TaskbarRecentsResolver {
             }
         }
 
-        // 2. Broader 24-hour usage stats fallback so the recents row is always populated
         runCatching {
             val stats = usm.queryUsageStats(
                 UsageStatsManager.INTERVAL_DAILY,
@@ -175,22 +256,31 @@ object TaskbarRecentsResolver {
     fun hasOverlayPermission(context: Context): Boolean =
         Settings.canDrawOverlays(context)
 
+    fun isAccessibilityTaskbarEnabled(context: Context): Boolean {
+        if (TaskbarAccessibilityService.isRunning) return true
+        val expectedComponent = ComponentName(context, TaskbarAccessibilityService::class.java)
+        val enabledServices = runCatching {
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            )
+        }.getOrNull().orEmpty()
+        return enabledServices.split(':').any { entry ->
+            val cn = ComponentName.unflattenFromString(entry)
+            cn == expectedComponent
+        }
+    }
+
+    fun hasAnyTaskbarPermission(context: Context): Boolean =
+        isAccessibilityTaskbarEnabled(context) || hasOverlayPermission(context)
+
     fun hasUsageStatsPermission(context: Context): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            appOps.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName,
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            appOps.checkOpNoThrow(
-                AppOpsManager.OPSTR_GET_USAGE_STATS,
-                Process.myUid(),
-                context.packageName,
-            )
-        }
+        val mode = appOps.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName,
+        )
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
@@ -210,6 +300,13 @@ object TaskbarRecentsResolver {
         }
     }
 
+    fun openAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     fun openUsageAccessSettings(context: Context) {
         val targeted = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
             data = Uri.parse("package:${context.packageName}")
@@ -227,10 +324,15 @@ object TaskbarRecentsResolver {
 
 object PersistentTaskbarController {
     fun syncServiceState(context: Context, settings: LauncherSettings) {
-        val shouldRun = settings.taskbarEnabled && TaskbarRecentsResolver.hasOverlayPermission(context)
+        // When TaskbarAccessibilityService is active, it hosts the superior TYPE_ACCESSIBILITY_OVERLAY
+        // directly (works inside Phone Settings & needs no foreground service notification!).
+        val accessibilityActive = TaskbarAccessibilityService.isRunning
+        val shouldRunFallbackService = settings.taskbarEnabled &&
+            !accessibilityActive &&
+            TaskbarRecentsResolver.hasOverlayPermission(context)
+
         val intent = Intent(context, PersistentTaskbarService::class.java)
-        if (shouldRun) {
-            // Avoid spamming startForegroundService() when the service is already alive
+        if (shouldRunFallbackService) {
             if (PersistentTaskbarService.isRunning) return
             runCatching {
                 ContextCompat.startForegroundService(context, intent)

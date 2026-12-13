@@ -1070,6 +1070,9 @@ fun ExpressiveFoldableHome(
     val latestOpenFolderOpen by rememberUpdatedState(openFolderId != null)
     val isFoldableDevice = screenState.supportsBookFoldLayout ||
         (hingeAngleState.hasSensor && !screenState.isClamshellFlip)
+    LaunchedEffect(isFoldableDevice) {
+        LauncherForegroundTracker.reportFoldableHardware(isFoldableDevice)
+    }
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
