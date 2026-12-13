@@ -2,6 +2,7 @@ package com.rafyvitto.MotoFoldcher.fold
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -10,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 val Context.launcherDataStore by preferencesDataStore(name = "lawnchair_fold_prefs")
@@ -960,6 +963,26 @@ internal fun decodeStringMap(encoded: String?): Map<String, String> {
 
 fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flow<LauncherSettings> {
     return launcherDataStore.data.map { prefs ->
+        parseLauncherSettings(prefs, defaultInstalledPackages)
+    }
+}
+
+/**
+ * Observes [LauncherSettings] using a stable single Flow combined with [defaultInstalledPackagesFlow]
+ * so app installs/updates/resumes never tear down the DataStore collector or reset settings to null.
+ */
+fun Context.observeLauncherSettings(
+    defaultInstalledPackagesFlow: StateFlow<List<String>>,
+): Flow<LauncherSettings> {
+    return combine(launcherDataStore.data, defaultInstalledPackagesFlow) { prefs, defaults ->
+        parseLauncherSettings(prefs, defaults)
+    }
+}
+
+private fun parseLauncherSettings(
+    prefs: Preferences,
+    defaultInstalledPackages: List<String>,
+): LauncherSettings {
         val legacyDockSet = prefs[PrefKeys.DOCK_PACKAGES]
         val rawDockOrder = prefs[PrefKeys.DOCK_ORDER]
         val effectiveDock = when {
@@ -991,7 +1014,7 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             unfoldedPerPage,
         )
 
-        LauncherSettings(
+        return LauncherSettings(
             coverColumns = coverCols,
             unfoldedColumns = unfoldedCols,
             iconSizeDp = prefs[PrefKeys.ICON_SIZE] ?: 54f,
@@ -1081,7 +1104,6 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             homeFolders = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS]),
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
         )
-    }
 }
 
 suspend fun Context.updateLauncherSettings(

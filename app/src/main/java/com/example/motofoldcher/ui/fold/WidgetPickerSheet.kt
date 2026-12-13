@@ -11,11 +11,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.LruCache
+import android.util.SizeF
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.RemoteViews
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,6 +85,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -173,6 +179,47 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onDragFinish: ((wasDragged: Boolean) -> Unit)? = null
     var allowInterceptLongPress: Boolean = true
     var blockChildTouches: Boolean = false
+    var callbackOwner: Any? = null
+
+    private var hasRenderedContent: Boolean = false
+
+    override fun updateAppWidget(remoteViews: RemoteViews?) {
+        // Guard against transient null RemoteViews updates wiping already-rendered live content
+        // with an empty/transparent initialLayout (a common cause of widgets going blank randomly).
+        if (remoteViews == null && hasRenderedContent && !isContentBlank()) {
+            return
+        }
+        super.updateAppWidget(remoteViews)
+        if (remoteViews != null && !isContentBlank()) {
+            hasRenderedContent = true
+        }
+    }
+
+    fun isContentBlank(): Boolean {
+        if (childCount == 0) return true
+        val first = getChildAt(0) ?: return true
+        if (first.visibility != VISIBLE) return true
+        if (first is ViewGroup && first.childCount == 0 && first.background == null) return true
+        return false
+    }
+
+    fun clearCallbacksIfOwner(owner: Any) {
+        if (callbackOwner === owner) {
+            onLongPressHaptic = null
+            onDragStart = null
+            onDragMove = null
+            onDragFinish = null
+            callbackOwner = null
+        }
+    }
+
+    fun clearAllCallbacks() {
+        onLongPressHaptic = null
+        onDragStart = null
+        onDragMove = null
+        onDragFinish = null
+        callbackOwner = null
+    }
 
     private val longPressRunnable = Runnable {
         if (!allowInterceptLongPress || blockChildTouches || touchCancelledOrMoved || !isAttachedToWindow) {
@@ -351,37 +398,206 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 class LauncherAppWidgetHost(
     context: Context,
     hostId: Int,
+    private val onProvidersChangedCallback: () -> Unit = {},
+    private val onProviderChangedCallback: (Int, AppWidgetProviderInfo?) -> Unit = { _, _ -> },
 ) : AppWidgetHost(context, hostId) {
     override fun onCreateView(
         context: Context,
         appWidgetId: Int,
         appWidget: AppWidgetProviderInfo?,
     ): AppWidgetHostView = LauncherAppWidgetHostView(context)
+
+    override fun onProvidersChanged() {
+        super.onProvidersChanged()
+        onProvidersChangedCallback()
+    }
+
+    override fun onProviderChanged(appWidgetId: Int, appWidget: AppWidgetProviderInfo) {
+        super.onProviderChanged(appWidgetId, appWidget)
+        onProviderChangedCallback(appWidgetId, appWidget)
+    }
 }
 
 @Stable
 class LauncherWidgetController(context: Context) {
+    private val hostContext = context
     private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
     val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(appContext)
-    val appWidgetHost: AppWidgetHost = LauncherAppWidgetHost(appContext, LAUNCHER_APPWIDGET_HOST_ID)
+
+    private val hostViewCache = HashMap<Int, AppWidgetHostView>()
+    private val lastSentSizeCache = HashMap<Int, Triple<Int, Int, Int>>()
+    private val widgetEpochs = mutableStateMapOf<Int, Int>()
+
+    @Volatile
+    private var isListening: Boolean = false
+
+    val appWidgetHost: AppWidgetHost = LauncherAppWidgetHost(
+        context = appContext,
+        hostId = LAUNCHER_APPWIDGET_HOST_ID,
+        onProvidersChangedCallback = {
+            cachedWidgetGroups = emptyList()
+            mainHandler.post { recoverBlankWidgetsIfNeeded() }
+        },
+        onProviderChangedCallback = { appWidgetId, newInfo ->
+            mainHandler.post {
+                val cached = hostViewCache[appWidgetId]
+                val isBlank = cached == null ||
+                    ((cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: (cached.childCount == 0)) ||
+                    (newInfo != null && cached.appWidgetInfo?.provider != newInfo.provider)
+                if (isBlank) {
+                    val old = hostViewCache.remove(appWidgetId)
+                    (old?.parent as? ViewGroup)?.removeView(old)
+                    lastSentSizeCache.remove(appWidgetId)
+                    bumpWidgetEpoch(appWidgetId)
+                }
+            }
+        },
+    )
+
+    fun widgetEpoch(appWidgetId: Int): Int = widgetEpochs[appWidgetId] ?: 0
+
+    private fun bumpWidgetEpoch(appWidgetId: Int) {
+        widgetEpochs[appWidgetId] = (widgetEpochs[appWidgetId] ?: 0) + 1
+    }
 
     fun startListening() {
+        if (isListening) return
         try {
             appWidgetHost.startListening()
+            isListening = true
         } catch (_: Exception) {
+            // Recover cleanly from TransactionTooLargeException / DeadObjectException so future retries run
+            isListening = false
         }
     }
 
     fun stopListening() {
+        if (!isListening) return
         try {
             appWidgetHost.stopListening()
         } catch (_: Exception) {
+        } finally {
+            isListening = false
         }
+    }
+
+    fun getOrCreateHostView(
+        appWidgetId: Int,
+        providerInfo: AppWidgetProviderInfo,
+    ): AppWidgetHostView {
+        if (!isListening) {
+            startListening()
+        }
+        val cached = hostViewCache[appWidgetId]
+        val cachedBlank = (cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: ((cached?.childCount ?: 0) == 0)
+        if (cached != null &&
+            cached.appWidgetInfo?.provider == providerInfo.provider &&
+            !cachedBlank
+        ) {
+            (cached.parent as? ViewGroup)?.removeView(cached)
+            return cached
+        }
+        if (cached != null) {
+            (cached as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+            (cached.parent as? ViewGroup)?.removeView(cached)
+            hostViewCache.remove(appWidgetId)
+        }
+        val created = runCatching {
+            // AppWidgetHost.createView() already calls setAppWidget() and fetches/applies
+            // the latest RemoteViews; avoid a redundant second setAppWidget() call.
+            appWidgetHost.createView(hostContext, appWidgetId, providerInfo)
+        }.getOrElse {
+            LauncherAppWidgetHostView(hostContext).apply {
+                setAppWidget(appWidgetId, providerInfo)
+            }
+        }
+        hostViewCache[appWidgetId] = created
+        lastSentSizeCache.remove(appWidgetId)
+        return created
+    }
+
+    fun updateHostViewSizeIfNeeded(
+        hostView: AppWidgetHostView,
+        appWidgetId: Int,
+        widthDp: Int,
+        heightDp: Int,
+        configVersion: Int,
+    ) {
+        if (appWidgetId <= 0 || widthDp < 32 || heightDp < 32) return
+        val sizeKey = Triple(widthDp, heightDp, configVersion)
+        if (lastSentSizeCache[appWidgetId] == sizeKey) return
+        lastSentSizeCache[appWidgetId] = sizeKey
+        runCatching {
+            val existingOpts = runCatching { appWidgetManager.getAppWidgetOptions(appWidgetId) }
+                .getOrNull()
+                ?.let { Bundle(it) }
+                ?: Bundle()
+            existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
+            existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp)
+            existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp)
+            existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, heightDp)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                hostView.updateAppWidgetSize(
+                    existingOpts,
+                    listOf(SizeF(widthDp.toFloat(), heightDp.toFloat())),
+                )
+            } else {
+                hostView.updateAppWidgetOptions(existingOpts)
+            }
+        }
+    }
+
+    fun recoverBlankWidgetsIfNeeded() {
+        if (!isListening) {
+            startListening()
+        }
+        val blankIds = mutableListOf<Int>()
+        for ((id, view) in hostViewCache.entries) {
+            val isBlank = (view as? LauncherAppWidgetHostView)?.isContentBlank() ?: (view.childCount == 0)
+            if (isBlank && appWidgetManager.getAppWidgetInfo(id) != null) {
+                blankIds.add(id)
+            }
+        }
+        for (id in blankIds) {
+            val old = hostViewCache.remove(id)
+            (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+            (old?.parent as? ViewGroup)?.removeView(old)
+            lastSentSizeCache.remove(id)
+            bumpWidgetEpoch(id)
+        }
+    }
+
+    fun invalidateWidgetAfterConfigure(appWidgetId: Int) {
+        lastSentSizeCache.remove(appWidgetId)
+        val cached = hostViewCache[appWidgetId]
+        val isBlank = cached == null ||
+            ((cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: (cached.childCount == 0))
+        if (isBlank) {
+            val old = hostViewCache.remove(appWidgetId)
+            (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+            (old?.parent as? ViewGroup)?.removeView(old)
+            bumpWidgetEpoch(appWidgetId)
+        }
+    }
+
+    fun clearCache() {
+        for (view in hostViewCache.values) {
+            (view as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+            (view.parent as? ViewGroup)?.removeView(view)
+        }
+        hostViewCache.clear()
+        lastSentSizeCache.clear()
     }
 
     fun allocateId(): Int = appWidgetHost.allocateAppWidgetId()
 
     fun deleteId(appWidgetId: Int) {
+        val old = hostViewCache.remove(appWidgetId)
+        (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+        (old?.parent as? ViewGroup)?.removeView(old)
+        lastSentSizeCache.remove(appWidgetId)
+        widgetEpochs.remove(appWidgetId)
         try {
             appWidgetHost.deleteAppWidgetId(appWidgetId)
         } catch (_: Exception) {
@@ -493,8 +709,7 @@ fun rememberLauncherWidgetController(): LauncherWidgetController {
     DisposableEffect(lifecycleOwner, controller) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> controller.startListening()
-                Lifecycle.Event.ON_STOP -> controller.stopListening()
+                Lifecycle.Event.ON_START -> controller.recoverBlankWidgetsIfNeeded()
                 else -> Unit
             }
         }
@@ -505,6 +720,7 @@ fun rememberLauncherWidgetController(): LauncherWidgetController {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             controller.stopListening()
+            controller.clearCache()
         }
     }
     return controller
@@ -707,7 +923,7 @@ fun HostedWidgetCard(
     var dragPreviewHeightPx by remember(entry.appWidgetId, isResizing) { mutableFloatStateOf(0f) }
     var previewCols by remember(entry.appWidgetId, committedCols, isResizing) { mutableIntStateOf(committedCols) }
     var previewRows by remember(entry.appWidgetId, committedRows, isResizing) { mutableIntStateOf(committedRows) }
-    var lastSentOptionsKey by remember(entry.appWidgetId) { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+    val callbackOwnerToken = remember(entry.appWidgetId) { Any() }
 
     val shape = RoundedCornerShape(widgetCornerRadiusDp.coerceIn(0f, 32f).dp)
     val outerPad = widgetPaddingDp.coerceIn(0f, 16f).dp
@@ -822,84 +1038,80 @@ fun HostedWidgetCard(
                     ) {
                         if (providerInfo != null) {
                             val widthDpInt = committedWidthDp.value.roundToInt().coerceAtLeast(72)
-                            AndroidView(
-                                factory = { ctx ->
-                                    runCatching {
-                                        controller.appWidgetHost.createView(ctx, entry.appWidgetId, providerInfo).apply {
-                                            setAppWidget(entry.appWidgetId, providerInfo)
-                                        }
-                                    }.getOrElse { LauncherAppWidgetHostView(ctx) }
-                                },
-                                update = { hostView: AppWidgetHostView ->
-                                    val optionsKey = Triple(widthDpInt, committedHeightDp, widgetConfigVersion)
-                                    if (lastSentOptionsKey != optionsKey && entry.appWidgetId > 0) {
-                                        lastSentOptionsKey = optionsKey
-                                        runCatching {
-                                            val opts = Bundle().apply {
-                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDpInt)
-                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDpInt)
-                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, committedHeightDp)
-                                                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, committedHeightDp)
-                                                putInt("motofoldcher_cfg_ver", widgetConfigVersion)
-                                            }
-                                            hostView.updateAppWidgetOptions(opts)
-                                        }
-                                    }
-                                    (hostView as? LauncherAppWidgetHostView)?.apply {
-                                        allowInterceptLongPress = !latestIsResizing
-                                        blockChildTouches = latestIsResizing
-                                        onLongPressHaptic = {
-                                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
-                                            if (latestDragHaptics) {
-                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            }
-                                            if (!latestAllowMove && latestAllowResize) {
-                                                latestOnStartResize()
-                                            }
-                                        }
-                                        onDragStart = { startWindowPos ->
-                                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
-                                            if (latestAllowMove && !latestIsResizing) {
-                                                dragState.startWidgetDrag(
-                                                    widgetId = entry.appWidgetId,
-                                                    label = displayLabel,
-                                                    unfolded = latestUnfoldedSplit,
-                                                    startPosInRoot = startWindowPos,
-                                                    spanCols = committedCols,
-                                                    spanRows = committedRows,
-                                                )
-                                            }
-                                        }
-                                        onDragMove = null
-                                        onDragFinish = { wasDragged ->
-                                            dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
-                                            if (!wasDragged) {
-                                                if (dragState.draggingWidgetId == entry.appWidgetId) {
-                                                    dragState.clear()
-                                                }
-                                                latestOnStartResize()
-                                            } else if (dragState.draggingWidgetId == entry.appWidgetId) {
-                                                val toRemove = dragState.hoveredOverRemove
-                                                val dropPane = dragState.hoveredPaneIndex
-                                                val dropX = dragState.hoveredWidgetXFraction
-                                                val dropY = dragState.hoveredWidgetYFraction
-                                                dragState.clear()
-                                                if (toRemove) {
-                                                    controller.deleteId(entry.appWidgetId)
-                                                    latestOnRemove()
-                                                    Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    latestOnDropWidget(entry.appWidgetId, dropPane, dropX, dropY)
-                                                }
+                            val viewEpoch = controller.widgetEpoch(entry.appWidgetId)
+                            key(entry.appWidgetId, viewEpoch) {
+                                AndroidView(
+                                    factory = { _ ->
+                                        controller.getOrCreateHostView(entry.appWidgetId, providerInfo)
+                                    },
+                                    update = { hostView: AppWidgetHostView ->
+                                        controller.updateHostViewSizeIfNeeded(
+                                            hostView = hostView,
+                                            appWidgetId = entry.appWidgetId,
+                                            widthDp = widthDpInt,
+                                            heightDp = committedHeightDp,
+                                            configVersion = widgetConfigVersion,
+                                        )
+                                        (hostView as? LauncherAppWidgetHostView)?.apply {
+                                            callbackOwner = callbackOwnerToken
+                                            allowInterceptLongPress = !latestIsResizing
+                                            blockChildTouches = latestIsResizing
+                                            onLongPressHaptic = {
+                                                dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                                                 if (latestDragHaptics) {
-                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                                if (!latestAllowMove && latestAllowResize) {
+                                                    latestOnStartResize()
+                                                }
+                                            }
+                                            onDragStart = { startWindowPos ->
+                                                dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
+                                                if (latestAllowMove && !latestIsResizing) {
+                                                    dragState.startWidgetDrag(
+                                                        widgetId = entry.appWidgetId,
+                                                        label = displayLabel,
+                                                        unfolded = latestUnfoldedSplit,
+                                                        startPosInRoot = startWindowPos,
+                                                        spanCols = committedCols,
+                                                        spanRows = committedRows,
+                                                    )
+                                                }
+                                            }
+                                            onDragMove = null
+                                            onDragFinish = { wasDragged ->
+                                                dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
+                                                if (!wasDragged) {
+                                                    if (dragState.draggingWidgetId == entry.appWidgetId) {
+                                                        dragState.clear()
+                                                    }
+                                                    latestOnStartResize()
+                                                } else if (dragState.draggingWidgetId == entry.appWidgetId) {
+                                                    val toRemove = dragState.hoveredOverRemove
+                                                    val dropPane = dragState.hoveredPaneIndex
+                                                    val dropX = dragState.hoveredWidgetXFraction
+                                                    val dropY = dragState.hoveredWidgetYFraction
+                                                    dragState.clear()
+                                                    if (toRemove) {
+                                                        controller.deleteId(entry.appWidgetId)
+                                                        latestOnRemove()
+                                                        Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        latestOnDropWidget(entry.appWidgetId, dropPane, dropX, dropY)
+                                                    }
+                                                    if (latestDragHaptics) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                                    },
+                                    onRelease = { hostView ->
+                                        (hostView as? LauncherAppWidgetHostView)?.clearCallbacksIfOwner(callbackOwnerToken)
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
                         } else {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f),

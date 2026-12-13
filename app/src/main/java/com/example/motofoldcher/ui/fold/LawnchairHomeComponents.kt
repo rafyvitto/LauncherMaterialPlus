@@ -8,8 +8,10 @@ import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -1851,6 +1853,9 @@ private fun FreeWidgetLayer(
         pageIndex == dragState.resolveDropPage(isSplitPages = isUnfoldedSplit, paneIdx = dragState.hoveredPaneIndex) &&
         (!isUnfoldedSplit || paneIndex == dragState.hoveredPaneIndex)
     if (widgets.isEmpty() && !isWidgetDropTarget) return
+    // Wait until this pane has been measured before mounting widgets or offset animations;
+    // avoids frame-1 IntSize.Zero -> final height slide-in jumps and bogus initial size IPC.
+    if (paneSize.width <= 0 || paneSize.height <= 0) return
     val density = LocalDensity.current
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxGridRows.coerceAtLeast(2)
@@ -1968,14 +1973,40 @@ private fun FreeWidgetLayer(
             val isDraggingThis = dragState.draggingWidgetId == widget.appWidgetId
 
             key(widget.appWidgetId) {
-                val animatedWidgetOffset by animateIntOffsetAsState(
-                    targetValue = IntOffset(placed.offsetXPx, placed.offsetYPx),
-                    animationSpec = spring(dampingRatio = 0.80f, stiffness = 500f),
-                    label = "WidgetSnapOffset",
-                )
+                val targetOffset = IntOffset(placed.offsetXPx, placed.offsetYPx)
+                val logicalPlacement = remember(
+                    widget.offsetXFraction,
+                    widget.offsetYFraction,
+                    widget.spanCols,
+                    widget.spanRows,
+                    widget.placeAtBottom,
+                ) {
+                    listOf(
+                        widget.offsetXFraction,
+                        widget.offsetYFraction,
+                        widget.spanCols,
+                        widget.spanRows,
+                        widget.placeAtBottom,
+                    )
+                }
+                val offsetAnimatable = remember(widget.appWidgetId) {
+                    Animatable(targetOffset, IntOffset.VectorConverter)
+                }
+                var lastLogicalPlacement by remember(widget.appWidgetId) { mutableStateOf(logicalPlacement) }
+                LaunchedEffect(targetOffset, logicalPlacement) {
+                    if (lastLogicalPlacement != logicalPlacement) {
+                        lastLogicalPlacement = logicalPlacement
+                        offsetAnimatable.animateTo(
+                            targetValue = targetOffset,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 500f),
+                        )
+                    } else if (offsetAnimatable.value != targetOffset) {
+                        offsetAnimatable.snapTo(targetOffset)
+                    }
+                }
                 Box(
                     modifier = Modifier
-                        .offset { animatedWidgetOffset }
+                        .offset { offsetAnimatable.value }
                         .zIndex(if (isResizingThis) 10f else 2f)
                         .graphicsLayer { alpha = if (isDraggingThis) 0.26f else 1f },
                 ) {

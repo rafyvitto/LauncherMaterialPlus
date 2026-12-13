@@ -117,16 +117,17 @@ import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairOverviewActions
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairQsbBar
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
+import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
 import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
-import com.rafyvitto.MotoFoldcher.ui.fold.rememberLauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -140,6 +141,12 @@ class MainActivity : ComponentActivity() {
     private var widgetConfigVersion by mutableIntStateOf(0)
     private var appsRefreshSignal by mutableIntStateOf(0)
     private var wallpaperSyncSignal by mutableIntStateOf(0)
+    private var configuringWidgetId: Int = -1
+    private lateinit var widgetController: LauncherWidgetController
+
+    fun markConfiguringWidget(appWidgetId: Int) {
+        configuringWidgetId = appWidgetId
+    }
 
     private var launcherAppsService: LauncherApps? = null
     private val launcherAppsCallback = object : LauncherApps.Callback() {
@@ -185,6 +192,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (::widgetController.isInitialized) {
+            widgetController.recoverBlankWidgetsIfNeeded()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         appsRefreshSignal++
@@ -200,6 +214,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
+        if (::widgetController.isInitialized) {
+            widgetController.stopListening()
+            widgetController.clearCache()
+        }
         super.onDestroy()
     }
 
@@ -207,28 +225,37 @@ class MainActivity : ComponentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_CODE_CONFIGURE_WIDGET && resultCode == RESULT_OK) {
+            if (configuringWidgetId > 0 && ::widgetController.isInitialized) {
+                widgetController.invalidateWidgetAfterConfigure(configuringWidgetId)
+            }
             widgetConfigVersion++
         }
+        configuringWidgetId = -1
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        widgetController = LauncherWidgetController(this).also { it.startListening() }
         launcherAppsService = getSystemService(LauncherApps::class.java)
         runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
 
         setContent {
             val context = LocalContext.current
             var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
+            val defaultPackagesFlow = remember { MutableStateFlow<List<String>>(emptyList()) }
 
             LaunchedEffect(appsRefreshSignal) {
-                installedApps = AppIconCache.loadInstalledAppsFast(context)
+                val loaded = AppIconCache.loadInstalledAppsFast(context)
+                installedApps = loaded
+                defaultPackagesFlow.value = loaded.map { it.packageName }
             }
 
-            val defaultPackages = remember(installedApps) { installedApps.map { it.packageName } }
-            val loadedSettings by remember(context, defaultPackages) {
-                context.observeLauncherSettings(defaultPackages)
+            // Stable single DataStore Flow combined with defaultPackagesFlow so background app updates
+            // or onResume() NEVER reset loadedSettings to null or tear down the launcher UI / widgets!
+            val loadedSettings by remember(context) {
+                context.observeLauncherSettings(defaultPackagesFlow)
             }.collectAsState(initial = null)
             val settings = loadedSettings ?: return@setContent
 
@@ -277,6 +304,7 @@ class MainActivity : ComponentActivity() {
                     ExpressiveFoldableHome(
                         apps = installedApps,
                         settings = settings,
+                        widgetController = widgetController,
                         homeReturnSignal = homeReturnSignal,
                         widgetConfigVersion = widgetConfigVersion,
                         wallpaperSyncSignal = wallpaperSyncSignal,
@@ -302,6 +330,7 @@ class MainActivity : ComponentActivity() {
 fun ExpressiveFoldableHome(
     apps: List<AppInfo>,
     settings: LauncherSettings,
+    widgetController: LauncherWidgetController,
     homeReturnSignal: Int,
     widgetConfigVersion: Int = 0,
     wallpaperSyncSignal: Int = 0,
@@ -325,7 +354,6 @@ fun ExpressiveFoldableHome(
         replayTrigger = replayTrigger,
     )
 
-    val widgetController = rememberLauncherWidgetController()
     val dragState = remember { HomeDragState() }
     var activeHomePage by remember { mutableIntStateOf(0) }
     var isDrawerOpen by remember { mutableStateOf(false) }
@@ -437,6 +465,7 @@ fun ExpressiveFoldableHome(
     val configureWidget: (Int) -> Unit = { appWidgetId ->
         val activity = context as? Activity
         if (activity != null) {
+            (activity as? MainActivity)?.markConfiguringWidget(appWidgetId)
             try {
                 val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     ActivityOptions.makeBasic()
@@ -516,7 +545,9 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    BackHandler(enabled = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || openFolderId != null || editingAppIcon != null || editingFolderId != null) {
+    // Always consume Back on a HOME launcher so Android never calls MainActivity.finish()
+    // and recreates the Home activity (which caused widgets to flash/re-animate on back gesture).
+    BackHandler(enabled = true) {
         when {
             editingAppIcon != null -> editingAppIcon = null
             editingFolderId != null -> editingFolderId = null
@@ -526,6 +557,8 @@ fun ExpressiveFoldableHome(
             isWidgetPickerOpen -> isWidgetPickerOpen = false
             isDrawerOpen -> isDrawerOpen = false
             isOverviewMode -> isOverviewMode = false
+            isSettingsOpen -> isSettingsOpen = false
+            else -> Unit
         }
     }
 
