@@ -2,6 +2,23 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.3.1] - 2026-12-13
+
+Refines the App Drawer into a sleek rounded frosted top sheet with a transparent floating search bar, adds 1:1 finger-following swipe-up/swipe-down drawer tracking, fixes the App Drawer background opacity slider, and adds configurable spacing between homescreen widgets.
+
+### New Features & UI Improvements
+- **Frosted App Drawer Top Sheet & Transparent Floating Search Bar**:
+  - Applied the same milky **Frosted Glass** widget card backdrop (`frostedVeil`) to the App Drawer, starting cleanly below the status bar with `28dp` rounded top corners and a centered sleek drag handle pill.
+  - Floated the semi-transparent capsule search bar directly over the full-height scrolling app grid (with Suggested Apps inside the scroll flow) so app icons glide smoothly underneath and remain clearly visible while scrolling.
+- **Interactive 1:1 Finger-Following Swipe-Up & Swipe-Down App Drawer**:
+  - Replaced snap-only drawer opening with continuous GPU-driven `drawerProgress` tracking—swipe up from Home and hold the drawer at any height under your finger (or pull down from the drawer handle / top overscroll), with smooth spring velocity + position snapping and synchronized Home depth zoom.
+- **Configurable Space Between Homescreen Widgets**:
+  - Added a **"Space between widgets"** slider (`0–28 dp`, default `10 dp`) alongside expanded **"Widget outer padding"** (`0–20 dp`) under **Settings → Home & Search Bar → Widgets**, ensuring stacked and side-by-side widgets always keep crisp breathing room and synced resize collision bounds.
+
+### Bug Fixes
+- **Fixed App Drawer Background Opacity Slider**: Wired `drawerBackgroundAlpha` (`5%–100%`) directly across all non-transparent drawer styles (**Frosted Glass**, **Liquid Glass**, **Match Theme**, **Solid**, and custom tints) in both the main App Drawer and the Floating Taskbar's in-app App Drawer, with automatic high-contrast text at low opacity.
+- Verified with **30 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.3.0] - 2026-12-13
 
 Adds the new **Frosted Glass** launcher design system, fixes **Independent** foldable outer/inner screen isolation, hardens **Floating Taskbar** lock screen & inner Home screen visibility, and resolves widget live updates and resizing issues.
