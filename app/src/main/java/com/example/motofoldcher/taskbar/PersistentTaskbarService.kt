@@ -16,6 +16,7 @@ import android.os.UserHandle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
@@ -143,6 +144,10 @@ class PersistentTaskbarService :
     companion object {
         private const val CHANNEL_ID = "motofoldcher_persistent_taskbar"
         private const val NOTIFICATION_ID = 4201
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
 
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -183,6 +188,7 @@ class PersistentTaskbarService :
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
@@ -204,15 +210,18 @@ class PersistentTaskbarService :
         runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
 
         refreshInstalledApps()
-        attachBarWindow()
         observeReactiveState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android 12-16 requires startForeground() to be satisfied on every startForegroundService()
+        // delivery; calling it here guarantees the system never kills the service after 5 seconds.
+        startSilentForeground()
         if (!TaskbarRecentsResolver.hasOverlayPermission(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
+        updateScreenMetrics(resources.configuration)
         return START_STICKY
     }
 
@@ -222,6 +231,7 @@ class PersistentTaskbarService :
     }
 
     override fun onDestroy() {
+        isRunning = false
         runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
         detachDrawerWindow()
         detachBarWindow()
@@ -281,11 +291,16 @@ class PersistentTaskbarService :
     }
 
     private fun updateScreenMetrics(config: Configuration) {
-        val widthDp = config.screenWidthDp
-        val heightDp = config.screenHeightDp
-        // Match FoldPosture classification: unfolded book-style foldables & tablets are >= 600dp wide
-        // (while tall clamshell flip devices like Z Flip 5 are < 500dp wide).
-        isLargeScreenFlow.value = widthDp >= 600 && minOf(widthDp, heightDp) >= 520
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val (widthDp, heightDp) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.currentWindowMetrics.bounds
+            ((bounds.width() / density).roundToInt()) to ((bounds.height() / density).roundToInt())
+        } else {
+            config.screenWidthDp to config.screenHeightDp
+        }
+        // Match FoldPosture classification using live WindowMetrics so Fold cover vs inner display
+        // updates reliably even inside a background Service (and excludes tall Z Flip screens).
+        isLargeScreenFlow.value = widthDp >= 580 && heightDp >= 480
     }
 
     private fun refreshInstalledApps() {
@@ -319,6 +334,7 @@ class PersistentTaskbarService :
 
         // Compute overlay visibility reactively from settings, foreground state, and screen posture
         serviceScope.launch {
+            var lastDisplayMode: TaskbarDisplayMode? = null
             combine(
                 settingsFlow,
                 LauncherForegroundTracker.isLauncherForeground,
@@ -336,18 +352,23 @@ class PersistentTaskbarService :
                 )
             }.collect { (settings, visible) ->
                 val wasVisible = isBarVisibleFlow.value
+                val modeChanged = lastDisplayMode != null && lastDisplayMode != settings.taskbarDisplayMode
+                lastDisplayMode = settings.taskbarDisplayMode
                 isBarVisibleFlow.value = visible
-                barComposeView?.visibility = if (visible) View.VISIBLE else View.GONE
                 if (!visible) {
                     isDrawerOpenFlow.value = false
                     detachDrawerWindow()
+                    detachBarWindow()
                     if (settings.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE) {
                         isExpandedFlow.value = false
                     }
                 } else {
-                    if (!wasVisible) {
+                    updateScreenMetrics(resources.configuration)
+                    if (!wasVisible || modeChanged) {
                         isExpandedFlow.value = settings.taskbarDisplayMode == TaskbarDisplayMode.ALWAYS_VISIBLE
                     }
+                    attachBarWindow()
+                    updateBarOffset(settings.taskbarBottomOffsetDp)
                     refreshUsageRecents()
                 }
             }
@@ -389,19 +410,29 @@ class PersistentTaskbarService :
     }
 
     private fun attachBarWindow() {
-        if (barComposeView != null) return
+        if (barComposeView != null) {
+            barComposeView?.visibility = View.VISIBLE
+            return
+        }
         val initialOffsetPx = (settingsFlow.value.taskbarBottomOffsetDp * resources.displayMetrics.density).roundToInt()
+        // Do NOT set FLAG_LAYOUT_IN_SCREEN here: letting WindowManager fit navigationBars() + ime()
+        // keeps the floating taskbar & handle cleanly ABOVE Samsung's 3-button nav bar, gesture pill,
+        // and on-screen keyboard instead of getting hidden underneath the nav bar!
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = initialOffsetPx
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = WindowInsets.Type.navigationBars() or
+                    WindowInsets.Type.statusBars() or
+                    WindowInsets.Type.ime()
+            }
         }
 
         val composeView = ComposeView(this).apply {
@@ -409,7 +440,6 @@ class PersistentTaskbarService :
             setViewTreeViewModelStoreOwner(this@PersistentTaskbarService)
             setViewTreeSavedStateRegistryOwner(this@PersistentTaskbarService)
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            visibility = View.GONE
             setContent {
                 TaskbarThemedRoot(
                     settingsFlow = settingsFlow,
@@ -424,6 +454,13 @@ class PersistentTaskbarService :
                         onExpandChanged = { expanded ->
                             isExpandedFlow.value = expanded
                             if (expanded) refreshUsageRecents()
+                            barComposeView?.let { v ->
+                                barParams?.let { p ->
+                                    if (v.isAttachedToWindow) {
+                                        runCatching { windowManager.updateViewLayout(v, p) }
+                                    }
+                                }
+                            }
                         },
                         onToggleDrawer = {
                             isDrawerOpenFlow.value = !isDrawerOpenFlow.value

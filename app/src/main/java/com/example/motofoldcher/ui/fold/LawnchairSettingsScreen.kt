@@ -2354,7 +2354,7 @@ private fun TaskbarSettingsContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                    text = "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer overlay even when you leave MotoFoldcher. Because Android reserves system nav-bar insets only for stock SystemUI, Auto-hide handle mode is recommended so it never blocks buttons inside other apps.",
+                    text = "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer overlay cleanly above the navigation bar whenever you use other apps. Note: Android's security policy automatically hides third-party overlays on protected System Settings / permission screens; test over apps like Chrome, WhatsApp, YouTube, or Play Store.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
                 )

@@ -230,13 +230,17 @@ object PersistentTaskbarController {
         val shouldRun = settings.taskbarEnabled && TaskbarRecentsResolver.hasOverlayPermission(context)
         val intent = Intent(context, PersistentTaskbarService::class.java)
         if (shouldRun) {
+            // Avoid spamming startForegroundService() when the service is already alive
+            if (PersistentTaskbarService.isRunning) return
             runCatching {
                 ContextCompat.startForegroundService(context, intent)
             }.onFailure {
                 runCatching { context.startService(intent) }
             }
         } else {
-            runCatching { context.stopService(intent) }
+            if (PersistentTaskbarService.isRunning) {
+                runCatching { context.stopService(intent) }
+            }
         }
     }
 }

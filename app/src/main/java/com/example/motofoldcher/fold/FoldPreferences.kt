@@ -777,21 +777,21 @@ enum class TaskbarDisplayMode(
     val label: String,
     val description: String,
 ) {
-    AUTO_HIDE_HANDLE(
-        key = "auto_hide",
-        label = "Auto-hide handle (Recommended)",
-        description = "Subtle bottom pill; tap or swipe up over any app to reveal recents & drawer with zero overlap",
-    ),
     ALWAYS_VISIBLE(
         key = "always_visible",
-        label = "Always visible pill",
-        description = "Floating taskbar stays docked at the bottom over other apps (swipe down anytime to tuck away)",
+        label = "Always visible pill (Recommended)",
+        description = "Floating taskbar stays persistently docked above the navigation bar over other apps (swipe down anytime to tuck away)",
+    ),
+    AUTO_HIDE_HANDLE(
+        key = "auto_hide",
+        label = "Auto-hide handle",
+        description = "Subtle bottom handle above the nav bar; tap or swipe up over any app to reveal recents & drawer",
     ),
     ;
 
     companion object {
         fun fromKey(key: String?): TaskbarDisplayMode =
-            entries.firstOrNull { it.key == key } ?: AUTO_HIDE_HANDLE
+            entries.firstOrNull { it.key == key } ?: ALWAYS_VISIBLE
     }
 }
 
@@ -896,11 +896,11 @@ data class LauncherSettings(
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
     // Experimental Persistent Taskbar (One UI-style recents + app drawer overlay)
     val taskbarEnabled: Boolean = false,
-    val taskbarDisplayMode: TaskbarDisplayMode = TaskbarDisplayMode.AUTO_HIDE_HANDLE,
+    val taskbarDisplayMode: TaskbarDisplayMode = TaskbarDisplayMode.ALWAYS_VISIBLE,
     val taskbarUnfoldedOnly: Boolean = true,
     val taskbarShowDockApps: Boolean = true,
     val taskbarRecentCount: Int = 3,
-    val taskbarBottomOffsetDp: Int = 12,
+    val taskbarBottomOffsetDp: Int = 8,
     val taskbarAutoHideSeconds: Int = 6,
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
