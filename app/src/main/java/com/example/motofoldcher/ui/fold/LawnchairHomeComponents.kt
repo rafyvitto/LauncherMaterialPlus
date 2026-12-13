@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -394,6 +395,7 @@ fun LawnchairQsbBar(
     onLaunchAppPair: () -> Unit,
     modifier: Modifier = Modifier,
     isCompactCover: Boolean = false,
+    isUnfoldedFullWidth: Boolean = false,
     onOpenSearchSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -425,11 +427,16 @@ fun LawnchairQsbBar(
         SearchBarProvider.APP_SEARCH -> "Search apps"
     }
 
-    // Match the sleek compact outer-screen floating pill width & height with the outer Dock
+    // Match sleek pill width & height with the Dock on both outer cover and unfolded inner screens
     val barModifier = modifier
-        .fillMaxWidth()
-        .padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
-        .height(if (isCompactCover) 46.dp else 50.dp)
+        .then(
+            if (isUnfoldedFullWidth) {
+                Modifier.widthIn(max = 500.dp).fillMaxWidth()
+            } else {
+                Modifier.fillMaxWidth().padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
+            },
+        )
+        .height(46.dp)
         .clip(barShape)
         .combinedClickable(
             onClick = {
@@ -549,34 +556,39 @@ fun LawnchairQsbBar(
         }
     }
 
-    if (isClassicGoogle) {
-        Surface(
-            shape = barShape,
-            color = fieldColor,
-            contentColor = contentTint,
-            shadowElevation = 4.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isDarkSurface) Color(0xFF5F6368).copy(alpha = 0.45f) else Color(0xFFDADCE0),
-            ),
-            modifier = barModifier,
-        ) {
-            rowContent()
-        }
-    } else {
-        ThemedPanel(
-            shape = barShape,
-            settings = settings,
-            expressiveColor = fieldColor,
-            contentColor = contentTint,
-            alphaOverride = when {
-                spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
-                useGlassBar -> (settings.glassOpacity + 0.16f).coerceAtMost(0.86f)
-                else -> 0.96f
-            },
-            modifier = barModifier,
-        ) {
-            rowContent()
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isClassicGoogle) {
+            Surface(
+                shape = barShape,
+                color = fieldColor,
+                contentColor = contentTint,
+                shadowElevation = 4.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isDarkSurface) Color(0xFF5F6368).copy(alpha = 0.45f) else Color(0xFFDADCE0),
+                ),
+                modifier = barModifier,
+            ) {
+                rowContent()
+            }
+        } else {
+            ThemedPanel(
+                shape = barShape,
+                settings = settings,
+                expressiveColor = fieldColor,
+                contentColor = contentTint,
+                alphaOverride = when {
+                    spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
+                    useGlassBar -> (settings.glassOpacity + 0.16f).coerceAtMost(0.86f)
+                    else -> 0.96f
+                },
+                modifier = barModifier,
+            ) {
+                rowContent()
+            }
         }
     }
 }
@@ -2996,7 +3008,7 @@ fun LawnchairDock(
 
     val isCompactCover = !screenState.isLargeScreen
     val isDarkDockSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val dockShape = RoundedCornerShape(if (isCompactCover) 28.dp else spec.dockRadius)
+    val dockShape = RoundedCornerShape(if (isCompactCover || spec.frosted) 28.dp else spec.dockRadius)
     val isDockDropHovered = isDraggingApp && dragState.hoveredOverDock
 
     val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
@@ -3033,8 +3045,8 @@ fun LawnchairDock(
                             .padding(vertical = 2.dp, horizontal = 10.dp)
                     } else {
                         Modifier
-                            .heightIn(min = 66.dp)
-                            .padding(vertical = 5.dp, horizontal = 8.dp)
+                            .height(60.dp)
+                            .padding(vertical = 3.dp, horizontal = 14.dp)
                     },
                 ),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -3048,8 +3060,9 @@ fun LawnchairDock(
                     .coerceAtLeast(32f)
             } else {
                 settings.iconSizeDp
-                    .coerceAtMost(((screenState.screenWidthDp - 40f) / totalSlots) - 10f)
-                    .coerceAtLeast(36f)
+                    .coerceAtMost(43f)
+                    .coerceAtMost(((500f - 40f) / totalSlots) - 10f)
+                    .coerceAtLeast(34f)
             }
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
 
@@ -3062,7 +3075,7 @@ fun LawnchairDock(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = if (isCompactCover) 48.dp else (dockIconSizeDp + 8f).dp)
+                        .heightIn(min = if (isCompactCover) 48.dp else 50.dp)
                         .onGloballyPositioned { coords ->
                             val rect = coords.boundsInRoot()
                             dragState.dockSlotBounds[rank] = rect
@@ -3107,7 +3120,7 @@ fun LawnchairDock(
                             customIconPackPackage = settings.customIconPackPackage,
                             customLabel = settings.customAppLabels[app.packageName],
                             customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
-                            compactPadding = isCompactCover,
+                            compactPadding = true,
                             modifier = Modifier
                                 .foldWaveItemEffect(transition, normX)
                                 .graphicsLayer { alpha = if (isDragged) 0.22f else 1f }
@@ -3176,10 +3189,19 @@ fun LawnchairDock(
     }
 
     Box(
-        modifier = dockModifier
-            .fillMaxWidth()
-            .padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
-            .onGloballyPositioned { coords ->
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = dockModifier
+                .then(
+                    if (isCompactCover) {
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                    } else {
+                        Modifier.widthIn(max = 500.dp).fillMaxWidth()
+                    },
+                )
+                .onGloballyPositioned { coords ->
                 dragState.dockContainerBounds = coords.boundsInRoot()
             }
             .then(
@@ -3259,6 +3281,7 @@ fun LawnchairDock(
             }
         } else {
             content()
+        }
         }
     }
 }

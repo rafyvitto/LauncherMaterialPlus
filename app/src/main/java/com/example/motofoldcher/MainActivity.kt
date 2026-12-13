@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -1202,8 +1203,11 @@ fun ExpressiveFoldableHome(
                             change.consume()
 
                             if (!change.pressed) {
-                                val shouldOpen = velocityYPxPerSec < -650f ||
-                                    (velocityYPxPerSec < 450f && nextProgress >= 0.24f)
+                                val totalElapsed = (nowMs - downTime).coerceAtLeast(1L)
+                                val avgVelY = ((change.position.y - startPos.y) / totalElapsed) * 1000f
+                                val pullingDown = velocityYPxPerSec > 200f
+                                val effectiveUpVel = if (pullingDown) velocityYPxPerSec else minOf(velocityYPxPerSec, avgVelY)
+                                val shouldOpen = !pullingDown && (effectiveUpVel < -420f || nextProgress >= 0.22f)
                                 isInteractiveDrawerDrag = false
                                 isDrawerOpen = shouldOpen
                                 scope.launch {
@@ -1367,23 +1371,35 @@ fun ExpressiveFoldableHome(
                             if (!change.pressed) break
                             continue
                         }
-                        if (!change.pressed) break
 
                         // Only interpret quick swipes (before long-press timeout) as home swipe gestures,
                         // so dragging an icon downward toward the Dock after a long-press never triggers notifications!
-                        val elapsed = SystemClock.uptimeMillis() - downTime
+                        val elapsed = (SystemClock.uptimeMillis() - downTime).coerceAtLeast(1L)
                         val dx = change.position.x - startPos.x
                         val dy = change.position.y - startPos.y
-                        val interactiveUpSlop = (touchSlop * 1.15f).coerceAtLeast(14f) /
+                        val overallVelY = (dy / elapsed) * 1000f
+                        val interactiveUpSlop = (touchSlop * 1.0f).coerceAtLeast(12f) /
                             latestSettings.gestureSensitivity.coerceIn(0.6f, 1.6f)
-                        val canStartInteractiveDrawer = elapsed < longPressMs &&
+                        val isDrawerUpGesture = elapsed < longPressMs &&
                             dy < -interactiveUpSlop &&
-                            abs(dy) > abs(dx) * 1.25f &&
-                            (latestSettings.swipeUpAnywhere || startPos.y >= size.height * 0.72f) &&
+                            abs(dy) > abs(dx) * 1.15f &&
+                            (latestSettings.swipeUpAnywhere || startPos.y >= size.height * 0.65f) &&
                             (latestSettings.swipeUpAction == SwipeUpAction.APP_DRAWER ||
                                 latestSettings.swipeUpAction == SwipeUpAction.SEARCH)
 
-                        if (canStartInteractiveDrawer) {
+                        // Handle fast single/two-frame upward flings from the bottom edge BEFORE breaking on !pressed
+                        if (!change.pressed) {
+                            if (isDrawerUpGesture && (overallVelY < -380f || abs(dy) > baseSwipeThresholdPx)) {
+                                isOverviewMode = false
+                                homeOptionsAnchor = null
+                                resizingWidgetId = null
+                                isDrawerOpen = true
+                                change.consume()
+                            }
+                            break
+                        }
+
+                        if (isDrawerUpGesture) {
                             trackingInteractiveDrawer = true
                             isInteractiveDrawerDrag = true
                             isOverviewMode = false
@@ -1392,7 +1408,7 @@ fun ExpressiveFoldableHome(
                             drawerDragAnchorY = startPos.y
                             lastY = change.position.y
                             lastMoveMs = SystemClock.uptimeMillis()
-                            velocityYPxPerSec = 0f
+                            velocityYPxPerSec = overallVelY
                             val travelPx = (size.height * 0.72f).coerceAtLeast(360f)
                             val initialP = (-(change.position.y - drawerDragAnchorY) / travelPx).coerceIn(0f, 1f)
                             scope.launch { drawerProgress.snapTo(initialP) }
@@ -1517,6 +1533,7 @@ fun ExpressiveFoldableHome(
                     onOpenSearch = { isDrawerOpen = true },
                     onLaunchAppPair = triggerAppPair,
                     isCompactCover = !screenState.isLargeScreen,
+                    isUnfoldedFullWidth = screenState.isLargeScreen,
                     onOpenSearchSettings = openSearchSettings,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1728,6 +1745,7 @@ fun ExpressiveFoldableHome(
                         onOpenSearch = { isDrawerOpen = true },
                         onLaunchAppPair = triggerAppPair,
                         isCompactCover = !screenState.isLargeScreen,
+                        isUnfoldedFullWidth = screenState.isLargeScreen,
                         onOpenSearchSettings = openSearchSettings,
                     )
                 }
@@ -1752,12 +1770,13 @@ fun ExpressiveFoldableHome(
                 }
 
                 if (settings.showSearchBar && settings.searchBarPlacement == SearchBarPlacement.BELOW_DOCK) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     LawnchairQsbBar(
                         settings = settings,
                         onOpenSearch = { isDrawerOpen = true },
                         onLaunchAppPair = triggerAppPair,
                         isCompactCover = !screenState.isLargeScreen,
+                        isUnfoldedFullWidth = screenState.isLargeScreen,
                         onOpenSearchSettings = openSearchSettings,
                     )
                 }
@@ -1967,7 +1986,8 @@ fun ExpressiveFoldableHome(
                 tonalElevation = 8.dp,
                 shadowElevation = 16.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(if (screenState.isLargeScreen) 0.78f else 1f)
+                    .widthIn(max = 500.dp)
                     .navigationBarsPadding(),
             ) {
                 WidgetPickerSheet(

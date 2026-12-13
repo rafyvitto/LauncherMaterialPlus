@@ -750,8 +750,33 @@ class LauncherWidgetController(context: Context) {
             val drawable = runCatching {
                 info.loadPreviewImage(appContext, 0) ?: info.loadIcon(appContext, 0)
             }.getOrNull() ?: return@withContext null
+            // Preserve the drawable's natural aspect ratio (never distort into a fixed 320x160 box!)
+            val maxW = 480f
+            val maxH = 260f
+            val intrinsicW = drawable.intrinsicWidth
+            val intrinsicH = drawable.intrinsicHeight
+            val (outW, outH) = if (intrinsicW > 0 && intrinsicH > 0) {
+                val scale = minOf(maxW / intrinsicW.toFloat(), maxH / intrinsicH.toFloat(), 2f)
+                (intrinsicW * scale).roundToInt().coerceIn(48, maxW.toInt()) to
+                    (intrinsicH * scale).roundToInt().coerceIn(48, maxH.toInt())
+            } else {
+                val aspect = if (info.minWidth > 0 && info.minHeight > 0) {
+                    (info.minWidth.toFloat() / info.minHeight.toFloat()).coerceIn(0.5f, 3.0f)
+                } else {
+                    1f
+                }
+                if (aspect >= 1f) {
+                    val w = (maxH * aspect).coerceAtMost(maxW).roundToInt()
+                    val h = (w / aspect).roundToInt().coerceIn(64, maxH.toInt())
+                    w to h
+                } else {
+                    val h = maxH.roundToInt()
+                    val w = (h * aspect).roundToInt().coerceIn(64, maxW.toInt())
+                    w to h
+                }
+            }
             val bmp = runCatching {
-                drawable.toBitmap(320, 160).asImageBitmap()
+                drawable.toBitmap(outW, outH).asImageBitmap()
             }.getOrNull() ?: return@withContext null
             previewCache.put(key, bmp)
             bmp
@@ -2220,8 +2245,8 @@ fun WidgetPickerSheet(
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(92.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .height(112.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
                                                             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
@@ -2230,8 +2255,8 @@ fun WidgetPickerSheet(
                                                             contentDescription = widget.label,
                                                             contentScale = ContentScale.Fit,
                                                             modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .padding(8.dp),
+                                                                .fillMaxSize()
+                                                                .padding(10.dp),
                                                         )
                                                     }
                                                 }
