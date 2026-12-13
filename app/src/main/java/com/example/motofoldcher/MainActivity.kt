@@ -859,7 +859,7 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    val resizeWidgetGrid: (Int, Int, Int, Int) -> Unit = { widgetId, spanCols, spanRows, heightDp ->
+    val resizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit = { widgetId, spanCols, spanRows, heightDp, newOffX, newOffY ->
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
@@ -871,6 +871,9 @@ fun ExpressiveFoldableHome(
                                     spanCols = spanCols.coerceIn(1, 8),
                                     spanRows = spanRows.coerceIn(1, 5),
                                     heightDp = heightDp.coerceIn(72, 720),
+                                    offsetXFraction = newOffX?.coerceIn(0f, 1f) ?: it.offsetXFraction,
+                                    offsetYFraction = newOffY?.coerceIn(0f, 1f) ?: it.offsetYFraction,
+                                    placeAtBottom = (newOffY ?: it.offsetYFraction).let { y -> if (y >= 0f) y >= 0.5f else it.placeAtBottom },
                                 )
                             } else {
                                 it

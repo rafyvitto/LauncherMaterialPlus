@@ -1021,7 +1021,7 @@ fun LawnchairWorkspace(
     onConfigureWidget: (Int) -> Unit = {},
     onStartResizeWidget: (Int) -> Unit = {},
     onFinishResizeWidget: () -> Unit = {},
-    onResizeWidgetGrid: (Int, Int, Int, Int) -> Unit = { id, _, _, h -> onResizeWidget(id, h) },
+    onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit = { id, _, _, h, _, _ -> onResizeWidget(id, h) },
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -1060,14 +1060,14 @@ fun LawnchairWorkspace(
 
     val swipeThresholdPx = with(density) { 36.dp.toPx() }
     var upSwipeAccum by remember { mutableFloatStateOf(0f) }
-    val drawerPullConnection = remember(swipeThresholdPx, isOverviewMode, dragState.isDraggingAnything) {
+    val drawerPullConnection = remember(swipeThresholdPx, isOverviewMode, dragState.isDraggingAnything, resizingWidgetId) {
         object : NestedScrollConnection {
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (isOverviewMode || dragState.isDraggingAnything) return Offset.Zero
+                if (isOverviewMode || dragState.isDraggingAnything || resizingWidgetId != null) return Offset.Zero
                 if (source == NestedScrollSource.UserInput && available.y < 0f) {
                     upSwipeAccum += -available.y
                     if (upSwipeAccum >= swipeThresholdPx) {
@@ -1082,7 +1082,7 @@ fun LawnchairWorkspace(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (!isOverviewMode && !dragState.isDraggingAnything && available.y < -520f) {
+                if (!isOverviewMode && !dragState.isDraggingAnything && resizingWidgetId == null && available.y < -520f) {
                     upSwipeAccum = 0f
                     onOpenDrawerBySwipe()
                     return available
@@ -1261,6 +1261,7 @@ fun LawnchairWorkspace(
                                     pageIndex = pageIndex,
                                     paneIndex = 0,
                                     isSplitPane = false,
+                                    isWidgetResizing = resizingWidgetId != null,
                                     bottomAlign = hasOnlyTopWidgets,
                                     onAppClick = onLaunchApp,
                                     onOpenFolder = onOpenFolder,
@@ -1366,6 +1367,7 @@ fun LawnchairWorkspace(
                                 pageIndex = activeIdx,
                                 paneIndex = 0,
                                 isSplitPane = false,
+                                isWidgetResizing = resizingWidgetId != null,
                                 bottomAlign = hasOnlyTopWidgets,
                                 onAppClick = onLaunchApp,
                                 onOpenFolder = onOpenFolder,
@@ -1507,6 +1509,7 @@ fun LawnchairWorkspace(
                                             pageIndex = pageIdx,
                                             paneIndex = 0,
                                             isSplitPane = false,
+                                            isWidgetResizing = resizingWidgetId != null,
                                             bottomAlign = hasOnlyTopWidgets,
                                             onAppClick = { pkg ->
                                                 lastTouchedLargePage = pageIdx
@@ -1841,7 +1844,7 @@ private fun FreeWidgetLayer(
     onConfigureWidget: (Int) -> Unit,
     onStartResizeWidget: (Int) -> Unit,
     onFinishResizeWidget: () -> Unit,
-    onResizeWidgetGrid: (Int, Int, Int, Int) -> Unit,
+    onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit,
 ) {
     val isDraggingWidget = (dragState.draggingWidgetId != null || dragState.draggingPickerWidget != null) && !dragState.hoveredOverRemove
     val isWidgetDropTarget = isDraggingWidget &&
@@ -1944,10 +1947,6 @@ private fun FreeWidgetLayer(
                         y = (paneHeightPx - h).coerceAtLeast(0f)
                     }
                 }
-                if (isResizingThis) {
-                    val toolbarPx = with(density) { 44.dp.toPx() }
-                    y = y.coerceAtMost((paneHeightPx - h - toolbarPx).coerceAtLeast(0f))
-                }
             }
             val allowedHeightDp = with(density) { (h - widgetPadPx).coerceAtLeast(72f).toDp().value }.roundToInt()
             result.add(
@@ -1977,7 +1976,7 @@ private fun FreeWidgetLayer(
                 Box(
                     modifier = Modifier
                         .offset { animatedWidgetOffset }
-                        .zIndex(if (isResizingThis) 20f else 2f)
+                        .zIndex(if (isResizingThis) 10f else 2f)
                         .graphicsLayer { alpha = if (isDraggingThis) 0.26f else 1f },
                 ) {
                     HostedWidgetCard(
@@ -2010,10 +2009,45 @@ private fun FreeWidgetLayer(
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
-                        onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h) },
+                        onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h, null, null) },
                     )
                 }
             }
+        }
+
+        // Full-pane Lawnchair 16-dev Resize Overlay (unclipped handle hits + blocks Home swipe-up!)
+        val resizingPlaced = resizingWidgetId?.let { targetId ->
+            placedWidgets.firstOrNull { it.entry.appWidgetId == targetId }
+        }
+        if (resizingPlaced != null && paneWidthPx > 20f && paneHeightPx > 20f) {
+            WidgetResizeOverlay(
+                entry = resizingPlaced.entry,
+                controller = widgetController,
+                widgetOffsetXPx = resizingPlaced.offsetXPx,
+                widgetOffsetYPx = resizingPlaced.offsetYPx,
+                widgetWidthPx = resizingPlaced.widthPx,
+                widgetHeightPx = resizingPlaced.heightPx,
+                paneWidthPx = paneWidthPx,
+                paneHeightPx = paneHeightPx,
+                maxCols = maxCols,
+                maxRows = maxGridRows,
+                cellRowHeightDp = safeRowHeight,
+                widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                widgetPaddingDp = settings.widgetPaddingDp,
+                allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                dragHapticsEnabled = settings.dragHapticsEnabled,
+                isUnfoldedSplit = isUnfoldedSplit,
+                onConfigureWidget = onConfigureWidget,
+                onMovePage = { delta -> onMoveWidgetPage(resizingPlaced.entry.appWidgetId, delta) },
+                onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(resizingPlaced.entry.appWidgetId) },
+                onRemove = { onRemoveWidget(resizingPlaced.entry.appWidgetId) },
+                onFinishResize = onFinishResizeWidget,
+                onCommitResize = { cols, rows, h, newOffX, newOffY ->
+                    onResizeWidgetGrid(resizingPlaced.entry.appWidgetId, cols, rows, h, newOffX, newOffY)
+                },
+                modifier = Modifier.zIndex(25f),
+            )
         }
 
         // Live Grid-Snapped Widget Drop Placement Silhouette showing exact snapped landing cell
@@ -2151,7 +2185,7 @@ private fun UnfoldedSplitPane(
     onConfigureWidget: (Int) -> Unit,
     onStartResizeWidget: (Int) -> Unit,
     onFinishResizeWidget: () -> Unit,
-    onResizeWidgetGrid: (Int, Int, Int, Int) -> Unit,
+    onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit,
     onLaunchApp: (String) -> Unit,
     onOpenFolder: (HomeFolderEntry) -> Unit,
     onEditFolder: (HomeFolderEntry) -> Unit,
@@ -2208,6 +2242,7 @@ private fun UnfoldedSplitPane(
                     pageIndex = pageIndex,
                     paneIndex = paneIndex,
                     isSplitPane = true,
+                    isWidgetResizing = resizingWidgetId != null,
                     bottomAlign = hasOnlyTopWidgets,
                     onAppClick = onLaunchApp,
                     onOpenFolder = onOpenFolder,
@@ -3137,6 +3172,7 @@ fun HomeIconGridPane(
     pageIndex: Int = 0,
     paneIndex: Int = 0,
     isSplitPane: Boolean = false,
+    isWidgetResizing: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -3164,7 +3200,7 @@ fun HomeIconGridPane(
     ) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns.coerceAtLeast(1)),
-            userScrollEnabled = !dragState.isDraggingAnything,
+            userScrollEnabled = !dragState.isDraggingAnything && !isWidgetResizing,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
             verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
