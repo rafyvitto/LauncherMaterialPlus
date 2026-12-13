@@ -17,10 +17,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -1430,11 +1434,15 @@ fun ExpressiveFoldableHome(
             )
         }
 
-        // Launcher Settings
+        // Launcher Settings with smooth Material 3 Expressive scale + vertical glide transition
         AnimatedVisibility(
             visible = isSettingsOpen,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 10 } +
+                scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 12 } +
+                scaleOut(targetScale = 0.97f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
         ) {
             LawnchairSettingsOverlay(
                 settings = settings,

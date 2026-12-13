@@ -6,6 +6,16 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -250,25 +260,31 @@ fun LawnchairSettingsOverlay(
                         }
                     },
                     title = {
-                        Column {
-                            Text(
-                                text = if (!isTwoPane && activeDestination != null) {
-                                    activeDestination!!.title
-                                } else {
-                                    "Launcher settings"
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (isTwoPane || activeDestination == null) {
+                        val headerDest = if (!isTwoPane) activeDestination else null
+                        AnimatedContent(
+                            targetState = headerDest,
+                            transitionSpec = {
+                                fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(120, easing = FastOutSlowInEasing))
+                            },
+                            label = "SettingsTopBarTitle",
+                        ) { dest ->
+                            Column {
                                 Text(
-                                    text = if (isFoldableDevice) {
-                                        "${settings.launcherStyle.label} • Foldable Edition"
-                                    } else {
-                                        settings.launcherStyle.label
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = dest?.title ?: "Launcher settings",
+                                    fontWeight = FontWeight.SemiBold,
                                 )
+                                if (dest == null) {
+                                    Text(
+                                        text = if (isFoldableDevice) {
+                                            "${settings.launcherStyle.label} • Foldable Edition"
+                                        } else {
+                                            settings.launcherStyle.label
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     },
@@ -302,53 +318,85 @@ fun LawnchairSettingsOverlay(
                             .fillMaxHeight()
                             .padding(bottom = 12.dp),
                     ) {
-                        SettingsDetailPane(
-                            destination = activeDestination ?: SettingsDestination.THEME,
-                            settings = settings,
-                            allApps = allApps,
-                            screenState = screenState,
-                            hingeAngleState = hingeAngleState,
-                            widgetController = widgetController,
-                            isFoldableDevice = isFoldableDevice,
-                            onUpdate = onUpdate,
-                            onResetLayoutOrder = onResetLayoutOrder,
-                            onTryFoldAnimation = onTryFoldAnimation,
-                        )
+                        AnimatedContent(
+                            targetState = activeDestination ?: SettingsDestination.THEME,
+                            transitionSpec = {
+                                val forward = targetState.ordinal >= initialState.ordinal
+                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) {
+                                        if (forward) it / 28 else -it / 28
+                                    }) togetherWith
+                                    (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                        slideOutVertically(tween(160, easing = FastOutSlowInEasing)) {
+                                            if (forward) -it / 36 else it / 36
+                                        })
+                            },
+                            label = "SettingsTwoPaneDetailTransition",
+                        ) { detailDest ->
+                            SettingsDetailPane(
+                                destination = detailDest,
+                                settings = settings,
+                                allApps = allApps,
+                                screenState = screenState,
+                                hingeAngleState = hingeAngleState,
+                                widgetController = widgetController,
+                                isFoldableDevice = isFoldableDevice,
+                                onUpdate = onUpdate,
+                                onResetLayoutOrder = onResetLayoutOrder,
+                                onTryFoldAnimation = onTryFoldAnimation,
+                            )
+                        }
                     }
                 }
             } else {
-                val dest = activeDestination
-                if (dest == null) {
-                    SettingsDashboardList(
-                        selected = null,
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = { searchQuery = it },
-                        settings = settings,
-                        isFoldableDevice = isFoldableDevice,
-                        onSelect = { activeDestination = it },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                            .padding(horizontal = 16.dp),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                    ) {
-                        SettingsDetailPane(
-                            destination = dest,
+                AnimatedContent(
+                    targetState = activeDestination,
+                    transitionSpec = {
+                        val navigatingForward = targetState != null && initialState == null
+                        if (navigatingForward) {
+                            (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 } +
+                                fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                    fadeOut(tween(150, easing = FastOutSlowInEasing)))
+                        } else {
+                            (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                fadeIn(tween(210, easing = FastOutSlowInEasing))) togetherWith
+                                (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } +
+                                    fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    label = "SettingsSinglePaneTransition",
+                ) { dest ->
+                    if (dest == null) {
+                        SettingsDashboardList(
+                            selected = null,
+                            searchQuery = searchQuery,
+                            onSearchQueryChange = { searchQuery = it },
                             settings = settings,
-                            allApps = allApps,
-                            screenState = screenState,
-                            hingeAngleState = hingeAngleState,
-                            widgetController = widgetController,
                             isFoldableDevice = isFoldableDevice,
-                            onUpdate = onUpdate,
-                            onResetLayoutOrder = onResetLayoutOrder,
-                            onTryFoldAnimation = onTryFoldAnimation,
+                            onSelect = { activeDestination = it },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
                         )
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            SettingsDetailPane(
+                                destination = dest,
+                                settings = settings,
+                                allApps = allApps,
+                                screenState = screenState,
+                                hingeAngleState = hingeAngleState,
+                                widgetController = widgetController,
+                                isFoldableDevice = isFoldableDevice,
+                                onUpdate = onUpdate,
+                                onResetLayoutOrder = onResetLayoutOrder,
+                                onTryFoldAnimation = onTryFoldAnimation,
+                            )
+                        }
                     }
                 }
             }
