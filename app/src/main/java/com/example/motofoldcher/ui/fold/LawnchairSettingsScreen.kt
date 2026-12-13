@@ -73,6 +73,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -111,6 +112,7 @@ import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
+import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
@@ -151,9 +153,9 @@ enum class SettingsDestination(
     ),
     HOME_SCREEN(
         title = "Home & Search Bar",
-        subtitle = "Page animations, depth shadow, popup menu, search bar & widgets",
+        subtitle = "Folders, page animations, depth shadow, popup menu, search bar & widgets",
         icon = Icons.Default.Home,
-        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget corner radius padding backdrop grid columns glance clock labels page dots lock swipe animation depth cube stack fade wallpaper shadow popup menu",
+        keywords = "home search bar google qsb voice lens placement movable drag drop resize widget corner radius padding backdrop grid columns glance clock labels page dots lock swipe animation depth cube stack fade wallpaper shadow popup menu folder paginated pages scrolling edit icon rename",
     ),
     FOLDABLE(
         title = "Foldable screen",
@@ -1274,6 +1276,63 @@ private fun HomeScreenSettingsContent(
             checked = settings.popupShowLockLayout,
             onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
         )
+
+        HorizontalDivider()
+        Text("Folder options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text = "Choose how open home screen folders display their apps. Long-press any folder on Home to edit its name, apps, or page.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FolderPopupMode.entries.forEach { mode ->
+            val selected = settings.folderPopupMode == mode
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onUpdate { it.copy(folderPopupMode = mode) } },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            mode.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onUpdate { it.copy(folderPopupMode = mode) } },
+                    )
+                }
+            }
+        }
+        val customIconCount = (settings.customAppLabels.keys + settings.customAppIcons.keys).size
+        if (customIconCount > 0) {
+            OutlinedButton(
+                onClick = {
+                    onUpdate {
+                        it.copy(
+                            customAppLabels = emptyMap(),
+                            customAppIcons = emptyMap(),
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Reset customized icons & labels ($customIconCount)")
+            }
+        }
 
         HorizontalDivider()
         Text("Widget options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

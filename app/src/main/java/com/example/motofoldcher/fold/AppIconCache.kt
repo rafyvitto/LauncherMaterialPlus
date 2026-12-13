@@ -77,16 +77,20 @@ object AppIconCache {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dispatcher = Dispatchers.IO.limitedParallelism(6)
 
-    private fun cacheKey(packageName: String, packPkg: String): String =
-        if (packPkg.isBlank()) packageName else "$packPkg::$packageName"
+    private fun cacheKey(packageName: String, packPkg: String, customIconSpec: String = ""): String = when {
+        customIconSpec.isNotBlank() -> "override::$customIconSpec"
+        packPkg.isBlank() -> packageName
+        else -> "$packPkg::$packageName"
+    }
 
     fun getCached(
         packageName: String,
         customPackPkg: String = "",
         needMonochrome: Boolean = false,
+        customIconSpec: String = "",
     ): ResolvedAppIcon? {
-        val hit = cache.get(cacheKey(packageName, customPackPkg)) ?: return null
-        if (needMonochrome && customPackPkg.isBlank() && !hit.monochromeChecked) return null
+        val hit = cache.get(cacheKey(packageName, customPackPkg, customIconSpec)) ?: return null
+        if (needMonochrome && customPackPkg.isBlank() && customIconSpec.isBlank() && !hit.monochromeChecked) return null
         return hit
     }
 
@@ -183,25 +187,93 @@ object AppIconCache {
         customPackPkg: String = "",
         activityName: String = "",
         needMonochrome: Boolean = false,
+        customIconSpec: String = "",
     ): ResolvedAppIcon? {
-        getCached(packageName, customPackPkg, needMonochrome)?.let { return it }
+        getCached(packageName, customPackPkg, needMonochrome, customIconSpec)?.let { return it }
         return withContext(dispatcher) {
-            getCached(packageName, customPackPkg, needMonochrome)?.let { return@withContext it }
+            getCached(packageName, customPackPkg, needMonochrome, customIconSpec)?.let { return@withContext it }
             runCatching {
                 val pm = context.packageManager
                 val iconPx = targetIconPx(context)
-                val resolved = resolveIconForApp(
-                    pm = pm,
-                    packageName = packageName,
-                    activityName = activityName.ifBlank { packageToActivity[packageName].orEmpty() },
-                    customPackPkg = customPackPkg,
-                    iconPx = iconPx,
-                    needMonochrome = needMonochrome,
-                )
-                cache.put(cacheKey(packageName, customPackPkg), resolved)
+                val resolved = if (customIconSpec.isNotBlank()) {
+                    resolveCustomIconSpec(pm, packageName, activityName, customPackPkg, customIconSpec, iconPx, needMonochrome)
+                } else {
+                    resolveIconForApp(
+                        pm = pm,
+                        packageName = packageName,
+                        activityName = activityName.ifBlank { packageToActivity[packageName].orEmpty() },
+                        customPackPkg = customPackPkg,
+                        iconPx = iconPx,
+                        needMonochrome = needMonochrome,
+                    )
+                }
+                cache.put(cacheKey(packageName, customPackPkg, customIconSpec), resolved)
                 resolved
             }.getOrNull()
         }
+    }
+
+    /** Returns distinct drawable names available inside an installed icon pack for the Edit Icon picker. */
+    suspend fun listIconPackDrawables(context: Context, packPkg: String): List<String> = withContext(dispatcher) {
+        if (packPkg.isBlank()) return@withContext emptyList()
+        val pack = getOrParseIconPack(context.packageManager, packPkg) ?: return@withContext emptyList()
+        pack.byComponent.values.asSequence().distinct().sorted().toList()
+    }
+
+    /** Loads a single preview bitmap for a specific drawable inside an installed icon pack. */
+    suspend fun loadIconPackDrawableBitmap(
+        context: Context,
+        packPkg: String,
+        drawableName: String,
+    ): ImageBitmap? {
+        val spec = "$packPkg|$drawableName"
+        cache.get(cacheKey("", "", spec))?.fullBitmap?.let { return it }
+        return withContext(dispatcher) {
+            cache.get(cacheKey("", "", spec))?.fullBitmap?.let { return@withContext it }
+            runCatching {
+                val pm = context.packageManager
+                val pack = getOrParseIconPack(pm, packPkg) ?: return@withContext null
+                val resId = pack.resources.getIdentifier(drawableName, "drawable", packPkg)
+                if (resId == 0) return@withContext null
+                val drawable = ResourcesCompat.getDrawable(pack.resources, resId, null) ?: return@withContext null
+                val bmp = drawableToBitmap(drawable, targetIconPx(context)).asImageBitmap()
+                cache.put(cacheKey("", "", spec), ResolvedAppIcon(bmp, null, monochromeChecked = true))
+                bmp
+            }.getOrNull()
+        }
+    }
+
+    private fun resolveCustomIconSpec(
+        pm: PackageManager,
+        packageName: String,
+        activityName: String,
+        fallbackPackPkg: String,
+        customIconSpec: String,
+        iconPx: Int,
+        needMonochrome: Boolean,
+    ): ResolvedAppIcon {
+        val sep = customIconSpec.indexOf('|')
+        if (sep > 0) {
+            val packPkg = customIconSpec.substring(0, sep)
+            val drawableName = customIconSpec.substring(sep + 1)
+            val pack = getOrParseIconPack(pm, packPkg)
+            val resId = pack?.resources?.getIdentifier(drawableName, "drawable", packPkg) ?: 0
+            if (resId != 0 && pack != null) {
+                val drawable = runCatching { ResourcesCompat.getDrawable(pack.resources, resId, null) }.getOrNull()
+                if (drawable != null) {
+                    val bmp = drawableToBitmap(drawable, iconPx).asImageBitmap()
+                    return ResolvedAppIcon(fullBitmap = bmp, monochromeBitmap = null, monochromeChecked = true)
+                }
+            }
+        }
+        return resolveIconForApp(
+            pm = pm,
+            packageName = packageName,
+            activityName = activityName.ifBlank { packageToActivity[packageName].orEmpty() },
+            customPackPkg = fallbackPackPkg,
+            iconPx = iconPx,
+            needMonochrome = needMonochrome,
+        )
     }
 
     private fun targetIconPx(context: Context): Int =
@@ -344,8 +416,9 @@ fun rememberResolvedAppIcon(
     customPackPkg: String = "",
     activityName: String = "",
     needMonochrome: Boolean = false,
+    customIconSpec: String = "",
 ): ResolvedAppIcon? {
-    val cached = AppIconCache.getCached(packageName, customPackPkg, needMonochrome)
+    val cached = AppIconCache.getCached(packageName, customPackPkg, needMonochrome, customIconSpec)
     if (cached != null) return cached
 
     val context = LocalContext.current
@@ -353,9 +426,9 @@ fun rememberResolvedAppIcon(
         initialValue = null,
         key1 = packageName,
         key2 = customPackPkg,
-        key3 = needMonochrome,
+        key3 = "$needMonochrome|$customIconSpec",
     ) {
-        value = AppIconCache.getOrLoad(context, packageName, customPackPkg, activityName, needMonochrome)
+        value = AppIconCache.getOrLoad(context, packageName, customPackPkg, activityName, needMonochrome, customIconSpec)
     }
     return state
 }

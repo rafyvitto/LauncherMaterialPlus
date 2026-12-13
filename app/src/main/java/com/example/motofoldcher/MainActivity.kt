@@ -83,6 +83,7 @@ import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
+import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
@@ -100,6 +101,8 @@ import com.rafyvitto.MotoFoldcher.fold.rememberHingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.DeleteDropTargetBar
 import com.rafyvitto.MotoFoldcher.ui.fold.DraggingItemOverlay
+import com.rafyvitto.MotoFoldcher.ui.fold.EditAppIconDialog
+import com.rafyvitto.MotoFoldcher.ui.fold.EditFolderDialog
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairAppDrawer
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
@@ -252,6 +255,8 @@ fun ExpressiveFoldableHome(
     var homeOptionsAnchor by remember { mutableStateOf<Offset?>(null) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
+    var editingAppIcon by remember { mutableStateOf<AppInfo?>(null) }
+    var editingFolderId by remember { mutableStateOf<String?>(null) }
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
@@ -268,13 +273,15 @@ fun ExpressiveFoldableHome(
 
     LaunchedEffect(homeReturnSignal) {
         if (homeReturnSignal > 0) {
-            val hadOverlay = isDrawerOpen || isSettingsOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null
+            val hadOverlay = isDrawerOpen || isSettingsOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || editingAppIcon != null || editingFolderId != null
             isDrawerOpen = false
             isSettingsOpen = false
             isOverviewMode = false
             homeOptionsAnchor = null
             isWidgetPickerOpen = false
             resizingWidgetId = null
+            editingAppIcon = null
+            editingFolderId = null
 
             if (!hadOverlay) {
                 when (latestSettings.homeButtonAction) {
@@ -374,8 +381,10 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    BackHandler(enabled = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null) {
+    BackHandler(enabled = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || editingAppIcon != null || editingFolderId != null) {
         when {
+            editingAppIcon != null -> editingAppIcon = null
+            editingFolderId != null -> editingFolderId = null
             homeOptionsAnchor != null -> homeOptionsAnchor = null
             resizingWidgetId != null -> resizingWidgetId = null
             isWidgetPickerOpen -> isWidgetPickerOpen = false
@@ -573,6 +582,73 @@ fun ExpressiveFoldableHome(
                 }
             }
         }
+
+    val moveFolderPage: (String, Int) -> Unit = { folderId, delta ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    val targetFolder = cur.homeFolders.firstOrNull { it.id == folderId } ?: return@updateLauncherSettings cur
+                    val nextPage = (targetFolder.pageIndex + delta).coerceAtLeast(0)
+                    cur.copy(
+                        homeFolders = HomeReorderLogic.moveFolderToPage(
+                            folders = cur.homeFolders,
+                            folderId = folderId,
+                            targetPage = nextPage,
+                            targetFolderId = null,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    val saveEditedFolder: (String, String, List<String>, FolderPopupMode) -> Unit =
+        { folderId, newTitle, newPackages, newPopupMode ->
+            scope.launch {
+                context.updateLauncherSettings(
+                    current = latestSettings,
+                    transform = { cur ->
+                        val updatedFolders = cur.homeFolders.mapNotNull { folder ->
+                            if (folder.id != folderId) {
+                                folder
+                            } else if (newPackages.isEmpty()) {
+                                null
+                            } else {
+                                folder.copy(
+                                    title = newTitle.ifBlank { "Folder" },
+                                    packages = newPackages.distinct(),
+                                )
+                            }
+                        }
+                        cur.copy(
+                            homeFolders = updatedFolders,
+                            folderPopupMode = newPopupMode,
+                        )
+                    },
+                )
+            }
+            Toast.makeText(context, "Folder updated", Toast.LENGTH_SHORT).show()
+        }
+
+    val saveCustomAppIcon: (String, String?, String?) -> Unit = { pkg, customLabel, customIconSpec ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    val nextLabels = cur.customAppLabels.toMutableMap()
+                    if (customLabel.isNullOrBlank()) nextLabels.remove(pkg) else nextLabels[pkg] = customLabel
+                    val nextIcons = cur.customAppIcons.toMutableMap()
+                    if (customIconSpec.isNullOrBlank()) nextIcons.remove(pkg) else nextIcons[pkg] = customIconSpec
+                    cur.copy(
+                        customAppLabels = nextLabels,
+                        customAppIcons = nextIcons,
+                    )
+                },
+            )
+        }
+        Toast.makeText(context, "Icon updated", Toast.LENGTH_SHORT).show()
+    }
 
     val moveWidgetPage: (Int, Int) -> Unit = { widgetId, delta ->
         scope.launch {
@@ -1149,6 +1225,9 @@ fun ExpressiveFoldableHome(
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
+                            onEditAppIcon = { editingAppIcon = it },
+                            onEditFolder = { editingFolderId = it.id },
+                            onMoveFolderPage = moveFolderPage,
                             onRemoveAppFromFolder = removeAppFromFolder,
                             onDeleteFolder = deleteFolder,
                             onEnterOverview = { isOverviewMode = true },
@@ -1180,6 +1259,7 @@ fun ExpressiveFoldableHome(
                             onAppClick = recordAndLaunchApp,
                             onDropAppMove = handleDropAppMove,
                             onToggleDockPin = toggleDockPin,
+                            onEditAppIcon = { editingAppIcon = it },
                         )
                     } else {
                         LawnchairSideDock(
@@ -1193,6 +1273,7 @@ fun ExpressiveFoldableHome(
                             onAppClick = recordAndLaunchApp,
                             onDropAppMove = handleDropAppMove,
                             onToggleDockPin = toggleDockPin,
+                            onEditAppIcon = { editingAppIcon = it },
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         LawnchairWorkspace(
@@ -1216,6 +1297,9 @@ fun ExpressiveFoldableHome(
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
                             onHideApp = hideApp,
+                            onEditAppIcon = { editingAppIcon = it },
+                            onEditFolder = { editingFolderId = it.id },
+                            onMoveFolderPage = moveFolderPage,
                             onRemoveAppFromFolder = removeAppFromFolder,
                             onDeleteFolder = deleteFolder,
                             onEnterOverview = { isOverviewMode = true },
@@ -1259,6 +1343,9 @@ fun ExpressiveFoldableHome(
                     onToggleDockPin = toggleDockPin,
                     onToggleHomePin = toggleHomePin,
                     onHideApp = hideApp,
+                    onEditAppIcon = { editingAppIcon = it },
+                    onEditFolder = { editingFolderId = it.id },
+                    onMoveFolderPage = moveFolderPage,
                     onRemoveAppFromFolder = removeAppFromFolder,
                     onDeleteFolder = deleteFolder,
                     onEnterOverview = { isOverviewMode = true },
@@ -1330,6 +1417,7 @@ fun ExpressiveFoldableHome(
                         onAppClick = recordAndLaunchApp,
                         onDropAppMove = handleDropAppMove,
                         onToggleDockPin = toggleDockPin,
+                        onEditAppIcon = { editingAppIcon = it },
                     )
                 }
 
@@ -1537,6 +1625,37 @@ fun ExpressiveFoldableHome(
             appsByPkg = appByPkg,
             settings = settings,
         )
+
+        editingAppIcon?.let { appToEdit ->
+            EditAppIconDialog(
+                app = appToEdit,
+                settings = settings,
+                onSave = { customLabel, customIconSpec ->
+                    saveCustomAppIcon(appToEdit.packageName, customLabel, customIconSpec)
+                    editingAppIcon = null
+                },
+                onDismiss = { editingAppIcon = null },
+            )
+        }
+
+        editingFolderId?.let { folderId ->
+            settings.homeFolders.firstOrNull { it.id == folderId }?.let { folder ->
+                EditFolderDialog(
+                    folder = folder,
+                    allApps = apps,
+                    settings = settings,
+                    onSave = { title, packages, popupMode ->
+                        saveEditedFolder(folder.id, title, packages, popupMode)
+                        editingFolderId = null
+                    },
+                    onDelete = {
+                        deleteFolder(folder.id)
+                        editingFolderId = null
+                    },
+                    onDismiss = { editingFolderId = null },
+                )
+            }
+        }
 
         // First-run Welcome Setup Screen (also re-openable from Theme settings)
         AnimatedVisibility(

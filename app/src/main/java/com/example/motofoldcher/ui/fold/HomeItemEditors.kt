@@ -1,0 +1,664 @@
+package com.rafyvitto.MotoFoldcher.ui.fold
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.rafyvitto.MotoFoldcher.fold.AppIconCache
+import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
+import com.rafyvitto.MotoFoldcher.fold.IconPackOption
+import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
+import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
+import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Material 3 Expressive dialog for editing a Home/Dock app icon:
+ * rename its display label, pick an alternate icon from any installed icon pack, or reset to default.
+ */
+@Composable
+fun EditAppIconDialog(
+    app: AppInfo,
+    settings: LauncherSettings,
+    onSave: (customLabel: String?, customIconSpec: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val initialCustomLabel = settings.customAppLabels[app.packageName].orEmpty()
+    val initialCustomIcon = settings.customAppIcons[app.packageName].orEmpty()
+
+    var labelText by remember(app.packageName) {
+        mutableStateOf(initialCustomLabel.ifBlank { app.label })
+    }
+    var selectedIconSpec by remember(app.packageName) { mutableStateOf(initialCustomIcon) }
+
+    var installedPacks by remember { mutableStateOf<List<InstalledIconPack>>(emptyList()) }
+    var selectedPackPkg by remember {
+        mutableStateOf(
+            initialCustomIcon.substringBefore('|', "").ifBlank { settings.customIconPackPackage },
+        )
+    }
+    var packDrawables by remember { mutableStateOf<List<String>>(emptyList()) }
+    var iconQuery by remember(app.packageName) { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        val packs = withContext(Dispatchers.IO) {
+            AppIconCache.discoverInstalledIconPacks(context)
+        }
+        installedPacks = packs
+        if (selectedPackPkg.isBlank() || packs.none { it.packageName == selectedPackPkg }) {
+            selectedPackPkg = packs.firstOrNull()?.packageName.orEmpty()
+        }
+    }
+
+    LaunchedEffect(selectedPackPkg) {
+        packDrawables = if (selectedPackPkg.isNotBlank()) {
+            AppIconCache.listIconPackDrawables(context, selectedPackPkg)
+        } else {
+            emptyList()
+        }
+    }
+
+    val filteredDrawables = remember(packDrawables, iconQuery, app.label) {
+        val q = iconQuery.trim().lowercase()
+        val list = if (q.isEmpty()) {
+            // Prioritize icons loosely matching the app's name first so relevant picks appear at top!
+            val hint = app.label.lowercase().replace(" ", "")
+            val matching = packDrawables.filter { it.lowercase().contains(hint.take(4)) }
+            (matching + packDrawables).distinct()
+        } else {
+            packDrawables.filter { it.lowercase().contains(q) }
+        }
+        list.take(120)
+    }
+
+    val previewShape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
+    val needMono = settings.iconPackMode == IconPackOption.MATERIAL_YOU ||
+        settings.iconPackMode == IconPackOption.MONOCHROME_INK
+    val previewResolved = rememberResolvedAppIcon(
+        packageName = app.packageName,
+        customPackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) settings.customIconPackPackage else "",
+        activityName = app.activityName,
+        needMonochrome = needMono,
+        customIconSpec = selectedIconSpec,
+    )
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 620.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Edit icon",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                // Live Preview + Label editor
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(60.dp)
+                            .clip(previewShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .border(1.5.dp, MaterialTheme.colorScheme.primary, previewShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        previewResolved?.fullBitmap?.let { bmp ->
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = labelText,
+                                filterQuality = FilterQuality.Medium,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = labelText,
+                        onValueChange = { labelText = it },
+                        label = { Text("App label") },
+                        singleLine = true,
+                        trailingIcon = if (labelText != app.label) {
+                            {
+                                IconButton(onClick = { labelText = app.label }) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Reset label")
+                                }
+                            }
+                        } else null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                HorizontalDivider()
+
+                // Custom icon pack picker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Custom icon",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (selectedIconSpec.isNotBlank()) {
+                        TextButton(onClick = { selectedIconSpec = "" }) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Default icon")
+                        }
+                    }
+                }
+
+                if (installedPacks.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        installedPacks.forEach { pack ->
+                            FilterChip(
+                                selected = selectedPackPkg == pack.packageName,
+                                onClick = { selectedPackPkg = pack.packageName },
+                                label = { Text(pack.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = iconQuery,
+                        onValueChange = { iconQuery = it },
+                        placeholder = { Text("Search pack icons...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = if (iconQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { iconQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear")
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(5),
+                        contentPadding = PaddingValues(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(min = 120.dp, max = 220.dp),
+                    ) {
+                        items(
+                            items = filteredDrawables,
+                            key = { "$selectedPackPkg|$it" },
+                            contentType = { "pack_drawable_preview" },
+                        ) { drawableName ->
+                            val spec = "$selectedPackPkg|$drawableName"
+                            val isSelected = selectedIconSpec == spec
+                            IconPackChoiceCell(
+                                packPkg = selectedPackPkg,
+                                drawableName = drawableName,
+                                selected = isSelected,
+                                onClick = { selectedIconSpec = spec },
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "No Play Store icon packs installed yet. You can still rename this app above, or install an icon pack to pick a custom icon.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                // Actions
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            onSave(null, null)
+                        },
+                    ) {
+                        Text("Reset all")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onDismiss) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                val trimmed = labelText.trim()
+                                val finalLabel = if (trimmed.isEmpty() || trimmed == app.label) null else trimmed
+                                val finalIcon = selectedIconSpec.ifBlank { null }
+                                onSave(finalLabel, finalIcon)
+                            },
+                        ) {
+                            Text("Save")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconPackChoiceCell(
+    packPkg: String,
+    drawableName: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val bmp by produceState<ImageBitmap?>(initialValue = null, packPkg, drawableName) {
+        value = AppIconCache.loadIconPackDrawableBitmap(context, packPkg, drawableName)
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+            )
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        bmp?.let {
+            Image(
+                bitmap = it,
+                contentDescription = drawableName,
+                filterQuality = FilterQuality.Low,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Material 3 Expressive dialog for editing a Home Screen folder:
+ * rename folder, toggle paginated vs scrolling folder window, add/remove apps, or delete folder.
+ */
+@Composable
+fun EditFolderDialog(
+    folder: HomeFolderEntry,
+    allApps: List<AppInfo>,
+    settings: LauncherSettings,
+    onSave: (title: String, packages: List<String>, popupMode: FolderPopupMode) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var titleText by remember(folder.id) { mutableStateOf(folder.title) }
+    var selectedPackages by remember(folder.id) { mutableStateOf(folder.packages.toList()) }
+    var popupMode by remember(folder.id, settings.folderPopupMode) { mutableStateOf(settings.folderPopupMode) }
+    var appQuery by remember(folder.id) { mutableStateOf("") }
+
+    val selectedSet = remember(selectedPackages) { selectedPackages.toSet() }
+    val sortedApps = remember(allApps, appQuery, selectedSet) {
+        val q = appQuery.trim().lowercase()
+        val matching = if (q.isEmpty()) {
+            allApps
+        } else {
+            allApps.filter {
+                it.label.lowercase().contains(q) ||
+                    settings.customAppLabels[it.packageName]?.lowercase()?.contains(q) == true
+            }
+        }
+        matching.sortedWith(
+            compareByDescending<AppInfo> { selectedSet.contains(it.packageName) }
+                .thenBy { (settings.customAppLabels[it.packageName] ?: it.label).lowercase() },
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 640.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text(
+                            text = "Edit folder",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "${selectedPackages.size} apps selected",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row {
+                        IconButton(onClick = onDelete) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete folder",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = "Close")
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = titleText,
+                    onValueChange = { titleText = it },
+                    label = { Text("Folder name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Folder window style selector (Paginated vs Vertical Scrolling)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Folder window layout",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FolderPopupMode.entries.forEach { mode ->
+                            val selected = popupMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                border = BorderStroke(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { popupMode = mode },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = mode.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                OutlinedTextField(
+                    value = appQuery,
+                    onValueChange = { appQuery = it },
+                    placeholder = { Text("Search apps to add or remove...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = if (appQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { appQuery = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear")
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(min = 140.dp, max = 260.dp),
+                ) {
+                    items(
+                        items = sortedApps,
+                        key = { it.packageName },
+                        contentType = { "edit_folder_app_row" },
+                    ) { app ->
+                        val checked = selectedSet.contains(app.packageName)
+                        val displayLabel = settings.customAppLabels[app.packageName] ?: app.label
+                        val customIcon = settings.customAppIcons[app.packageName].orEmpty()
+                        val resolved = rememberResolvedAppIcon(
+                            packageName = app.packageName,
+                            customPackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) settings.customIconPackPackage else "",
+                            activityName = app.activityName,
+                            customIconSpec = customIcon,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    selectedPackages = if (checked) {
+                                        selectedPackages.filterNot { it == app.packageName }
+                                    } else {
+                                        selectedPackages + app.packageName
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                resolved?.fullBitmap?.let { bmp ->
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = displayLabel,
+                                        filterQuality = FilterQuality.Low,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = displayLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { nowChecked ->
+                                    selectedPackages = if (nowChecked) {
+                                        if (selectedSet.contains(app.packageName)) selectedPackages else selectedPackages + app.packageName
+                                    } else {
+                                        selectedPackages.filterNot { it == app.packageName }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onDismiss) {
+                        Text("Cancel")
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        enabled = selectedPackages.isNotEmpty(),
+                        onClick = {
+                            onSave(
+                                titleText.trim().ifBlank { "Folder" },
+                                selectedPackages,
+                                popupMode,
+                            )
+                        },
+                    ) {
+                        Text("Save")
+                    }
+                }
+            }
+        }
+    }
+}

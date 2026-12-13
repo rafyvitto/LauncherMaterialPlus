@@ -752,6 +752,8 @@ private fun DrawerTileHost(
             interactive = false,
             iconPackMode = settings.iconPackMode,
             customIconPackPackage = settings.customIconPackPackage,
+            customLabel = settings.customAppLabels[app.packageName],
+            customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
         )
 
         // Anchored directly on this tile (only mounted when this tile's menu is open!)

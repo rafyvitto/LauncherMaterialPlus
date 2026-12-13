@@ -15,6 +15,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
@@ -30,8 +31,10 @@ import com.rafyvitto.MotoFoldcher.fold.Posture
 import com.rafyvitto.MotoFoldcher.fold.classifyFoldScreen
 import com.rafyvitto.MotoFoldcher.fold.decodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.decodeHomePages
+import com.rafyvitto.MotoFoldcher.fold.decodeStringMap
 import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.encodeHomePages
+import com.rafyvitto.MotoFoldcher.fold.encodeStringMap
 import com.rafyvitto.MotoFoldcher.fold.isFoldableHardwareAvailable
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
@@ -845,5 +848,41 @@ class FoldableLogicTest {
         assertFalse(candybarLandscape.isDeviceFoldable)
         assertFalse(candybarLandscape.isLargeScreen)
         assertFalse(candybarLandscape.supportsBookFoldLayout)
+    }
+
+    @Test
+    fun folderPopupModeAndCustomAppIcons_roundTripPrefsAndBackupJson() {
+        assertEquals(FolderPopupMode.PAGINATED, LauncherSettings().folderPopupMode)
+        FolderPopupMode.entries.forEach {
+            assertEquals(it, FolderPopupMode.fromKey(it.key))
+        }
+        assertEquals(FolderPopupMode.PAGINATED, FolderPopupMode.fromKey("unknown_mode"))
+
+        val labels = mapOf(
+            "com.google.android.gm" to "Mail",
+            "com.spotify.music" to "Music Hub",
+        )
+        val icons = mapOf(
+            "com.google.android.gm" to "com.pack.delta|ic_mail_alt",
+            "com.spotify.music" to "com.pack.candycons|spotify_dark",
+        )
+        assertEquals(labels, decodeStringMap(encodeStringMap(labels)))
+        assertEquals(icons, decodeStringMap(encodeStringMap(icons)))
+        assertEquals(emptyMap<String, String>(), decodeStringMap(encodeStringMap(emptyMap())))
+
+        val customized = LauncherSettings(
+            folderPopupMode = FolderPopupMode.SCROLLING,
+            customAppLabels = labels,
+            customAppIcons = icons,
+        )
+        val settingsJson = LauncherBackupManager.encodeSettingsJson(customized)
+        val layoutJson = LauncherBackupManager.encodeLayoutAndIconsJson(customized)
+
+        var restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), settingsJson)
+        restored = LauncherBackupManager.applyLayoutAndIconsJson(restored, layoutJson)
+
+        assertEquals(FolderPopupMode.SCROLLING, restored.folderPopupMode)
+        assertEquals(labels, restored.customAppLabels)
+        assertEquals(icons, restored.customAppIcons)
     }
 }

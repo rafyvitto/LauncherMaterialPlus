@@ -139,6 +139,7 @@ object LauncherBackupManager {
         put("widgetCornerRadiusDp", settings.widgetCornerRadiusDp.toDouble())
         put("widgetPaddingDp", settings.widgetPaddingDp.toDouble())
         put("widgetShowBackground", settings.widgetShowBackground)
+        put("folderPopupMode", settings.folderPopupMode.key)
     }
 
     fun applySettingsJson(base: LauncherSettings, json: JSONObject): LauncherSettings = base.copy(
@@ -203,6 +204,7 @@ object LauncherBackupManager {
         widgetCornerRadiusDp = json.optDouble("widgetCornerRadiusDp", base.widgetCornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 32f),
         widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 16f),
         widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
+        folderPopupMode = FolderPopupMode.fromKey(json.optString("folderPopupMode", base.folderPopupMode.key)),
     )
 
     fun encodeLayoutAndIconsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {
@@ -232,6 +234,12 @@ object LauncherBackupManager {
             },
         )
         put("hiddenPackages", JSONArray(settings.hiddenPackages.toList()))
+        if (settings.customAppLabels.isNotEmpty()) {
+            put("customAppLabels", JSONObject(settings.customAppLabels))
+        }
+        if (settings.customAppIcons.isNotEmpty()) {
+            put("customAppIcons", JSONObject(settings.customAppIcons))
+        }
     }
 
     fun applyLayoutAndIconsJson(base: LauncherSettings, json: JSONObject): LauncherSettings {
@@ -292,6 +300,17 @@ object LauncherBackupManager {
                 }
             }
         }
+        fun readStringMap(key: String, fallback: Map<String, String>): Map<String, String> {
+            val obj = json.optJSONObject(key) ?: return fallback
+            val out = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k).trim()
+                if (k.isNotBlank() && v.isNotEmpty()) out[k] = v
+            }
+            return out
+        }
         return base.copy(
             iconShape = IconShapeOption.fromKey(json.optString("iconShape", base.iconShape.key)),
             iconPackMode = IconPackOption.fromKey(json.optString("iconPackMode", base.iconPackMode.key)),
@@ -303,6 +322,8 @@ object LauncherBackupManager {
             unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
             homeFolders = readFolders("homeFolders", base.homeFolders),
             hiddenPackages = readList("hiddenPackages", base.hiddenPackages.toList()).toSet(),
+            customAppLabels = readStringMap("customAppLabels", base.customAppLabels),
+            customAppIcons = readStringMap("customAppIcons", base.customAppIcons),
         )
     }
 

@@ -670,8 +670,34 @@ object PrefKeys {
     val WIDGET_PADDING_DP = floatPreferencesKey("lc_widget_padding")
     val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
+    val FOLDER_POPUP_MODE = stringPreferencesKey("lc_folder_popup_mode")
+    val CUSTOM_APP_LABELS = stringPreferencesKey("lc_custom_app_labels")
+    val CUSTOM_APP_ICONS = stringPreferencesKey("lc_custom_app_icons")
+
     val HOME_FOLDERS = stringPreferencesKey("lc_home_folders")
     val PINNED_WIDGETS = stringPreferencesKey("lc_pinned_widgets")
+}
+
+enum class FolderPopupMode(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    PAGINATED(
+        key = "paginated",
+        label = "Paginated pages",
+        description = "Swipe horizontally between clean pages of apps with page indicator dots",
+    ),
+    SCROLLING(
+        key = "scrolling",
+        label = "Vertical scrolling",
+        description = "Scroll smoothly up and down through all apps inside the folder",
+    );
+
+    companion object {
+        fun fromKey(key: String?): FolderPopupMode =
+            entries.firstOrNull { it.key == key } ?: PAGINATED
+    }
 }
 
 @Immutable
@@ -763,6 +789,10 @@ data class LauncherSettings(
     val widgetCornerRadiusDp: Float = 22f,
     val widgetPaddingDp: Float = 4f,
     val widgetShowBackground: Boolean = false,
+    // Folder behavior & per-app icon/label customization
+    val folderPopupMode: FolderPopupMode = FolderPopupMode.PAGINATED,
+    val customAppLabels: Map<String, String> = emptyMap(),
+    val customAppIcons: Map<String, String> = emptyMap(),
     // Folders & Widgets
     val homeFolders: List<HomeFolderEntry> = emptyList(),
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
@@ -844,6 +874,27 @@ private fun decodeWidgetList(encoded: String?): List<PinnedWidgetEntry> =
 
 private fun encodeWidgetList(widgets: List<PinnedWidgetEntry>): String =
     widgets.distinctBy { it.appWidgetId }.joinToString(";") { it.encode() }
+
+internal fun encodeStringMap(map: Map<String, String>): String =
+    map.entries
+        .filter { it.key.isNotBlank() && it.value.isNotBlank() }
+        .joinToString("\u001E") { (k, v) ->
+            "${k.replace("\u001E", "").replace("\u001F", "")}\u001F${v.replace("\u001E", "").replace("\u001F", "")}"
+        }
+
+internal fun decodeStringMap(encoded: String?): Map<String, String> {
+    if (encoded.isNullOrBlank()) return emptyMap()
+    val result = LinkedHashMap<String, String>()
+    encoded.split("\u001E").forEach { entry ->
+        val sep = entry.indexOf('\u001F')
+        if (sep > 0) {
+            val k = entry.substring(0, sep).trim()
+            val v = entry.substring(sep + 1).trim()
+            if (k.isNotEmpty() && v.isNotEmpty()) result[k] = v
+        }
+    }
+    return result
+}
 
 fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flow<LauncherSettings> {
     return launcherDataStore.data.map { prefs ->
@@ -959,6 +1010,9 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
             widgetCornerRadiusDp = (prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] ?: 22f).coerceIn(0f, 32f),
             widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
+            folderPopupMode = FolderPopupMode.fromKey(prefs[PrefKeys.FOLDER_POPUP_MODE]),
+            customAppLabels = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_LABELS]),
+            customAppIcons = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_ICONS]),
             homeFolders = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS]),
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
         )
@@ -1059,6 +1113,9 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] = updated.widgetCornerRadiusDp
         prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
+        prefs[PrefKeys.FOLDER_POPUP_MODE] = updated.folderPopupMode.key
+        prefs[PrefKeys.CUSTOM_APP_LABELS] = encodeStringMap(updated.customAppLabels)
+        prefs[PrefKeys.CUSTOM_APP_ICONS] = encodeStringMap(updated.customAppIcons)
         prefs[PrefKeys.HOME_FOLDERS] = encodeFolderList(updated.homeFolders)
 
         prefs[PrefKeys.PINNED_WIDGETS] = encodeWidgetList(updated.pinnedWidgets)
