@@ -682,6 +682,15 @@ object PrefKeys {
 
     val HOME_FOLDERS = stringPreferencesKey("lc_home_folders")
     val PINNED_WIDGETS = stringPreferencesKey("lc_pinned_widgets")
+
+    // Experimental Persistent Taskbar (Recents + Dock + Floating Drawer Overlay)
+    val TASKBAR_ENABLED = booleanPreferencesKey("exp_taskbar_enabled")
+    val TASKBAR_DISPLAY_MODE = stringPreferencesKey("exp_taskbar_display_mode")
+    val TASKBAR_UNFOLDED_ONLY = booleanPreferencesKey("exp_taskbar_unfolded_only")
+    val TASKBAR_SHOW_DOCK_APPS = booleanPreferencesKey("exp_taskbar_show_dock_apps")
+    val TASKBAR_RECENT_COUNT = intPreferencesKey("exp_taskbar_recent_count")
+    val TASKBAR_BOTTOM_OFFSET_DP = intPreferencesKey("exp_taskbar_bottom_offset_dp")
+    val TASKBAR_AUTO_HIDE_SECONDS = intPreferencesKey("exp_taskbar_auto_hide_seconds")
 }
 
 enum class FolderPopupMode(
@@ -759,6 +768,30 @@ enum class AppOpenAnimation(
     companion object {
         fun fromKey(key: String?): AppOpenAnimation =
             entries.firstOrNull { it.key == key } ?: ICON_ZOOM
+    }
+}
+
+/** Display behavior for the experimental Persistent Taskbar overlay outside the launcher. */
+enum class TaskbarDisplayMode(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    AUTO_HIDE_HANDLE(
+        key = "auto_hide",
+        label = "Auto-hide handle (Recommended)",
+        description = "Subtle bottom pill; tap or swipe up over any app to reveal recents & drawer with zero overlap",
+    ),
+    ALWAYS_VISIBLE(
+        key = "always_visible",
+        label = "Always visible pill",
+        description = "Floating taskbar stays docked at the bottom over other apps (swipe down anytime to tuck away)",
+    ),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): TaskbarDisplayMode =
+            entries.firstOrNull { it.key == key } ?: AUTO_HIDE_HANDLE
     }
 }
 
@@ -861,6 +894,14 @@ data class LauncherSettings(
     // Folders & Widgets
     val homeFolders: List<HomeFolderEntry> = emptyList(),
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
+    // Experimental Persistent Taskbar (One UI-style recents + app drawer overlay)
+    val taskbarEnabled: Boolean = false,
+    val taskbarDisplayMode: TaskbarDisplayMode = TaskbarDisplayMode.AUTO_HIDE_HANDLE,
+    val taskbarUnfoldedOnly: Boolean = true,
+    val taskbarShowDockApps: Boolean = true,
+    val taskbarRecentCount: Int = 3,
+    val taskbarBottomOffsetDp: Int = 12,
+    val taskbarAutoHideSeconds: Int = 6,
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
     val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
@@ -1103,6 +1144,13 @@ private fun parseLauncherSettings(
             customAppIcons = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_ICONS]),
             homeFolders = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS]),
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
+            taskbarEnabled = prefs[PrefKeys.TASKBAR_ENABLED] ?: false,
+            taskbarDisplayMode = TaskbarDisplayMode.fromKey(prefs[PrefKeys.TASKBAR_DISPLAY_MODE]),
+            taskbarUnfoldedOnly = prefs[PrefKeys.TASKBAR_UNFOLDED_ONLY] ?: true,
+            taskbarShowDockApps = prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] ?: true,
+            taskbarRecentCount = (prefs[PrefKeys.TASKBAR_RECENT_COUNT] ?: 3).coerceIn(2, 6),
+            taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 12).coerceIn(0, 72),
+            taskbarAutoHideSeconds = (prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] ?: 6).coerceIn(0, 15),
         )
 }
 
@@ -1209,5 +1257,13 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.HOME_FOLDERS] = encodeFolderList(updated.homeFolders)
 
         prefs[PrefKeys.PINNED_WIDGETS] = encodeWidgetList(updated.pinnedWidgets)
+
+        prefs[PrefKeys.TASKBAR_ENABLED] = updated.taskbarEnabled
+        prefs[PrefKeys.TASKBAR_DISPLAY_MODE] = updated.taskbarDisplayMode.key
+        prefs[PrefKeys.TASKBAR_UNFOLDED_ONLY] = updated.taskbarUnfoldedOnly
+        prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] = updated.taskbarShowDockApps
+        prefs[PrefKeys.TASKBAR_RECENT_COUNT] = updated.taskbarRecentCount.coerceIn(2, 6)
+        prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] = updated.taskbarBottomOffsetDp.coerceIn(0, 72)
+        prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] = updated.taskbarAutoHideSeconds.coerceIn(0, 15)
     }
 }

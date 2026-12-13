@@ -43,6 +43,8 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
+import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
+import com.rafyvitto.MotoFoldcher.taskbar.TaskbarRecentsResolver
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
@@ -932,5 +934,74 @@ class FoldableLogicTest {
         )
         assertEquals(0f, fullX, 0.001f)
         assertEquals(0f, fullY, 0.001f)
+    }
+
+    @Test
+    fun persistentTaskbar_visibilityAndDeduplicatedRecentsLogic() {
+        TaskbarDisplayMode.entries.forEach { assertEquals(it, TaskbarDisplayMode.fromKey(it.key)) }
+
+        // Never shows on Home screen or when disabled
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                unfoldedOnly = false,
+                isFoldableDevice = true,
+                isLargeScreen = true,
+            ),
+        )
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = false,
+                isLauncherForeground = false,
+                unfoldedOnly = false,
+                isFoldableDevice = true,
+                isLargeScreen = true,
+            ),
+        )
+        // Foldable with unfoldedOnly=true hides on Cover, shows on Unfolded
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                unfoldedOnly = true,
+                isFoldableDevice = true,
+                isLargeScreen = false,
+            ),
+        )
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                unfoldedOnly = true,
+                isFoldableDevice = true,
+                isLargeScreen = true,
+            ),
+        )
+        // Non-foldable candybar phone ignores unfoldedOnly and shows cleanly over apps
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                unfoldedOnly = true,
+                isFoldableDevice = false,
+                isLargeScreen = false,
+            ),
+        )
+
+        // Dock + Recents resolution deduplicates dock apps, excludes self & hidden apps, and falls back smoothly
+        val resolved = TaskbarRecentsResolver.resolveTaskbarApps(
+            pinnedDockPackages = listOf("com.phone", "", "com.msg", "com.hidden"),
+            usageRecentPackages = listOf("com.rafyvitto.MotoFoldcher", "com.settings", "com.msg", "com.youtube"),
+            launcherRecentPackages = listOf("com.spotify", "com.youtube", "com.maps"),
+            installedPackageSet = setOf("com.phone", "com.msg", "com.hidden", "com.settings", "com.youtube", "com.spotify", "com.maps"),
+            hiddenPackages = setOf("com.hidden"),
+            selfPackageName = "com.rafyvitto.MotoFoldcher",
+            showDockApps = true,
+            maxDockCount = 5,
+            maxRecentCount = 3,
+        )
+        assertEquals(listOf("com.phone", "com.msg"), resolved.dockPackages)
+        assertEquals(listOf("com.settings", "com.youtube", "com.spotify"), resolved.recentPackages)
     }
 }

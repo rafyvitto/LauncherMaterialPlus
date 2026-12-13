@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Splitscreen
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.DropdownMenu
@@ -83,6 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +107,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
@@ -134,7 +139,10 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
+import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
+import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
+import com.rafyvitto.MotoFoldcher.taskbar.TaskbarRecentsResolver
 import com.rafyvitto.MotoFoldcher.ui.theme.previewColorStyleSwatches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -171,6 +179,12 @@ enum class SettingsDestination(
         subtitle = "Dock visibility, background style & color, cover slots",
         icon = Icons.Default.Dock,
         keywords = "dock pill background style color tint opacity slots merge side",
+    ),
+    TASKBAR(
+        title = "Taskbar (Experimental)",
+        subtitle = "Floating recents & app drawer that stays over other apps",
+        icon = Icons.Default.ViewCarousel,
+        keywords = "taskbar persistent recents floating overlay app drawer oneui samsung experimental handle unfolded",
     ),
     APP_DRAWER(
         title = "App drawer",
@@ -511,6 +525,12 @@ private fun SettingsDashboardList(
                     } else {
                         "Hidden"
                     }
+                SettingsDestination.TASKBAR ->
+                    if (settings.taskbarEnabled) {
+                        "${settings.taskbarDisplayMode.label} • ${settings.taskbarRecentCount} recents"
+                    } else {
+                        "Off • Floating recents & app drawer"
+                    }
                 SettingsDestination.APP_DRAWER ->
                     if (isFoldableDevice) {
                         "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
@@ -622,6 +642,14 @@ private fun SettingsDetailPane(
 
         SettingsDestination.DOCK -> {
             DockSettingsContent(
+                settings = settings,
+                isFoldableDevice = isFoldableDevice,
+                onUpdate = onUpdate,
+            )
+        }
+
+        SettingsDestination.TASKBAR -> {
+            TaskbarSettingsContent(
                 settings = settings,
                 isFoldableDevice = isFoldableDevice,
                 onUpdate = onUpdate,
@@ -2271,6 +2299,369 @@ private fun AboutCreditCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskbarSettingsContent(
+    settings: LauncherSettings,
+    isFoldableDevice: Boolean,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var overlayGranted by remember { mutableStateOf(TaskbarRecentsResolver.hasOverlayPermission(context)) }
+    var usageGranted by remember { mutableStateOf(TaskbarRecentsResolver.hasUsageStatsPermission(context)) }
+
+    DisposableEffect(lifecycleOwner, context, settings.taskbarEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayGranted = TaskbarRecentsResolver.hasOverlayPermission(context)
+                usageGranted = TaskbarRecentsResolver.hasUsageStatsPermission(context)
+                if (overlayGranted && settings.taskbarEnabled) {
+                    PersistentTaskbarController.syncServiceState(context, settings)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Experimental: One UI-style Persistent Taskbar",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer overlay even when you leave MotoFoldcher. Because Android reserves system nav-bar insets only for stock SystemUI, Auto-hide handle mode is recommended so it never blocks buttons inside other apps.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
+                )
+            }
+        }
+
+        // Permissions section
+        Text(
+            text = "Required & Optional Permissions",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+
+        TaskbarPermissionCard(
+            title = "Display over other apps",
+            subtitle = if (overlayGranted) {
+                "Granted — floating taskbar can stay visible outside MotoFoldcher"
+            } else {
+                "Required to show the persistent taskbar & drawer over other apps"
+            },
+            granted = overlayGranted,
+            actionLabel = "Grant",
+            onAction = { TaskbarRecentsResolver.openOverlayPermissionSettings(context) },
+        )
+
+        TaskbarPermissionCard(
+            title = "Usage access (Live system recents)",
+            subtitle = if (usageGranted) {
+                "Granted — tracks all recently opened apps including notifications & Quick Settings"
+            } else {
+                "Optional — without this, recents fall back to apps launched from MotoFoldcher"
+            },
+            granted = usageGranted,
+            actionLabel = "Enable",
+            onAction = { TaskbarRecentsResolver.openUsageAccessSettings(context) },
+        )
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+        // Master enable switch
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Enable Persistent Taskbar",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Automatically hides on Home and appears when using other apps",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.taskbarEnabled && overlayGranted,
+                onCheckedChange = { wantEnable ->
+                    if (wantEnable && !TaskbarRecentsResolver.hasOverlayPermission(context)) {
+                        Toast.makeText(
+                            context,
+                            "Grant \"Display over other apps\" first to enable Persistent Taskbar",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        TaskbarRecentsResolver.openOverlayPermissionSettings(context)
+                    } else {
+                        onUpdate { it.copy(taskbarEnabled = wantEnable) }
+                    }
+                },
+            )
+        }
+
+        Text(
+            text = "Display Mode",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TaskbarDisplayMode.entries.forEach { mode ->
+                val selected = settings.taskbarDisplayMode == mode
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (selected) {
+                        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(taskbarDisplayMode = mode) } },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onUpdate { it.copy(taskbarDisplayMode = mode) } },
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isFoldableDevice) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Show only when unfolded",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Matches One UI: active on the large inner screen, hidden on the cover screen",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.taskbarUnfoldedOnly,
+                    onCheckedChange = { checked -> onUpdate { it.copy(taskbarUnfoldedOnly = checked) } },
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Include pinned dock apps",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Show your pinned Dock icons beside the recent apps divider",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.taskbarShowDockApps,
+                onCheckedChange = { checked -> onUpdate { it.copy(taskbarShowDockApps = checked) } },
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Recent apps shown: ${settings.taskbarRecentCount}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Slider(
+                value = settings.taskbarRecentCount.toFloat(),
+                onValueChange = { v -> onUpdate { it.copy(taskbarRecentCount = v.roundToInt().coerceIn(2, 6)) } },
+                valueRange = 2f..6f,
+                steps = 3,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Bottom height offset: ${settings.taskbarBottomOffsetDp} dp",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = "Adjust to sit cleanly above 3-button navigation or gesture bar",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = settings.taskbarBottomOffsetDp.toFloat(),
+                onValueChange = { v -> onUpdate { it.copy(taskbarBottomOffsetDp = v.roundToInt().coerceIn(0, 72)) } },
+                valueRange = 0f..72f,
+            )
+        }
+
+        if (settings.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Auto-hide delay after expanding",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(4 to "4s", 6 to "6s", 10 to "10s", 0 to "Manual").forEach { (secs, label) ->
+                        val active = settings.taskbarAutoHideSeconds == secs
+                        Surface(
+                            shape = CircleShape,
+                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onUpdate { it.copy(taskbarAutoHideSeconds = secs) } },
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+    }
+}
+
+@Composable
+private fun TaskbarPermissionCard(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            if (granted) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (granted) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Granted",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            } else {
+                FilledTonalButton(onClick = onAction) {
+                    Text(actionLabel)
+                }
+            }
         }
     }
 }
