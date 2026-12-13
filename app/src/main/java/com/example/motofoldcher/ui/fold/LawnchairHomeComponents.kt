@@ -2034,9 +2034,10 @@ private fun FreeWidgetLayer(
     // Derive cell row height directly from this pane's actual laid-out height so stacked widgets fill the screen cleanly!
     val safeRowHeight = (paneHeightDp / safeMaxRows).toInt().coerceIn(52, 144)
     val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 720)
-    val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 16f)
+    val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 20f)
+    val widgetSpacingDp = settings.widgetSpacingDp.coerceIn(0f, 28f)
     val widgetPadPx = with(density) { widgetPadDp.dp.toPx() }
-    val gapPx = with(density) { 8.dp.toPx() }
+    val gapPx = with(density) { widgetSpacingDp.dp.toPx() }
     val minWidgetHeightPx = with(density) { 76.dp.toPx() }
 
     data class PlacedWidget(
@@ -2057,6 +2058,7 @@ private fun FreeWidgetLayer(
         safeMaxRows,
         safeRowHeight,
         widgetPadDp,
+        widgetSpacingDp,
         resizingWidgetId,
         density.density,
     ) {
@@ -2077,7 +2079,7 @@ private fun FreeWidgetLayer(
             val widthFraction = (committedCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
             val widthPx = paneWidthPx * widthFraction
             val desiredHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
-            val desiredHeightPx = with(density) { desiredHeightDp.dp.toPx() } + widgetPadPx
+            val desiredHeightPx = with(density) { desiredHeightDp.dp.toPx() }
             val maxOffsetX = (paneWidthPx - widthPx).coerceAtLeast(0f)
             val maxOffsetY = (paneHeightPx - desiredHeightPx).coerceAtLeast(0f)
             val targetX = if (paneWidthPx > 0f) maxOffsetX * effectiveX else 0f
@@ -2197,6 +2199,7 @@ private fun FreeWidgetLayer(
                         widgetConfigVersion = widgetConfigVersion,
                         widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
                         widgetPaddingDp = settings.widgetPaddingDp,
+                        widgetSpacingDp = settings.widgetSpacingDp,
                         widgetShowBackground = settings.widgetShowBackground,
                         widgetFrostAlpha = settings.glassOpacity,
                         widgetFrostSheen = settings.glassHighlightStrength,
@@ -2240,6 +2243,7 @@ private fun FreeWidgetLayer(
                 cellRowHeightDp = safeRowHeight,
                 widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
                 widgetPaddingDp = settings.widgetPaddingDp,
+                widgetSpacingDp = settings.widgetSpacingDp,
                 allowMove = settings.allowMovableItems && !settings.lockDesktop,
                 allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                 dragHapticsEnabled = settings.dragHapticsEnabled,

@@ -1215,12 +1215,22 @@ class FoldableLogicTest {
             ),
         )
 
-        // Frosted Glass launcher design round-trips through keys and backup JSON
+        // Frosted Glass launcher design, widget spacing, and low drawer opacity round-trip cleanly
         LauncherStyle.entries.forEach { assertEquals(it, LauncherStyle.fromKey(it.key)) }
         val frostedBackup = LauncherBackupManager.applySettingsJson(
             LauncherSettings(),
-            LauncherBackupManager.encodeSettingsJson(LauncherSettings(launcherStyle = LauncherStyle.FROSTED_GLASS)),
+            LauncherBackupManager.encodeSettingsJson(
+                LauncherSettings(
+                    launcherStyle = LauncherStyle.FROSTED_GLASS,
+                    drawerBackgroundAlpha = 0.18f,
+                    widgetPaddingDp = 12f,
+                    widgetSpacingDp = 18f,
+                ),
+            ),
         )
         assertEquals(LauncherStyle.FROSTED_GLASS, frostedBackup.launcherStyle)
+        assertEquals(0.18f, frostedBackup.drawerBackgroundAlpha, 0.01f)
+        assertEquals(12f, frostedBackup.widgetPaddingDp, 0.01f)
+        assertEquals(18f, frostedBackup.widgetSpacingDp, 0.01f)
     }
 }

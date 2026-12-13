@@ -1098,14 +1098,10 @@ private fun FloatingAppDrawerOverlay(
         fallback = MaterialTheme.colorScheme.surfaceContainer,
     )
     val drawerAlpha = when (settings.drawerSurfaceStyle) {
-        SurfaceStyleOption.SOLID -> 0.98f
-        SurfaceStyleOption.FROSTED_GLASS -> (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.92f)
-        SurfaceStyleOption.TRANSPARENT -> 0.42f
-        SurfaceStyleOption.MATCH_THEME -> if (spec.glass) {
-            (settings.glassOpacity + 0.46f).coerceIn(0.76f, 0.94f)
-        } else {
-            settings.drawerBackgroundAlpha.coerceIn(0.84f, 0.98f)
-        }
+        SurfaceStyleOption.SOLID -> settings.drawerBackgroundAlpha.coerceIn(0.75f, 1f)
+        SurfaceStyleOption.FROSTED_GLASS -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.96f)
+        SurfaceStyleOption.TRANSPARENT -> 0.28f
+        SurfaceStyleOption.MATCH_THEME -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.98f)
     }
     val cardBg = drawerBaseColor.copy(alpha = drawerAlpha)
     // Explicitly compute high-contrast label/icon color instead of relying on M3's contentColorFor(),

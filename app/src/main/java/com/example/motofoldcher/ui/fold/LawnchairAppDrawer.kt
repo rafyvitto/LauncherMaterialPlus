@@ -281,29 +281,16 @@ fun LawnchairAppDrawer(
         tint = settings.drawerBackgroundColor,
         fallback = defaultThemeSheetBase,
     )
+    val drawerAlpha = settings.drawerBackgroundAlpha.coerceIn(0.05f, 1f)
     val sheetColor = when (settings.drawerSurfaceStyle) {
-        SurfaceStyleOption.MATCH_THEME -> when {
-            settings.drawerBackgroundColor != SurfaceTintOption.THEME_SURFACE ->
-                drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.35f, 1f))
-            spec.frosted ->
-                // Exact same milky frosted acrylic backdrop used on Home widget cards
-                drawerBaseColor.copy(alpha = (settings.glassOpacity + 0.06f).coerceIn(0.30f, 0.62f))
-            spec.glass ->
-                drawerBaseColor.copy(alpha = (settings.glassOpacity + 0.34f).coerceIn(0.46f, 0.86f))
-            spec.accentChrome ->
-                drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.45f, 0.98f))
-            else ->
-                drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.45f, 0.99f))
-        }
-        SurfaceStyleOption.SOLID ->
-            drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.82f, 1f))
-        SurfaceStyleOption.FROSTED_GLASS ->
-            drawerBaseColor.copy(alpha = (settings.glassOpacity + 0.06f).coerceIn(0.30f, 0.68f))
-        SurfaceStyleOption.TRANSPARENT ->
-            drawerBaseColor.copy(alpha = 0.14f)
+        SurfaceStyleOption.MATCH_THEME -> drawerBaseColor.copy(alpha = drawerAlpha)
+        SurfaceStyleOption.SOLID -> drawerBaseColor.copy(alpha = drawerAlpha.coerceAtLeast(0.75f))
+        SurfaceStyleOption.FROSTED_GLASS -> drawerBaseColor.copy(alpha = drawerAlpha)
+        SurfaceStyleOption.TRANSPARENT -> drawerBaseColor.copy(alpha = 0.08f)
     }
     val sheetContentColor = when {
         settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT -> Color.White
+        drawerAlpha < 0.40f && !isDarkDrawerSurface -> Color.White
         settings.drawerBackgroundColor != SurfaceTintOption.THEME_SURFACE -> contentColorForSurface(drawerBaseColor)
         useWidgetCardFrost || spec.glass -> if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
         else -> MaterialTheme.colorScheme.onSurface

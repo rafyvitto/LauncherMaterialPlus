@@ -138,6 +138,7 @@ object LauncherBackupManager {
         put("popupShowFoldableSettings", settings.popupShowFoldableSettings)
         put("widgetCornerRadiusDp", settings.widgetCornerRadiusDp.toDouble())
         put("widgetPaddingDp", settings.widgetPaddingDp.toDouble())
+        put("widgetSpacingDp", settings.widgetSpacingDp.toDouble())
         put("widgetShowBackground", settings.widgetShowBackground)
         put("folderPopupMode", settings.folderPopupMode.key)
         put("folderOpenAnimation", settings.folderOpenAnimation.key)
@@ -185,7 +186,7 @@ object LauncherBackupManager {
         drawerExpandedColumns = json.optInt("drawerExpandedColumns", base.drawerExpandedColumns).coerceIn(5, 8),
         drawerSurfaceStyle = SurfaceStyleOption.fromKey(json.optString("drawerSurfaceStyle", base.drawerSurfaceStyle.key)),
         drawerBackgroundColor = SurfaceTintOption.fromKey(json.optString("drawerBackgroundColor", base.drawerBackgroundColor.key)),
-        drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.25f, 1f),
+        drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.05f, 1f),
         swipeUpAction = SwipeUpAction.fromKey(json.optString("swipeUpAction", base.swipeUpAction.key)),
         swipeDownAction = SwipeDownAction.fromKey(json.optString("swipeDownAction", base.swipeDownAction.key)),
         doubleTapAction = DoubleTapAction.fromKey(json.optString("doubleTapAction", base.doubleTapAction.key)),
@@ -205,7 +206,8 @@ object LauncherBackupManager {
         popupShowLockLayout = json.optBoolean("popupShowLockLayout", base.popupShowLockLayout),
         popupShowFoldableSettings = json.optBoolean("popupShowFoldableSettings", base.popupShowFoldableSettings),
         widgetCornerRadiusDp = json.optDouble("widgetCornerRadiusDp", base.widgetCornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 32f),
-        widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 16f),
+        widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 20f),
+        widgetSpacingDp = json.optDouble("widgetSpacingDp", base.widgetSpacingDp.toDouble()).toFloat().coerceIn(0f, 28f),
         widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
         folderPopupMode = FolderPopupMode.fromKey(json.optString("folderPopupMode", base.folderPopupMode.key)),
         folderOpenAnimation = FolderOpenAnimation.fromKey(json.optString("folderOpenAnimation", base.folderOpenAnimation.key)),

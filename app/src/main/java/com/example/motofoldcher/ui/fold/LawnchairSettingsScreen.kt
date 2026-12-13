@@ -1534,7 +1534,23 @@ private fun HomeScreenSettingsContent(
             Slider(
                 value = settings.widgetPaddingDp,
                 onValueChange = { value -> onUpdate { it.copy(widgetPaddingDp = value) } },
-                valueRange = 0f..16f,
+                valueRange = 0f..20f,
+            )
+        }
+        Column {
+            Text(
+                text = "Space between widgets: ${settings.widgetSpacingDp.roundToInt()} dp",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = "Adds breathing room vertically and horizontally so adjacent widgets never sit edge-to-edge",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = settings.widgetSpacingDp,
+                onValueChange = { value -> onUpdate { it.copy(widgetSpacingDp = value) } },
+                valueRange = 0f..28f,
             )
         }
 
@@ -1674,7 +1690,7 @@ private fun AppDrawerSettingsContent(
             selectedStyle = settings.drawerSurfaceStyle,
             selectedTint = settings.drawerBackgroundColor,
             alpha = settings.drawerBackgroundAlpha,
-            alphaRange = 0.25f..1f,
+            alphaRange = 0.05f..1f,
             onSelectStyle = { style -> onUpdate { it.copy(drawerSurfaceStyle = style) } },
             onSelectTint = { tint -> onUpdate { it.copy(drawerBackgroundColor = tint) } },
             onAlphaChange = { value -> onUpdate { it.copy(drawerBackgroundAlpha = value) } },

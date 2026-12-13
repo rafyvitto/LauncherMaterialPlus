@@ -689,6 +689,7 @@ object PrefKeys {
 
     val WIDGET_CORNER_RADIUS_DP = floatPreferencesKey("lc_widget_corner_radius")
     val WIDGET_PADDING_DP = floatPreferencesKey("lc_widget_padding")
+    val WIDGET_SPACING_DP = floatPreferencesKey("lc_widget_spacing")
     val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
     val FOLDER_POPUP_MODE = stringPreferencesKey("lc_folder_popup_mode")
@@ -903,7 +904,8 @@ data class LauncherSettings(
     val popupShowLockLayout: Boolean = false,
     val popupShowFoldableSettings: Boolean = false,
     val widgetCornerRadiusDp: Float = 22f,
-    val widgetPaddingDp: Float = 4f,
+    val widgetPaddingDp: Float = 6f,
+    val widgetSpacingDp: Float = 10f,
     val widgetShowBackground: Boolean = false,
     // Folder behavior, open animations & per-app icon/label customization
     val folderPopupMode: FolderPopupMode = FolderPopupMode.PAGINATED,
@@ -1223,7 +1225,7 @@ private fun parseLauncherSettings(
             drawerExpandedColumns = (prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] ?: 6).coerceIn(5, 8),
             drawerSurfaceStyle = SurfaceStyleOption.fromKey(prefs[PrefKeys.DRAWER_SURFACE_STYLE]),
             drawerBackgroundColor = SurfaceTintOption.fromKey(prefs[PrefKeys.DRAWER_BG_COLOR]),
-            drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.96f).coerceIn(0.25f, 1f),
+            drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.52f).coerceIn(0.05f, 1f),
             hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
             recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
             swipeUpAction = SwipeUpAction.fromKey(prefs[PrefKeys.SWIPE_UP_ACTION]),
@@ -1245,7 +1247,8 @@ private fun parseLauncherSettings(
             popupShowLockLayout = prefs[PrefKeys.POPUP_SHOW_LOCK_LAYOUT] ?: false,
             popupShowFoldableSettings = prefs[PrefKeys.POPUP_SHOW_FOLDABLE] ?: false,
             widgetCornerRadiusDp = (prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] ?: 22f).coerceIn(0f, 32f),
-            widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
+            widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 6f).coerceIn(0f, 20f),
+            widgetSpacingDp = (prefs[PrefKeys.WIDGET_SPACING_DP] ?: 10f).coerceIn(0f, 28f),
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
             folderPopupMode = FolderPopupMode.fromKey(prefs[PrefKeys.FOLDER_POPUP_MODE]),
             folderOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.FOLDER_OPEN_ANIMATION]),
@@ -1366,6 +1369,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.POPUP_SHOW_FOLDABLE] = updated.popupShowFoldableSettings
         prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] = updated.widgetCornerRadiusDp
         prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
+        prefs[PrefKeys.WIDGET_SPACING_DP] = updated.widgetSpacingDp
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
         prefs[PrefKeys.FOLDER_POPUP_MODE] = updated.folderPopupMode.key
         prefs[PrefKeys.FOLDER_OPEN_ANIMATION] = updated.folderOpenAnimation.key

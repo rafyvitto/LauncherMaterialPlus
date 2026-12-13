@@ -915,7 +915,8 @@ fun HostedWidgetCard(
     isResizing: Boolean = false,
     widgetConfigVersion: Int = 0,
     widgetCornerRadiusDp: Float = 22f,
-    widgetPaddingDp: Float = 4f,
+    widgetPaddingDp: Float = 6f,
+    widgetSpacingDp: Float = 10f,
     widgetShowBackground: Boolean = false,
     widgetFrostAlpha: Float = 0.36f,
     widgetFrostSheen: Float = 0.90f,
@@ -992,7 +993,10 @@ fun HostedWidgetCard(
     val callbackOwnerToken = remember(entry.appWidgetId) { Any() }
 
     val shape = RoundedCornerShape(widgetCornerRadiusDp.coerceIn(0f, 32f).dp)
-    val outerPad = widgetPaddingDp.coerceIn(0f, 16f).dp
+    val clampedPadDp = widgetPaddingDp.coerceIn(0f, 20f)
+    val clampedSpacingDp = widgetSpacingDp.coerceIn(0f, 28f)
+    val horizontalPad = (clampedPadDp + clampedSpacingDp * 0.25f).dp
+    val verticalPad = (clampedSpacingDp * 0.5f).dp
     val isBeingDragged = dragState.draggingWidgetId == entry.appWidgetId
     // Only show Edit (pencil) button for widgets that explicitly declare WIDGET_FEATURE_RECONFIGURABLE
     // (excludes creation-only providers such as Gmail's InboxWidgetProvider)
@@ -1004,7 +1008,7 @@ fun HostedWidgetCard(
     Box(
         modifier = modifier
             .then(if (containerWidthPx > 40f) Modifier.wrapContentSize() else Modifier.fillMaxWidth())
-            .padding(horizontal = outerPad, vertical = outerPad / 2)
+            .padding(horizontal = horizontalPad, vertical = verticalPad)
             .onSizeChanged { size ->
                 if (containerWidthPx <= 40f && size.width > 0) measuredWidthPx = size.width.toFloat()
             }
@@ -1043,7 +1047,7 @@ fun HostedWidgetCard(
                 },
             ),
     ) {
-        val outerPadPx = with(density) { (outerPad * 2).toPx() }
+        val outerPadPx = with(density) { (horizontalPad * 2).toPx() }
         val rawAvailableWidthPx = containerWidthPx.takeIf { it > 40f }
             ?: measuredWidthPx.takeIf { it > 40f }
             ?: with(density) { 320.dp.toPx() }
@@ -1053,7 +1057,8 @@ fun HostedWidgetCard(
 
         val committedWidthPx = (availableWidthPx * committedWidthFraction)
             .coerceIn(cellWidthPx.coerceAtMost(availableWidthPx), availableWidthPx.coerceAtLeast(cellWidthPx))
-        val committedHeightPx = with(density) { committedHeightDp.dp.toPx() }
+        val innerHeightDp = (committedHeightDp - clampedSpacingDp).coerceAtLeast(56f)
+        val committedHeightPx = with(density) { innerHeightDp.dp.toPx() }
 
         val maxWidthPx = availableWidthPx.coerceAtLeast(cellWidthPx)
         val minWidthPx = (minCols * cellWidthPx).coerceIn(cellWidthPx.coerceAtMost(maxWidthPx), maxWidthPx)
@@ -1094,7 +1099,7 @@ fun HostedWidgetCard(
                 Box(
                     modifier = Modifier
                         .width(committedWidthDp)
-                        .height(committedHeightDp.dp),
+                        .height(innerHeightDp.dp),
                 ) {
                     Surface(
                         shape = shape,
@@ -1134,7 +1139,7 @@ fun HostedWidgetCard(
                                             hostView = hostView,
                                             appWidgetId = entry.appWidgetId,
                                             widthDp = widthDpInt,
-                                            heightDp = committedHeightDp,
+                                            heightDp = innerHeightDp.roundToInt(),
                                             configVersion = widgetConfigVersion,
                                         )
                                         (hostView as? LauncherAppWidgetHostView)?.apply {
@@ -1303,6 +1308,7 @@ fun WidgetResizeOverlay(
     cellRowHeightDp: Int,
     widgetCornerRadiusDp: Float,
     widgetPaddingDp: Float,
+    widgetSpacingDp: Float = 10f,
     allowMove: Boolean,
     allowResize: Boolean,
     dragHapticsEnabled: Boolean,
@@ -1325,8 +1331,10 @@ fun WidgetResizeOverlay(
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
     val safeRowHeight = cellRowHeightDp.coerceIn(52, 148)
-    val padPx = with(density) { widgetPaddingDp.coerceIn(0f, 16f).dp.toPx() }
-    val halfPadPx = padPx * 0.5f
+    val clampedPadDp = widgetPaddingDp.coerceIn(0f, 20f)
+    val clampedSpacingDp = widgetSpacingDp.coerceIn(0f, 28f)
+    val padPx = with(density) { (clampedPadDp + clampedSpacingDp * 0.25f).dp.toPx() }
+    val halfPadPx = with(density) { (clampedSpacingDp * 0.5f).dp.toPx() }
 
     val cellWidthPx = (paneWidthPx / safeMaxCols).coerceAtLeast(48f)
     val cellHeightPx = with(density) { safeRowHeight.dp.toPx() }.coerceAtLeast(52f)
@@ -1354,7 +1362,7 @@ fun WidgetResizeOverlay(
     // Non-overlapping collision bounds against neighboring widgets on the same page so resizing
     // one widget NEVER sticks to or crushes the widget above, below, or beside it, while still
     // cleanly expanding into any genuine empty row/column between siblings!
-    val siblingGapPx = with(density) { 8.dp.toPx() }
+    val siblingGapPx = with(density) { clampedSpacingDp.coerceAtLeast(4f).dp.toPx() }
     val rawTopEdge = widgetOffsetYPx.toFloat()
     val rawBottomEdge = widgetOffsetYPx + widgetHeightPx
     val rawLeftEdge = widgetOffsetXPx.toFloat()
