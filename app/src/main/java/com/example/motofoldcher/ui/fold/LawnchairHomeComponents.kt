@@ -1043,27 +1043,30 @@ fun LawnchairWorkspace(
 
     val isDragging = dragState.isDraggingAnything
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
+    // Pure GPU Draw-phase zoom-out (never animates HorizontalPager.contentPadding, eliminating
+    // per-frame widget re-layout / half-width squishing when dropping an icon, folder, or widget!)
     val overviewScaleState = animateFloatAsState(
         targetValue = when {
             isOverviewMode -> 0.85f
-            isDragging -> 0.91f
+            isDragging -> 0.87f
             else -> 1f
         },
-        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.80f),
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.84f),
         label = "OverviewScale",
     )
-    // Lawnchair 16-dev spring-loaded drag zoom-out reveals adjacent Home pages peeking on left/right!
-    // Critically damped (dampingRatio = 1f) + coerceAtLeast(0.dp) ensures padding NEVER overshoots negative!
-    val dragPeekPaddingDp by animateDpAsState(
-        targetValue = if (isDragging || isOverviewMode) 22.dp else 0.dp,
+    // Gentle downward shift while dragging so top "Remove / Widget settings" pills never overlap top widgets
+    val dragShiftYDp by animateDpAsState(
+        targetValue = if (isDragging) 20.dp else 0.dp,
         animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 1f),
-        label = "DragPeekPadding",
+        label = "DragShiftY",
     )
-    val dragPageSpacingDp by animateDpAsState(
-        targetValue = if (isDragging || isOverviewMode) 14.dp else 0.dp,
-        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 1f),
-        label = "DragPageSpacing",
+    // Smoothly fades frosted page card border/background in sync with GPU zoom-out/zoom-back
+    val dragCardAlpha by animateFloatAsState(
+        targetValue = if (isDragging || isOverviewMode) 1f else 0f,
+        animationSpec = tween(210),
+        label = "DragPageCardAlpha",
     )
+    var workspaceLocalHeightPx by remember { mutableFloatStateOf(0f) }
     val widgetsByPage = remember(settings.pinnedWidgets) {
         settings.pinnedWidgets.groupBy { it.pageIndex }
     }
@@ -1197,17 +1200,28 @@ fun LawnchairWorkspace(
     val overviewBorder = if (isOverviewMode) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null
     val overviewBg = if (isOverviewMode) Color.White.copy(alpha = 0.08f) else Color.Transparent
     val isDraggingWidget = dragState.draggingWidgetId != null || dragState.draggingPickerWidget != null
-    val workspaceHeightDp = dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
+    val workspaceHeightDp = if (workspaceLocalHeightPx > 80f) {
+        with(density) { workspaceLocalHeightPx.toDp().value }
+    } else {
+        dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
+    }
     val maxGridRows = 5
     val cellRowHeightDp = ((workspaceHeightDp - 24f) / maxGridRows).toInt().coerceIn(72, 118)
 
     val overviewFrameModifier = Modifier
-        .onGloballyPositioned { coords -> dragState.workspaceBounds = coords.boundsInRoot() }
+        .onGloballyPositioned { coords ->
+            dragState.workspaceBounds = coords.boundsInRoot()
+            if (coords.size.height > 0) {
+                workspaceLocalHeightPx = coords.size.height.toFloat()
+            }
+        }
         .nestedScroll(drawerPullConnection)
         .graphicsLayer {
             val s = overviewScaleState.value
             scaleX = s
             scaleY = s
+            translationY = dragShiftYDp.toPx()
+            clip = false
         }
         .let { if (isOverviewMode) it.clickable(onClick = onExitOverview) else it }
 
@@ -1225,24 +1239,27 @@ fun LawnchairWorkspace(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
-                        contentPadding = PaddingValues(horizontal = dragPeekPaddingDp.coerceAtLeast(0.dp)),
-                        pageSpacing = dragPageSpacingDp.coerceAtLeast(0.dp),
+                        pageSpacing = 14.dp,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer { clip = false }
                             .homeEdgeBoundaryHaptics(
                                 pagerState = coverPagerState,
                                 enabled = !isDragging && resizingWidgetId == null,
                             ),
                     ) { pageIndex ->
-                        val showPageCard = isDragging || isOverviewMode
                         val pageCardShape = RoundedCornerShape(26.dp)
                         Surface(
                             shape = pageCardShape,
-                            color = if (showPageCard) Color.White.copy(alpha = 0.13f) else Color.Transparent,
-                            border = if (showPageCard) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null,
+                            color = Color.White.copy(alpha = 0.13f * dragCardAlpha),
+                            border = if (dragCardAlpha > 0.02f) {
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.28f * dragCardAlpha))
+                            } else {
+                                null
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .glassEdge(pageCardShape, enabled = showPageCard && spec.glass),
+                                .glassEdge(pageCardShape, enabled = dragCardAlpha > 0.15f && spec.glass),
                         ) {
                         if (pageIndex >= coverPages.size) {
                             NewPageDropZone(
@@ -3332,6 +3349,7 @@ fun HomeIconGridPane(
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
     var gridBounds by remember { mutableStateOf<Rect?>(null) }
+    var gridLocalSize by remember { mutableStateOf(IntSize.Zero) }
 
     val isThisPaneDropTarget = pageIndex == dragState.resolveDropPage(
         isSplitPages = isSplitPane,
@@ -3348,6 +3366,9 @@ fun HomeIconGridPane(
     Box(
         modifier = modifier.onGloballyPositioned { coords ->
             gridBounds = coords.boundsInRoot()
+            if (coords.size.width > 0 && coords.size.height > 0) {
+                gridLocalSize = coords.size
+            }
         },
     ) {
         LazyVerticalGrid(
@@ -3530,32 +3551,70 @@ fun HomeIconGridPane(
         }
 
         // Live Finger-Following, Grid-Snapped Silhouette Preview for Folders & Icons
+        // Uses normalized root->local coordinates (100% immune to workspace zoom-out scale) and
+        // matches LazyVerticalGrid's exact Arrangement.Bottom / Top alignment and item spacing!
         val bounds = gridBounds
         val showMovingSilhouette = (isDraggingFolderHere || isDraggingIconHere) &&
             bounds != null && bounds.width > 16f && bounds.height > 16f &&
+            gridLocalSize.width > 16 && gridLocalSize.height > 16 &&
             !(isDraggingFolderHere && dragState.hoveredTargetFolderId != null) &&
             !(isDraggingIconHere && dragState.hoveredTargetPkg != null)
 
         if (showMovingSilhouette && bounds != null) {
             val safeCols = columns.coerceAtLeast(1)
-            val cellWidthPx = (bounds.width / safeCols).coerceAtLeast(1f)
-            val rowHeightPx = with(density) { (iconSizeDp + (if (settings.showLabels) 36f else 18f) + 14f).dp.toPx() }.coerceAtLeast(1f)
-            val maxRows = (bounds.height / rowHeightPx).toInt().coerceIn(1, 6)
+            val localW = gridLocalSize.width.toFloat()
+            val localH = gridLocalSize.height.toFloat()
+            val spacingXPx = with(density) { 6.dp.toPx() }
+            val spacingYPx = with(density) { 14.dp.toPx() }
+            val topPadPx = with(density) { 4.dp.toPx() }
+            val bottomPadPx = with(density) { 8.dp.toPx() }
 
-            val relX = (dragState.pointerInRoot.x - bounds.left).coerceIn(0f, bounds.width - 1f)
-            val relY = (dragState.pointerInRoot.y - bounds.top).coerceIn(0f, bounds.height - 1f)
-            val snapCol = (relX / cellWidthPx).toInt().coerceIn(0, safeCols - 1)
-            val snapRow = (relY / rowHeightPx).toInt().coerceIn(0, maxRows - 1)
+            val cellWidthPx = ((localW - spacingXPx * (safeCols - 1)) / safeCols).coerceAtLeast(1f)
+            val colStridePx = cellWidthPx + spacingXPx
+            // Exact tile height matching HomeFolderTile / FastAppIconTile (4dp top + iconSize + optional label + 4dp bottom)
+            val showTileLabel = settings.showLabels || isDraggingFolderHere
+            val tileHeightPx = with(density) {
+                (iconSizeDp + 8f + (if (showTileLabel) 24f else 0f)).dp.toPx()
+            }.coerceAtLeast(1f)
+            val rowStridePx = tileHeightPx + spacingYPx
+            val usableHeightPx = (localH - topPadPx - bottomPadPx).coerceAtLeast(tileHeightPx)
+            val maxRows = ((usableHeightPx + spacingYPx) / rowStridePx).toInt().coerceAtLeast(1)
 
-            val cellX = (snapCol * cellWidthPx).roundToInt()
-            val cellY = (snapRow * rowHeightPx).roundToInt()
-                .coerceIn(0, (bounds.height - rowHeightPx).coerceAtLeast(0f).roundToInt())
+            // Convert root pointer -> normalized [0..1] inside scaled bounds -> unscaled local pixels
+            val normX = ((dragState.pointerInRoot.x - bounds.left) / bounds.width.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
+            val normY = ((dragState.pointerInRoot.y - bounds.top) / bounds.height.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
+            val localX = normX * localW
+            val localY = normY * localH
 
-            val animatedCellOffset by animateIntOffsetAsState(
-                targetValue = IntOffset(cellX, cellY),
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f),
-                label = "GridCellSilhouetteSnap",
-            )
+            val snapCol = (localX / colStridePx).toInt().coerceIn(0, safeCols - 1)
+            val cellX = (snapCol * colStridePx).roundToInt()
+
+            val maxTopY = (localH - bottomPadPx - tileHeightPx).coerceAtLeast(topPadPx)
+            val snapRow: Int
+            val cellY: Int
+            if (bottomAlign) {
+                val distFromBottom = ((localH - bottomPadPx) - localY).coerceAtLeast(0f)
+                val rowFromBottom = (distFromBottom / rowStridePx).toInt().coerceIn(0, maxRows - 1)
+                snapRow = rowFromBottom
+                cellY = (maxTopY - rowFromBottom * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
+            } else {
+                val distFromTop = (localY - topPadPx).coerceAtLeast(0f)
+                val rowFromTop = (distFromTop / rowStridePx).toInt().coerceIn(0, maxRows - 1)
+                snapRow = rowFromTop
+                cellY = (topPadPx + rowFromTop * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
+            }
+
+            val targetCellOffset = IntOffset(cellX, cellY)
+            // Initialize directly at finger's snapped cell so silhouette never flies in from (0, 0)
+            val cellOffsetAnim = remember(isDraggingFolderHere, isDraggingIconHere, pageIndex) {
+                Animatable(targetCellOffset, IntOffset.VectorConverter)
+            }
+            LaunchedEffect(targetCellOffset) {
+                cellOffsetAnim.animateTo(
+                    targetValue = targetCellOffset,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 620f),
+                )
+            }
 
             var lastCellKey by remember { mutableStateOf("") }
             val cellKey = "${snapCol}_${snapRow}_$pageIndex"
@@ -3568,14 +3627,14 @@ fun HomeIconGridPane(
 
             Box(
                 modifier = Modifier
-                    .offset { animatedCellOffset }
+                    .offset { cellOffsetAnim.value }
                     .width(with(density) { cellWidthPx.toDp() })
                     .zIndex(12f),
             ) {
                 DropSlotSilhouetteTile(
                     iconSizeDp = iconSizeDp,
                     iconShape = settings.iconShape,
-                    showLabel = settings.showLabels,
+                    showLabel = showTileLabel,
                     label = if (isDraggingFolderHere) {
                         dragState.draggingFolderTitle.ifBlank { "Folder" }
                     } else {
