@@ -34,6 +34,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,19 +64,27 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CenterFocusWeak
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DevicesFold
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Splitscreen
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -132,6 +141,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
@@ -809,12 +820,12 @@ fun LawnchairHomeOptionsPopup(
             val clampedX = (lastAnchor.x.roundToInt() - popupWidthPx / 2).coerceIn(marginX, maxX)
             val clampedY = (lastAnchor.y.roundToInt() - popupHeightPx / 2).coerceIn(marginTop, maxY)
 
-            val shape = RoundedCornerShape(26.dp)
+            val shape = RoundedCornerShape(spec.uniformCorner ?: spec.cardRadius)
             AnimatedVisibility(
                 visible = visible,
                 enter = fadeIn(tween(160)) + scaleIn(
                     initialScale = 0.88f,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+                    animationSpec = if (spec.lite) tween(110) else spring(dampingRatio = 0.78f, stiffness = 520f),
                 ),
                 exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
                 modifier = Modifier
@@ -836,10 +847,20 @@ fun LawnchairHomeOptionsPopup(
                     alphaOverride = if (spec.glass) (settings.glassOpacity + 0.48f).coerceAtMost(0.95f) else 0.98f,
                     modifier = Modifier
                         .width(244.dp)
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            shape = shape,
+                        .then(
+                            if (!spec.glass) {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = if (spec.accentChrome) {
+                                        accent.onPanel.copy(alpha = 0.16f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                    },
+                                    shape = shape,
+                                )
+                            } else {
+                                Modifier
+                            },
                         ),
                 ) {
                     Column(
@@ -901,10 +922,12 @@ private fun LawnchairOptionPopupRow(
     label: String,
     onClick: () -> Unit,
 ) {
+    val spec = LocalThemeSpec.current
+    val rowCorner = spec.uniformCorner?.let { (it - 4.dp).coerceAtLeast(10.dp) } ?: 18.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(rowCorner))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -913,13 +936,13 @@ private fun LawnchairOptionPopupRow(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = if (spec.accentChrome) LocalContentColor.current else MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (spec.boldHeadlines) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -978,7 +1001,6 @@ fun LawnchairWorkspace(
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val appByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
 
-    var menuTarget by remember { mutableStateOf<Pair<AppInfo, Boolean>?>(null) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
 
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
@@ -1208,7 +1230,11 @@ fun LawnchairWorkspace(
                                     onEditFolder = onEditFolder,
                                     onMoveFolderPage = onMoveFolderPage,
                                     onDeleteFolder = onDeleteFolder,
-                                    onShowMenu = { app -> menuTarget = app to false },
+                                    onShowMenu = {},
+                                    onEditAppIcon = onEditAppIcon,
+                                    onToggleDockPin = onToggleDockPin,
+                                    onToggleHomePin = onToggleHomePin,
+                                    onHideApp = onHideApp,
                                     onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
                                         onDropAppMove(pkg, target, coverPagerState.currentPage, fromDock, toDock, unfolded)
                                     },
@@ -1304,7 +1330,11 @@ fun LawnchairWorkspace(
                                 onEditFolder = onEditFolder,
                                 onMoveFolderPage = onMoveFolderPage,
                                 onDeleteFolder = onDeleteFolder,
-                                onShowMenu = { app -> menuTarget = app to true },
+                                onShowMenu = {},
+                                onEditAppIcon = onEditAppIcon,
+                                onToggleDockPin = onToggleDockPin,
+                                onToggleHomePin = onToggleHomePin,
+                                onHideApp = onHideApp,
                                 onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
                                     onDropAppMove(pkg, target, activeIdx, fromDock, toDock, unfolded)
                                 },
@@ -1431,7 +1461,11 @@ fun LawnchairWorkspace(
                                             onEditFolder = onEditFolder,
                                             onMoveFolderPage = onMoveFolderPage,
                                             onDeleteFolder = onDeleteFolder,
-                                            onShowMenu = { app -> menuTarget = app to true },
+                                            onShowMenu = {},
+                                            onEditAppIcon = onEditAppIcon,
+                                            onToggleDockPin = onToggleDockPin,
+                                            onToggleHomePin = onToggleHomePin,
+                                            onHideApp = onHideApp,
                                             onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
                                                 onDropAppMove(pkg, target, pagerState.currentPage, fromDock, toDock, unfolded)
                                             },
@@ -1607,7 +1641,11 @@ fun LawnchairWorkspace(
                                         onEditFolder = onEditFolder,
                                         onMoveFolderPage = onMoveFolderPage,
                                         onDeleteFolder = onDeleteFolder,
-                                        onShowMenu = { app -> menuTarget = app to true },
+                                        onShowMenu = {},
+                                        onEditAppIcon = onEditAppIcon,
+                                        onToggleDockPin = onToggleDockPin,
+                                        onToggleHomePin = onToggleHomePin,
+                                        onHideApp = onHideApp,
                                         onDropAppMove = onDropAppMove,
                                         showRightBottomQsb = false,
                                         onOpenDrawerBySwipe = onOpenDrawerBySwipe,
@@ -1659,7 +1697,11 @@ fun LawnchairWorkspace(
                                         onEditFolder = onEditFolder,
                                         onMoveFolderPage = onMoveFolderPage,
                                         onDeleteFolder = onDeleteFolder,
-                                        onShowMenu = { app -> menuTarget = app to true },
+                                        onShowMenu = {},
+                                        onEditAppIcon = onEditAppIcon,
+                                        onToggleDockPin = onToggleDockPin,
+                                        onToggleHomePin = onToggleHomePin,
+                                        onHideApp = onHideApp,
                                         onDropAppMove = onDropAppMove,
                                         showRightBottomQsb = settings.showSearchBar &&
                                             settings.searchBarPlacement == SearchBarPlacement.ABOVE_DOCK &&
@@ -1680,22 +1722,6 @@ fun LawnchairWorkspace(
                     DragEdgeIndicators(isDragging = isDragging, currentPage = spreadPagerState.currentPage, maxPage = spreadCount - 1)
                 }
             }
-        }
-
-        menuTarget?.let { (app, isUnfoldedCtx) ->
-            AppContextDropdown(
-                app = app,
-                expanded = true,
-                settings = settings,
-                isUnfoldedContext = isUnfoldedCtx,
-                onDismiss = { menuTarget = null },
-                onEditIcon = { onEditAppIcon(app) },
-                onToggleDockPin = { onToggleDockPin(app.packageName) },
-                onToggleHomePin = onToggleHomePin?.let { cb ->
-                    { cb(app.packageName, isUnfoldedCtx && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
-                },
-                onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
-            )
         }
 
         val activeFolder = openFolderId?.let { id ->
@@ -1962,6 +1988,10 @@ private fun UnfoldedSplitPane(
     onMoveFolderPage: (folderId: String, delta: Int) -> Unit,
     onDeleteFolder: (folderId: String) -> Unit,
     onShowMenu: (AppInfo) -> Unit,
+    onEditAppIcon: (AppInfo) -> Unit,
+    onToggleDockPin: (String) -> Unit,
+    onToggleHomePin: ((String, Boolean) -> Unit)?,
+    onHideApp: ((String) -> Unit)?,
     onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
     showRightBottomQsb: Boolean,
     onOpenDrawerBySwipe: () -> Unit,
@@ -2012,6 +2042,10 @@ private fun UnfoldedSplitPane(
                     onMoveFolderPage = onMoveFolderPage,
                     onDeleteFolder = onDeleteFolder,
                     onShowMenu = onShowMenu,
+                    onEditAppIcon = onEditAppIcon,
+                    onToggleDockPin = onToggleDockPin,
+                    onToggleHomePin = onToggleHomePin,
+                    onHideApp = onHideApp,
                     onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
                         onDropAppMove(pkg, target, pageIndex, fromDock, toDock, unfolded)
                     },
@@ -2446,6 +2480,20 @@ fun LawnchairDock(
                                     },
                                 ),
                         )
+                        if (menuApp?.packageName == app.packageName) {
+                            AppContextDropdown(
+                                app = app,
+                                expanded = true,
+                                settings = settings,
+                                isUnfoldedContext = screenState.isLargeScreen,
+                                onDismiss = { menuApp = null },
+                                onEditIcon = { onEditAppIcon(app) },
+                                onToggleDockPin = { onToggleDockPin(app.packageName) },
+                                onToggleHomePin = null,
+                                onHideApp = null,
+                                alignment = Alignment.BottomCenter,
+                            )
+                        }
                     } else if (isDraggingApp) {
                         Box(
                             modifier = Modifier
@@ -2565,20 +2613,6 @@ fun LawnchairDock(
             }
         } else {
             content()
-        }
-
-        menuApp?.let { app ->
-            AppContextDropdown(
-                app = app,
-                expanded = true,
-                settings = settings,
-                isUnfoldedContext = screenState.isLargeScreen,
-                onDismiss = { menuApp = null },
-                onEditIcon = { onEditAppIcon(app) },
-                onToggleDockPin = { onToggleDockPin(app.packageName) },
-                onToggleHomePin = null,
-                onHideApp = null,
-            )
         }
     }
 }
@@ -2738,6 +2772,20 @@ fun LawnchairSideDock(
                                         },
                                     ),
                             )
+                            if (menuApp?.packageName == app.packageName) {
+                                AppContextDropdown(
+                                    app = app,
+                                    expanded = true,
+                                    settings = settings,
+                                    isUnfoldedContext = screenState.isLargeScreen,
+                                    onDismiss = { menuApp = null },
+                                    onEditIcon = { onEditAppIcon(app) },
+                                    onToggleDockPin = { onToggleDockPin(app.packageName) },
+                                    onToggleHomePin = null,
+                                    onHideApp = null,
+                                    alignment = Alignment.CenterEnd,
+                                )
+                            }
                         } else if (isDraggingApp) {
                             Box(
                                 modifier = Modifier
@@ -2769,20 +2817,6 @@ fun LawnchairSideDock(
                 }
             }
         }
-
-        menuApp?.let { app ->
-            AppContextDropdown(
-                app = app,
-                expanded = true,
-                settings = settings,
-                isUnfoldedContext = screenState.isLargeScreen,
-                onDismiss = { menuApp = null },
-                onEditIcon = { onEditAppIcon(app) },
-                onToggleDockPin = { onToggleDockPin(app.packageName) },
-                onToggleHomePin = null,
-                onHideApp = null,
-            )
-        }
     }
 }
 
@@ -2809,12 +2843,17 @@ fun HomeIconGridPane(
     onEditFolder: (HomeFolderEntry) -> Unit = {},
     onMoveFolderPage: (folderId: String, delta: Int) -> Unit = { _, _ -> },
     onDeleteFolder: (folderId: String) -> Unit = {},
+    onEditAppIcon: (AppInfo) -> Unit = {},
+    onToggleDockPin: (String) -> Unit = {},
+    onToggleHomePin: ((String, Boolean) -> Unit)? = null,
+    onHideApp: ((String) -> Unit)? = null,
     onWallpaper: Boolean = true,
     bottomAlign: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
     var folderMenuId by remember { mutableStateOf<String?>(null) }
+    var appMenuPkg by remember { mutableStateOf<String?>(null) }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
@@ -2920,7 +2959,10 @@ fun HomeIconGridPane(
                         boundsLookup = { dragState.homeItemBounds[app.packageName] },
                         dragState = dragState,
                         onTap = { onAppClick(app.packageName) },
-                        onShowMenu = { onShowMenu(app) },
+                        onShowMenu = {
+                            appMenuPkg = app.packageName
+                            onShowMenu(app)
+                        },
                         onDrop = { target, toDock ->
                             onDropAppMove(app.packageName, target, false, toDock, isUnfoldedContext)
                         },
@@ -2959,6 +3001,21 @@ fun HomeIconGridPane(
                             alpha = if (isDragged) 0.22f else 1f
                         },
                 )
+                if (appMenuPkg == app.packageName) {
+                    AppContextDropdown(
+                        app = app,
+                        expanded = true,
+                        settings = settings,
+                        isUnfoldedContext = isUnfoldedContext,
+                        onDismiss = { appMenuPkg = null },
+                        onEditIcon = { onEditAppIcon(app) },
+                        onToggleDockPin = { onToggleDockPin(app.packageName) },
+                        onToggleHomePin = onToggleHomePin?.let { cb ->
+                            { cb(app.packageName, isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
+                        },
+                        onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
+                    )
+                }
             }
         }
     }
@@ -3334,7 +3391,7 @@ private fun HomeFolderPopupOverlay(
         folder.packages.mapNotNull { appByPkg[it] }
     }
     var appMenuTarget by remember { mutableStateOf<AppInfo?>(null) }
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(spec.uniformCorner ?: 30.dp)
     val cols = if (isLargeScreen) 4 else 3
     val rowsPerPage = 3
     val perPage = cols * rowsPerPage
@@ -3363,33 +3420,24 @@ private fun HomeFolderPopupOverlay(
                 customLabel = settings.customAppLabels[app.packageName],
                 customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
             )
-            DropdownMenu(
+            ThemedContextMenu(
                 expanded = appMenuTarget?.packageName == app.packageName,
-                onDismissRequest = { appMenuTarget = null },
+                settings = settings,
+                onDismiss = { appMenuTarget = null },
+                headerTitle = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label,
             ) {
-                DropdownMenuItem(
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    text = { Text("Edit icon") },
+                ThemedContextMenuRow(
+                    icon = Icons.Default.Edit,
+                    label = "Edit icon",
                     onClick = {
                         appMenuTarget = null
                         onEditAppIcon(app)
                     },
                 )
-                DropdownMenuItem(
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    text = { Text("Remove from folder") },
+                ThemedContextMenuRow(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = "Remove from folder",
+                    isDestructive = true,
                     onClick = {
                         appMenuTarget = null
                         onRemoveAppFromFolder(app.packageName)
@@ -3420,13 +3468,32 @@ private fun HomeFolderPopupOverlay(
             modifier = Modifier
                 .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
                 .heightIn(max = 500.dp)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+                .then(
+                    if (!spec.glass) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = if (spec.accentChrome) {
+                                accent.onPanel.copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            },
+                            shape = shape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 ),
         ) {
+            val contentColor = LocalContentColor.current
+            val isDarkPanel = contentColor.luminance() > 0.5f
+            val headerActionTint = if (spec.accentChrome) contentColor else MaterialTheme.colorScheme.primary
+            val headerDeleteTint = if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
+
             Column(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -3440,7 +3507,7 @@ private fun HomeFolderPopupOverlay(
                         Text(
                             text = folder.title.ifBlank { "Folder" },
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -3452,7 +3519,7 @@ private fun HomeFolderPopupOverlay(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = contentColor.copy(alpha = 0.72f),
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -3461,14 +3528,14 @@ private fun HomeFolderPopupOverlay(
                                 Icon(
                                     imageVector = Icons.Default.Edit,
                                     contentDescription = "Edit folder",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = headerActionTint,
                                 )
                             }
                             IconButton(onClick = onDeleteFolder) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
                                     contentDescription = "Delete folder",
-                                    tint = MaterialTheme.colorScheme.error,
+                                    tint = headerDeleteTint,
                                 )
                             }
                         }
@@ -3476,6 +3543,7 @@ private fun HomeFolderPopupOverlay(
                             Icon(
                                 imageVector = Icons.Default.Close,
                                 contentDescription = "Close folder",
+                                tint = contentColor,
                             )
                         }
                     }
@@ -3692,7 +3760,7 @@ fun FastAppIconTile(
                     )
                 } else {
                     TextStyle(
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = LocalContentColor.current,
                         fontSize = 12.sp,
                     )
                 },
@@ -3701,6 +3769,161 @@ fun FastAppIconTile(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+/**
+ * Design-system-aware floating context popup matching the active launcher design system:
+ * - Liquid Glass: translucent frosted glass plate with specular corner rim & gloss
+ * - Material 3 Expressive: tonal accent chrome, bold headers, generous corners & spring motion
+ * - Material You Lite: crisp solid surface, uniform 16dp corners, zero shadows/blur
+ */
+@Composable
+fun ThemedContextMenu(
+    expanded: Boolean,
+    settings: LauncherSettings,
+    onDismiss: () -> Unit,
+    headerTitle: String? = null,
+    headerSubtitle: String? = null,
+    alignment: Alignment = Alignment.TopStart,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!expanded) return
+    val spec = LocalThemeSpec.current
+    val accent = rememberAccentColors()
+    val corner = spec.uniformCorner ?: spec.cardRadius
+    val shape = RoundedCornerShape(corner)
+    val panelColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh
+    val panelContentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface
+    val glassAlpha = (settings.glassOpacity + 0.48f).coerceIn(0.62f, 0.94f)
+    val borderColor = if (spec.accentChrome) {
+        accent.onPanel.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.lite) 0.55f else 0.42f)
+    }
+
+    Popup(
+        alignment = alignment,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
+        val scale by animateFloatAsState(
+            targetValue = if (entered) 1f else 0.90f,
+            animationSpec = if (spec.lite) tween(90) else spring(dampingRatio = 0.80f, stiffness = 540f),
+            label = "ContextMenuScale",
+        )
+        val alpha by animateFloatAsState(
+            targetValue = if (entered) 1f else 0f,
+            animationSpec = tween(if (spec.lite) 80 else 130),
+            label = "ContextMenuAlpha",
+        )
+
+        ThemedPanel(
+            shape = shape,
+            settings = settings,
+            expressiveColor = panelColor,
+            contentColor = panelContentColor,
+            alphaOverride = if (spec.glass) glassAlpha else if (spec.lite) 0.99f else 0.97f,
+            modifier = Modifier
+                .padding(6.dp)
+                .width(236.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
+                .then(
+                    if (!spec.glass) {
+                        Modifier.border(width = 1.dp, color = borderColor, shape = shape)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!headerTitle.isNullOrBlank()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = headerTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (spec.boldHeadlines) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!headerSubtitle.isNullOrBlank()) {
+                            Text(
+                                text = headerSubtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LocalContentColor.current.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        color = LocalContentColor.current.copy(alpha = 0.14f),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemedContextMenuRow(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    isDestructive: Boolean = false,
+) {
+    val spec = LocalThemeSpec.current
+    val rowCorner = spec.uniformCorner?.let { (it - 4.dp).coerceAtLeast(10.dp) } ?: 16.dp
+    val contentColor = LocalContentColor.current
+    val isDarkPanel = contentColor.luminance() > 0.5f
+    val accentTint = when {
+        isDestructive -> if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
+        spec.accentChrome -> contentColor
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val textColor = when {
+        isDestructive -> if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
+        else -> contentColor
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(rowCorner))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = accentTint,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            color = textColor,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (spec.boldHeadlines) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -3715,6 +3938,7 @@ fun AppContextDropdown(
     onToggleHomePin: (() -> Unit)?,
     onHideApp: (() -> Unit)?,
     onEditIcon: (() -> Unit)? = null,
+    alignment: Alignment = Alignment.TopStart,
 ) {
     val context = LocalContext.current
     val isPinnedDock = settings.dockPackages.contains(app.packageName)
@@ -3728,36 +3952,37 @@ fun AppContextDropdown(
     } else {
         "Home"
     }
+    val resolvedTitle = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label
 
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ThemedContextMenu(
+        expanded = expanded,
+        settings = settings,
+        onDismiss = onDismiss,
+        headerTitle = resolvedTitle,
+        alignment = alignment,
+    ) {
         if (onEditIcon != null && !settings.lockDesktop) {
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                text = { Text("Edit icon") },
+            ThemedContextMenuRow(
+                icon = Icons.Default.Edit,
+                label = "Edit icon",
                 onClick = {
                     onDismiss()
                     onEditIcon()
                 },
             )
         }
-        DropdownMenuItem(
-            text = { Text(if (isPinnedDock) "Unpin from dock" else "Pin to dock") },
+        ThemedContextMenuRow(
+            icon = Icons.Outlined.PushPin,
+            label = if (isPinnedDock) "Unpin from dock" else "Pin to dock",
             onClick = {
                 onDismiss()
                 onToggleDockPin()
             },
         )
         if (onToggleHomePin != null && !settings.lockDesktop) {
-            DropdownMenuItem(
-                text = {
-                    Text(if (isPinnedHome) "Remove from $homePinTargetLabel" else "Add to $homePinTargetLabel")
-                },
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.Home,
+                label = if (isPinnedHome) "Remove from $homePinTargetLabel" else "Add to $homePinTargetLabel",
                 onClick = {
                     onDismiss()
                     onToggleHomePin()
@@ -3765,16 +3990,18 @@ fun AppContextDropdown(
             )
         }
         if (onHideApp != null) {
-            DropdownMenuItem(
-                text = { Text("Hide from drawer") },
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.VisibilityOff,
+                label = "Hide from drawer",
                 onClick = {
                     onDismiss()
                     onHideApp()
                 },
             )
         }
-        DropdownMenuItem(
-            text = { Text("App info") },
+        ThemedContextMenuRow(
+            icon = Icons.Outlined.Info,
+            label = "App info",
             onClick = {
                 onDismiss()
                 val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -3783,8 +4010,10 @@ fun AppContextDropdown(
                 context.startActivity(intent)
             },
         )
-        DropdownMenuItem(
-            text = { Text("Uninstall") },
+        ThemedContextMenuRow(
+            icon = Icons.Outlined.DeleteOutline,
+            label = "Uninstall",
+            isDestructive = true,
             onClick = {
                 onDismiss()
                 val intent = Intent(Intent.ACTION_DELETE).apply {
@@ -3807,33 +4036,35 @@ private fun FolderContextDropdown(
     onMovePage: (delta: Int) -> Unit,
     onDeleteFolder: () -> Unit,
 ) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+    ThemedContextMenu(
+        expanded = expanded,
+        settings = settings,
+        onDismiss = onDismiss,
+        headerTitle = folder.title.ifBlank { "Folder" },
+        headerSubtitle = "${folder.packages.size} apps",
+    ) {
         if (!settings.lockDesktop) {
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                text = { Text("Edit folder") },
+            ThemedContextMenuRow(
+                icon = Icons.Default.Edit,
+                label = "Edit folder",
                 onClick = {
                     onDismiss()
                     onEditFolder()
                 },
             )
             if (settings.allowMovableItems) {
-                DropdownMenuItem(
-                    text = { Text("Move to next page") },
+                ThemedContextMenuRow(
+                    icon = Icons.Outlined.ChevronRight,
+                    label = "Move to next page",
                     onClick = {
                         onDismiss()
                         onMovePage(+1)
                     },
                 )
                 if (folder.pageIndex > 0) {
-                    DropdownMenuItem(
-                        text = { Text("Move to previous page") },
+                    ThemedContextMenuRow(
+                        icon = Icons.Outlined.ChevronLeft,
+                        label = "Move to previous page",
                         onClick = {
                             onDismiss()
                             onMovePage(-1)
@@ -3841,24 +4072,19 @@ private fun FolderContextDropdown(
                     )
                 }
             }
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                text = { Text("Remove folder", color = MaterialTheme.colorScheme.error) },
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.DeleteOutline,
+                label = "Remove folder",
+                isDestructive = true,
                 onClick = {
                     onDismiss()
                     onDeleteFolder()
                 },
             )
         } else {
-            DropdownMenuItem(
-                text = { Text("Open folder") },
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.FolderOpen,
+                label = "Open folder",
                 onClick = {
                     onDismiss()
                     onOpenFolder()

@@ -70,6 +70,9 @@ import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -145,17 +148,34 @@ fun EditAppIconDialog(
         customIconSpec = selectedIconSpec,
     )
 
+    val spec = LocalThemeSpec.current
+    val accent = rememberAccentColors()
+    val dialogShape = RoundedCornerShape(spec.uniformCorner ?: 28.dp)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
+        ThemedPanel(
+            shape = dialogShape,
+            settings = settings,
+            expressiveColor = if (spec.accentChrome) accent.sheet else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (spec.accentChrome) accent.onSheet else MaterialTheme.colorScheme.onSurface,
+            alphaOverride = if (spec.glass) (settings.glassOpacity + 0.50f).coerceIn(0.72f, 0.94f) else 0.98f,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 620.dp),
+                .heightIn(max = 620.dp)
+                .then(
+                    if (!spec.glass) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.lite) 0.55f else 0.35f),
+                            shape = dialogShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
@@ -169,7 +189,7 @@ fun EditAppIconDialog(
                     Text(
                         text = "Edit icon",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "Close")
@@ -430,17 +450,35 @@ fun EditFolderDialog(
         )
     }
 
+    val spec = LocalThemeSpec.current
+    val accent = rememberAccentColors()
+    val dialogShape = RoundedCornerShape(spec.uniformCorner ?: 28.dp)
+    val modeCardShape = RoundedCornerShape(spec.uniformCorner?.let { (it - 2.dp).coerceAtLeast(10.dp) } ?: 14.dp)
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 8.dp,
+        ThemedPanel(
+            shape = dialogShape,
+            settings = settings,
+            expressiveColor = if (spec.accentChrome) accent.sheet else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (spec.accentChrome) accent.onSheet else MaterialTheme.colorScheme.onSurface,
+            alphaOverride = if (spec.glass) (settings.glassOpacity + 0.50f).coerceIn(0.72f, 0.94f) else 0.98f,
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .heightIn(max = 640.dp),
+                .heightIn(max = 640.dp)
+                .then(
+                    if (!spec.glass) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.lite) 0.55f else 0.35f),
+                            shape = dialogShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Column(
                 modifier = Modifier.padding(20.dp),
@@ -455,7 +493,7 @@ fun EditFolderDialog(
                         Text(
                             text = "Edit folder",
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
                         )
                         Text(
                             text = "${selectedPackages.size} apps selected",
@@ -499,7 +537,7 @@ fun EditFolderDialog(
                         FolderPopupMode.entries.forEach { mode ->
                             val selected = popupMode == mode
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = modeCardShape,
                                 color = if (selected) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
@@ -515,7 +553,7 @@ fun EditFolderDialog(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(modeCardShape)
                                     .clickable { popupMode = mode },
                             ) {
                                 Row(
