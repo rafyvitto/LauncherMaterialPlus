@@ -127,6 +127,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -427,8 +428,8 @@ fun LawnchairQsbBar(
     // Match the sleek compact outer-screen floating pill width & height with the outer Dock
     val barModifier = modifier
         .fillMaxWidth()
-        .padding(horizontal = if (isCompactCover) 6.dp else 0.dp)
-        .height(if (isCompactCover) 48.dp else 52.dp)
+        .padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
+        .height(if (isCompactCover) 46.dp else 50.dp)
         .clip(barShape)
         .combinedClickable(
             onClick = {
@@ -568,7 +569,11 @@ fun LawnchairQsbBar(
             settings = settings,
             expressiveColor = fieldColor,
             contentColor = contentTint,
-            alphaOverride = if (useGlassBar) (settings.glassOpacity + 0.16f).coerceAtMost(0.86f) else 0.96f,
+            alphaOverride = when {
+                spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
+                useGlassBar -> (settings.glassOpacity + 0.16f).coerceAtMost(0.86f)
+                else -> 0.96f
+            },
             modifier = barModifier,
         ) {
             rowContent()
@@ -887,11 +892,15 @@ fun LawnchairHomeOptionsPopup(
                     settings = settings,
                     expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-                    alphaOverride = if (spec.glass) (settings.glassOpacity + 0.48f).coerceAtMost(0.95f) else 0.98f,
+                    alphaOverride = when {
+                        spec.frosted -> (settings.glassOpacity + 0.18f).coerceIn(0.42f, 0.72f)
+                        spec.glass -> (settings.glassOpacity + 0.48f).coerceAtMost(0.95f)
+                        else -> 0.98f
+                    },
                     modifier = Modifier
                         .width(244.dp)
                         .then(
-                            if (!spec.glass) {
+                            if (!spec.isTranslucent) {
                                 Modifier.border(
                                     width = 1.dp,
                                     color = if (spec.accentChrome) {
@@ -2189,6 +2198,8 @@ private fun FreeWidgetLayer(
                         widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
                         widgetPaddingDp = settings.widgetPaddingDp,
                         widgetShowBackground = settings.widgetShowBackground,
+                        widgetFrostAlpha = settings.glassOpacity,
+                        widgetFrostSheen = settings.glassHighlightStrength,
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
@@ -3011,10 +3022,16 @@ fun LawnchairDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (isCompactCover) 60.dp else 68.dp)
-                .padding(
-                    vertical = if (isCompactCover) 5.dp else 6.dp,
-                    horizontal = if (isCompactCover) 10.dp else 6.dp,
+                .then(
+                    if (isCompactCover) {
+                        Modifier
+                            .height(56.dp)
+                            .padding(vertical = 2.dp, horizontal = 10.dp)
+                    } else {
+                        Modifier
+                            .heightIn(min = 66.dp)
+                            .padding(vertical = 5.dp, horizontal = 8.dp)
+                    },
                 ),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -3022,9 +3039,9 @@ fun LawnchairDock(
             val totalSlots = orderedSlots.size.coerceAtLeast(1)
             val dockIconSizeDp = if (isCompactCover) {
                 settings.iconSizeDp
-                    .coerceAtMost(46f)
-                    .coerceAtMost(((screenState.screenWidthDp - 64f) / totalSlots) - 8f)
-                    .coerceAtLeast(34f)
+                    .coerceAtMost(40f)
+                    .coerceAtMost(((screenState.screenWidthDp - 76f) / totalSlots) - 8f)
+                    .coerceAtLeast(32f)
             } else {
                 settings.iconSizeDp
                     .coerceAtMost(((screenState.screenWidthDp - 40f) / totalSlots) - 10f)
@@ -3041,7 +3058,7 @@ fun LawnchairDock(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = (dockIconSizeDp + 8f).dp)
+                        .heightIn(min = if (isCompactCover) 48.dp else (dockIconSizeDp + 8f).dp)
                         .onGloballyPositioned { coords ->
                             val rect = coords.boundsInRoot()
                             dragState.dockSlotBounds[rank] = rect
@@ -3086,6 +3103,7 @@ fun LawnchairDock(
                             customIconPackPackage = settings.customIconPackPackage,
                             customLabel = settings.customAppLabels[app.packageName],
                             customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                            compactPadding = isCompactCover,
                             modifier = Modifier
                                 .foldWaveItemEffect(transition, normX)
                                 .graphicsLayer { alpha = if (isDragged) 0.22f else 1f }
@@ -3156,7 +3174,7 @@ fun LawnchairDock(
     Box(
         modifier = dockModifier
             .fillMaxWidth()
-            .padding(horizontal = if (isCompactCover) 6.dp else 0.dp)
+            .padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
             .onGloballyPositioned { coords ->
                 dragState.dockContainerBounds = coords.boundsInRoot()
             }
@@ -3224,7 +3242,7 @@ fun LawnchairDock(
                         contentColor = dockContentColor,
                         alphaOverride = when {
                             settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE -> settings.dockBackgroundAlpha
-                            spec.frosted -> (settings.glassOpacity + 0.16f).coerceIn(0.36f, 0.78f)
+                            spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
                             settings.dockBackgroundAlpha < 0.99f -> settings.dockBackgroundAlpha
                             else -> null
                         },
@@ -4083,13 +4101,23 @@ private fun HomeFolderTile(
     interactive: Boolean = true,
 ) {
     val spec = LocalThemeSpec.current
+    val isDarkFolder = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val previewApps = remember(folder.packages, appByPkg) {
         folder.packages.mapNotNull { appByPkg[it] }.take(4)
     }
     val shape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
-    val bgColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-        alpha = if (spec.glass) 0.56f else 0.84f,
-    )
+    val bgColor = when {
+        spec.frosted -> {
+            val frostPlate = if (isDarkFolder) {
+                lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
+            } else {
+                lerp(Color(0xFFF2F5FB), MaterialTheme.colorScheme.primary, 0.06f)
+            }
+            frostPlate.copy(alpha = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f))
+        }
+        spec.glass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
+    }
     val monoTint = if (settings.iconPackMode == IconPackOption.MATERIAL_YOU) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
@@ -4110,10 +4138,22 @@ private fun HomeFolderTile(
                 .clip(shape)
                 .background(bgColor)
                 .glassEdge(shape = shape, enabled = spec.glass, strength = 0.65f, rimAlpha = 0.22f)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
+                .frostedVeil(
                     shape = shape,
+                    enabled = spec.frosted,
+                    dark = isDarkFolder,
+                    sheenStrength = settings.glassHighlightStrength,
+                )
+                .then(
+                    if (!spec.frosted) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
+                            shape = shape,
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
                 .padding(5.dp),
             contentAlignment = Alignment.Center,
@@ -4374,12 +4414,16 @@ fun HomeFolderPopupOverlay(
                     settings = settings,
                     expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-                    alphaOverride = if (spec.glass) (settings.glassOpacity + 0.45f).coerceAtMost(0.95f) else 0.98f,
+                    alphaOverride = when {
+                        spec.frosted -> (settings.glassOpacity + 0.16f).coerceIn(0.40f, 0.70f)
+                        spec.glass -> (settings.glassOpacity + 0.45f).coerceAtMost(0.95f)
+                        else -> 0.98f
+                    },
                     modifier = Modifier
                         .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
                         .heightIn(max = 500.dp)
                         .then(
-                            if (!spec.glass) {
+                            if (!spec.isTranslucent) {
                                 Modifier.border(
                                     width = 1.dp,
                                     color = if (spec.accentChrome) {
@@ -4575,6 +4619,7 @@ fun FastAppIconTile(
     showGlassEdge: Boolean = false,
     customLabel: String? = null,
     customIconSpec: String = "",
+    compactPadding: Boolean = false,
 ) {
     val spec = LocalThemeSpec.current
     val displayLabel = customLabel?.takeIf { it.isNotBlank() } ?: app.label
@@ -4606,7 +4651,10 @@ fun FastAppIconTile(
                     else -> Modifier.clickable(onClick = onClick)
                 },
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(
+                horizontal = if (compactPadding) 2.dp else 4.dp,
+                vertical = if (compactPadding) 0.dp else 4.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -4764,7 +4812,12 @@ fun ThemedContextMenu(
             settings = settings,
             expressiveColor = panelColor,
             contentColor = panelContentColor,
-            alphaOverride = if (spec.glass) glassAlpha else if (spec.lite) 0.99f else 0.97f,
+            alphaOverride = when {
+                spec.frosted -> (settings.glassOpacity + 0.18f).coerceIn(0.42f, 0.72f)
+                spec.glass -> glassAlpha
+                spec.lite -> 0.99f
+                else -> 0.97f
+            },
             modifier = Modifier
                 .padding(6.dp)
                 .width(236.dp)

@@ -103,6 +103,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -130,10 +132,12 @@ import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
@@ -447,7 +451,7 @@ class LauncherWidgetController(context: Context) {
     private var isListening: Boolean = false
 
     val appWidgetHost: AppWidgetHost = LauncherAppWidgetHost(
-        context = appContext,
+        context = hostContext,
         hostId = LAUNCHER_APPWIDGET_HOST_ID,
         onProvidersChangedCallback = {
             cachedWidgetGroups = emptyList()
@@ -579,7 +583,14 @@ class LauncherWidgetController(context: Context) {
      * returning to the Home screen (e.g. after unlocking or returning from another app).
      */
     fun onHostStart() {
-        startListening()
+        // Always re-invoke startListening() on Activity onStart() so Android's AppWidgetService
+        // pushes fresh cached RemoteViews and rebinds collection adapters (Google News, Gmail, etc.).
+        try {
+            appWidgetHost.startListening()
+            isListening = true
+        } catch (_: Exception) {
+            isListening = false
+        }
         recoverBlankWidgetsIfNeeded()
         // Trigger a gentle relayout/redraw pass on all mounted widget views so async RemoteViews
         // updates delivered while the launcher was stopped paint immediately.
@@ -589,6 +600,10 @@ class LauncherWidgetController(context: Context) {
                 view.invalidate()
             }
         }
+    }
+
+    fun onHostStop() {
+        stopListening()
     }
 
     fun recoverBlankWidgetsIfNeeded() {
@@ -902,6 +917,8 @@ fun HostedWidgetCard(
     widgetCornerRadiusDp: Float = 22f,
     widgetPaddingDp: Float = 4f,
     widgetShowBackground: Boolean = false,
+    widgetFrostAlpha: Float = 0.36f,
+    widgetFrostSheen: Float = 0.90f,
     onConfigureWidget: (Int) -> Unit = {},
     onStartResize: () -> Unit = {},
     onFinishResize: () -> Unit = {},
@@ -943,15 +960,20 @@ fun HostedWidgetCard(
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
     val safeRowHeight = cellRowHeightDp.coerceIn(52, 148)
-
-    // AppWidgetProviderInfo.minResizeWidth/minResizeHeight are in PIXELS — convert to DP first!
-    val minCols = remember(providerInfo, safeMaxCols, density.density) {
-        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinWDp + 16f) / 80f).toInt().coerceIn(1, safeMaxCols)
+    val estimatedCellWidthDp = remember(containerWidthPx, safeMaxCols, density.density) {
+        val wDp = if (containerWidthPx > 40f) containerWidthPx / density.density else 320f
+        (wDp / safeMaxCols).coerceAtLeast(56f)
     }
-    val minRows = remember(providerInfo, safeMaxRows, density.density) {
-        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinHDp + 16f) / 84f).toInt().coerceIn(1, (safeMaxRows - 1).coerceAtLeast(1))
+
+    // Derive minimum resize cells from actual pane cell dimensions (not hardcoded 84dp!) and
+    // cap at 2 cells so tall providers (like Outlook/Calendar) can still shrink smoothly!
+    val minCols = remember(providerInfo, safeMaxCols, estimatedCellWidthDp, density.density) {
+        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinWDp / estimatedCellWidthDp).toInt().coerceIn(1, minOf(2, safeMaxCols))
+    }
+    val minRows = remember(providerInfo, safeMaxRows, safeRowHeight, density.density) {
+        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinHDp / safeRowHeight.toFloat()).toInt().coerceIn(1, minOf(2, safeMaxRows - 1).coerceAtLeast(1))
     }
 
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
@@ -1052,6 +1074,23 @@ fun HostedWidgetCard(
             Box(modifier = Modifier.wrapContentSize()) {
                 // Size directly from unclipped pane width so widgets NEVER squish while swiping pages
                 // and only occupy their own bounds for free screen positioning!
+                val isDarkWidgetSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                val showFrostedBackdrop = spec.frosted
+                val showAnyBackdrop = widgetShowBackground || showFrostedBackdrop
+                val backdropColor = when {
+                    showFrostedBackdrop -> {
+                        val frostBase = if (isDarkWidgetSurface) {
+                            lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
+                        } else {
+                            lerp(Color(0xFFF2F5FB), MaterialTheme.colorScheme.primary, 0.06f)
+                        }
+                        frostBase.copy(alpha = (widgetFrostAlpha + 0.06f).coerceIn(0.30f, 0.62f))
+                    }
+                    widgetShowBackground -> {
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (spec.glass) 0.42f else 0.78f)
+                    }
+                    else -> Color.Transparent
+                }
                 Box(
                     modifier = Modifier
                         .width(committedWidthDp)
@@ -1059,11 +1098,7 @@ fun HostedWidgetCard(
                 ) {
                     Surface(
                         shape = shape,
-                        color = if (widgetShowBackground) {
-                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (spec.glass) 0.42f else 0.78f)
-                        } else {
-                            Color.Transparent
-                        },
+                        color = backdropColor,
                         border = if (!isResizing && (isEditMode || isBeingDragged)) {
                             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                         } else {
@@ -1075,9 +1110,15 @@ fun HostedWidgetCard(
                             .clip(shape)
                             .glassEdge(
                                 shape = shape,
-                                enabled = widgetShowBackground && spec.glass && !isResizing,
+                                enabled = showAnyBackdrop && spec.glass && !isResizing,
                                 strength = 0.65f,
                                 rimAlpha = 0.2f,
+                            )
+                            .frostedVeil(
+                                shape = shape,
+                                enabled = showFrostedBackdrop && !isResizing,
+                                dark = isDarkWidgetSurface,
+                                sheenStrength = widgetFrostSheen,
                             ),
                     ) {
                         if (providerInfo != null) {
@@ -1287,17 +1328,19 @@ fun WidgetResizeOverlay(
     val padPx = with(density) { widgetPaddingDp.coerceIn(0f, 16f).dp.toPx() }
     val halfPadPx = padPx * 0.5f
 
-    val minCols = remember(providerInfo, safeMaxCols, density.density) {
-        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinWDp + 16f) / 80f).toInt().coerceIn(1, safeMaxCols)
-    }
-    val minRows = remember(providerInfo, safeMaxRows, density.density) {
-        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinHDp + 16f) / 84f).toInt().coerceIn(1, (safeMaxRows - 1).coerceAtLeast(1))
-    }
-
     val cellWidthPx = (paneWidthPx / safeMaxCols).coerceAtLeast(48f)
     val cellHeightPx = with(density) { safeRowHeight.dp.toPx() }.coerceAtLeast(52f)
+    val cellWidthDp = with(density) { cellWidthPx.toDp().value }.coerceAtLeast(56f)
+
+    val minCols = remember(providerInfo, safeMaxCols, cellWidthDp, density.density) {
+        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinWDp / cellWidthDp).toInt().coerceIn(1, minOf(2, safeMaxCols))
+    }
+    val minRows = remember(providerInfo, safeMaxRows, safeRowHeight, density.density) {
+        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinHDp / safeRowHeight.toFloat()).toInt().coerceIn(1, minOf(2, safeMaxRows - 1).coerceAtLeast(1))
+    }
+
     val minWidthPx = (minCols * cellWidthPx).coerceAtMost(paneWidthPx)
     val minHeightPx = (minRows * cellHeightPx).coerceAtMost(paneHeightPx)
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
@@ -1309,53 +1352,63 @@ fun WidgetResizeOverlay(
     val baseBottom = (widgetOffsetYPx + widgetHeightPx - halfPadPx).coerceIn(baseTop + 24f, paneHeightPx)
 
     // Non-overlapping collision bounds against neighboring widgets on the same page so resizing
-    // one widget NEVER sticks to or crushes the widget above, below, or beside it!
+    // one widget NEVER sticks to or crushes the widget above, below, or beside it, while still
+    // cleanly expanding into any genuine empty row/column between siblings!
     val siblingGapPx = with(density) { 8.dp.toPx() }
     val rawTopEdge = widgetOffsetYPx.toFloat()
     val rawBottomEdge = widgetOffsetYPx + widgetHeightPx
     val rawLeftEdge = widgetOffsetXPx.toFloat()
     val rawRightEdge = widgetOffsetXPx + widgetWidthPx
 
-    val minTopBoundPx = remember(siblingRects, rawLeftEdge, rawRightEdge, rawTopEdge, siblingGapPx, halfPadPx) {
+    val minTopRawEdge = remember(siblingRects, rawLeftEdge, rawRightEdge, rawTopEdge, siblingGapPx) {
         var bound = 0f
         for (sib in siblingRects) {
             val overlapsX = sib.left < rawRightEdge - 4f && sib.right > rawLeftEdge + 4f
             if (overlapsX && sib.bottom <= rawTopEdge + siblingGapPx + 12f) {
-                bound = maxOf(bound, sib.bottom + siblingGapPx + halfPadPx)
+                bound = maxOf(bound, sib.bottom)
             }
         }
-        bound.coerceIn(0f, (baseBottom - minHeightPx).coerceAtLeast(0f))
+        bound.coerceIn(0f, rawTopEdge)
     }
-    val maxBottomBoundPx = remember(siblingRects, rawLeftEdge, rawRightEdge, rawBottomEdge, siblingGapPx, halfPadPx, paneHeightPx) {
+    val maxBottomRawEdge = remember(siblingRects, rawLeftEdge, rawRightEdge, rawBottomEdge, siblingGapPx, paneHeightPx) {
         var bound = paneHeightPx
         for (sib in siblingRects) {
             val overlapsX = sib.left < rawRightEdge - 4f && sib.right > rawLeftEdge + 4f
             if (overlapsX && sib.top >= rawBottomEdge - siblingGapPx - 12f) {
-                bound = minOf(bound, sib.top - siblingGapPx - halfPadPx)
+                bound = minOf(bound, sib.top)
             }
         }
-        bound.coerceIn((baseTop + minHeightPx).coerceAtMost(paneHeightPx), paneHeightPx)
+        bound.coerceIn(rawBottomEdge.coerceAtMost(paneHeightPx), paneHeightPx)
     }
-    val minLeftBoundPx = remember(siblingRects, rawTopEdge, rawBottomEdge, rawLeftEdge, siblingGapPx, padPx) {
+    val minLeftRawEdge = remember(siblingRects, rawTopEdge, rawBottomEdge, rawLeftEdge, siblingGapPx) {
         var bound = 0f
         for (sib in siblingRects) {
             val overlapsY = sib.top < rawBottomEdge - 4f && sib.bottom > rawTopEdge + 4f
             if (overlapsY && sib.right <= rawLeftEdge + siblingGapPx + 12f) {
-                bound = maxOf(bound, sib.right + siblingGapPx + padPx)
+                bound = maxOf(bound, sib.right)
             }
         }
-        bound.coerceIn(0f, (baseRight - minWidthPx).coerceAtLeast(0f))
+        bound.coerceIn(0f, rawLeftEdge)
     }
-    val maxRightBoundPx = remember(siblingRects, rawTopEdge, rawBottomEdge, rawRightEdge, siblingGapPx, padPx, paneWidthPx) {
+    val maxRightRawEdge = remember(siblingRects, rawTopEdge, rawBottomEdge, rawRightEdge, siblingGapPx, paneWidthPx) {
         var bound = paneWidthPx
         for (sib in siblingRects) {
             val overlapsY = sib.top < rawBottomEdge - 4f && sib.bottom > rawTopEdge + 4f
             if (overlapsY && sib.left >= rawRightEdge - siblingGapPx - 12f) {
-                bound = minOf(bound, sib.left - siblingGapPx - padPx)
+                bound = minOf(bound, sib.left)
             }
         }
-        bound.coerceIn((baseLeft + minWidthPx).coerceAtMost(paneWidthPx), paneWidthPx)
+        bound.coerceIn(rawRightEdge.coerceAtMost(paneWidthPx), paneWidthPx)
     }
+
+    val minTopBoundPx = (if (minTopRawEdge > 0f) minTopRawEdge + siblingGapPx else 0f)
+        .coerceIn(0f, (baseBottom - minHeightPx).coerceAtLeast(0f))
+    val maxBottomBoundPx = (if (maxBottomRawEdge < paneHeightPx) maxBottomRawEdge - siblingGapPx else paneHeightPx)
+        .coerceIn((baseTop + minHeightPx).coerceAtMost(paneHeightPx), paneHeightPx)
+    val minLeftBoundPx = (if (minLeftRawEdge > 0f) minLeftRawEdge + siblingGapPx else 0f)
+        .coerceIn(0f, (baseRight - minWidthPx).coerceAtLeast(0f))
+    val maxRightBoundPx = (if (maxRightRawEdge < paneWidthPx) maxRightRawEdge - siblingGapPx else paneWidthPx)
+        .coerceIn((baseLeft + minWidthPx).coerceAtMost(paneWidthPx), paneWidthPx)
 
     var activeEdge by remember(entry.appWidgetId) { mutableStateOf<ResizeEdge?>(null) }
     var liveLeft by remember(entry.appWidgetId, baseLeft) { mutableFloatStateOf(baseLeft) }
@@ -1498,8 +1551,8 @@ fun WidgetResizeOverlay(
 
                         when (hitEdge) {
                             ResizeEdge.TOP -> {
-                                val maxAllowedTopRows = ((baseBottom - minTopBoundPx + halfPadPx) / cellHeightPx)
-                                    .toInt()
+                                val maxAllowedTopRows = ((rawBottomEdge - minTopRawEdge) / cellHeightPx)
+                                    .roundToInt()
                                     .coerceIn(minRows, safeMaxRows)
                                 val nextTop = (baseTop + dy).coerceIn(minTopBoundPx, (baseBottom - minHeightPx).coerceAtLeast(minTopBoundPx))
                                 liveTop = nextTop
@@ -1510,8 +1563,8 @@ fun WidgetResizeOverlay(
                                 }
                             }
                             ResizeEdge.BOTTOM -> {
-                                val maxAllowedBottomRows = ((maxBottomBoundPx - baseTop + halfPadPx) / cellHeightPx)
-                                    .toInt()
+                                val maxAllowedBottomRows = ((maxBottomRawEdge - rawTopEdge) / cellHeightPx)
+                                    .roundToInt()
                                     .coerceIn(minRows, safeMaxRows)
                                 val nextBottom = (baseBottom + dy).coerceIn((baseTop + minHeightPx).coerceAtMost(maxBottomBoundPx), maxBottomBoundPx)
                                 liveBottom = nextBottom
@@ -1522,8 +1575,8 @@ fun WidgetResizeOverlay(
                                 }
                             }
                             ResizeEdge.LEFT -> {
-                                val maxAllowedLeftCols = ((baseRight - minLeftBoundPx + padPx) / cellWidthPx)
-                                    .toInt()
+                                val maxAllowedLeftCols = ((rawRightEdge - minLeftRawEdge) / cellWidthPx)
+                                    .roundToInt()
                                     .coerceIn(minCols, safeMaxCols)
                                 val nextLeft = (baseLeft + dx).coerceIn(minLeftBoundPx, (baseRight - minWidthPx).coerceAtLeast(minLeftBoundPx))
                                 liveLeft = nextLeft
@@ -1534,8 +1587,8 @@ fun WidgetResizeOverlay(
                                 }
                             }
                             ResizeEdge.RIGHT -> {
-                                val maxAllowedRightCols = ((maxRightBoundPx - baseLeft + padPx) / cellWidthPx)
-                                    .toInt()
+                                val maxAllowedRightCols = ((maxRightRawEdge - rawLeftEdge) / cellWidthPx)
+                                    .roundToInt()
                                     .coerceIn(minCols, safeMaxCols)
                                 val nextRight = (baseRight + dx).coerceIn((baseLeft + minWidthPx).coerceAtMost(maxRightBoundPx), maxRightBoundPx)
                                 liveRight = nextRight

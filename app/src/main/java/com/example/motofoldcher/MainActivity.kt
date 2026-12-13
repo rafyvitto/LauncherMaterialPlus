@@ -214,6 +214,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         LauncherForegroundTracker.setLauncherForeground(false)
+        if (::widgetController.isInitialized) {
+            widgetController.onHostStop()
+        }
         super.onStop()
     }
 
