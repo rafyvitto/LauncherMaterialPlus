@@ -508,9 +508,10 @@ data class PinnedWidgetEntry(
     val spanRows: Int = 2,
     val offsetXFraction: Float = 0f,
     val offsetYFraction: Float = -1f,
+    val isUnfolded: Boolean = false,
 ) {
     fun encode(): String =
-        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction"
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction|$isUnfolded"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -526,6 +527,7 @@ data class PinnedWidgetEntry(
             val rows = parts.getOrNull(9)?.toIntOrNull() ?: ((h + 40) / 88).coerceIn(1, 5)
             val offX = parts.getOrNull(10)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
             val offY = parts.getOrNull(11)?.toFloatOrNull()?.let { if (it < 0f) -1f else it.coerceIn(0f, 1f) } ?: -1f
+            val unfolded = parts.getOrNull(12)?.toBooleanStrictOrNull() ?: false
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
@@ -539,6 +541,7 @@ data class PinnedWidgetEntry(
                 spanRows = rows.coerceIn(1, 5),
                 offsetXFraction = offX,
                 offsetYFraction = offY,
+                isUnfolded = unfolded,
             )
         }
     }
@@ -551,12 +554,13 @@ data class HomeFolderEntry(
     val title: String,
     val pageIndex: Int = 0,
     val packages: List<String> = emptyList(),
+    val isUnfolded: Boolean = false,
 ) {
     fun encode(): String {
         val safeTitle = title.replace("|", " ").replace(";", " ").trim()
         val safeId = id.replace("|", "_").replace(";", "_")
         val pkgs = packages.filter { it.isNotBlank() }.distinct().joinToString(",")
-        return "$safeId|$safeTitle|$pageIndex|$pkgs"
+        return "$safeId|$safeTitle|$pageIndex|$pkgs|$isUnfolded"
     }
 
     companion object {
@@ -568,7 +572,14 @@ data class HomeFolderEntry(
             val page = parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
             val pkgs = parts[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (pkgs.isEmpty()) return null
-            return HomeFolderEntry(id = id, title = title, pageIndex = page, packages = pkgs)
+            val unfolded = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+            return HomeFolderEntry(
+                id = id,
+                title = title,
+                pageIndex = page,
+                packages = pkgs,
+                isUnfolded = unfolded,
+            )
         }
     }
 }
@@ -905,6 +916,65 @@ data class LauncherSettings(
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
     val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
+
+    /**
+     * Returns the pinned widgets owned by the requested display.
+     * In [FoldHomeLayout.INDEPENDENT], cover (`!isUnfolded`) and unfolded (`isUnfolded`) screens
+     * have strictly isolated widget sets. In shared layouts, both screens render cover widgets.
+     */
+    fun widgetsForScreen(isLargeScreen: Boolean): List<PinnedWidgetEntry> {
+        val wantUnfolded = isLargeScreen && homeLayout == FoldHomeLayout.INDEPENDENT
+        return pinnedWidgets.filter { it.isUnfolded == wantUnfolded }
+    }
+
+    /**
+     * Returns the home folders owned by the requested display.
+     * In [FoldHomeLayout.INDEPENDENT], cover (`!isUnfolded`) and unfolded (`isUnfolded`) screens
+     * have strictly isolated folder sets. In shared layouts, both screens render cover folders.
+     */
+    fun foldersForScreen(isLargeScreen: Boolean): List<HomeFolderEntry> {
+        val wantUnfolded = isLargeScreen && homeLayout == FoldHomeLayout.INDEPENDENT
+        return homeFolders.filter { it.isUnfolded == wantUnfolded }
+    }
+
+    /**
+     * Updates [homeLayout]. When switching into [FoldHomeLayout.INDEPENDENT], snapshots independent
+     * unfolded pages and folders (if not yet populated) so edits on the outer screen never leak
+     * onto the inner screen and vice versa.
+     */
+    fun withHomeLayout(newLayout: FoldHomeLayout): LauncherSettings {
+        if (newLayout != FoldHomeLayout.INDEPENDENT) {
+            return copy(homeLayout = newLayout)
+        }
+        val nextUnfoldedPages = if (unfoldedHomePages.flatten().isEmpty() && coverHomePages.flatten().isNotEmpty()) {
+            coverHomePages.map { it.toList() }
+        } else {
+            unfoldedHomePages
+        }
+        val hasUnfoldedFolders = homeFolders.any { it.isUnfolded }
+        val nextFolders = if (!hasUnfoldedFolders && homeFolders.any { !it.isUnfolded }) {
+            val existingIds = homeFolders.mapTo(HashSet()) { it.id }
+            val cloned = homeFolders
+                .filter { !it.isUnfolded }
+                .map { folder ->
+                    var candidateId = "${folder.id}_unfolded"
+                    var suffix = 2
+                    while (!existingIds.add(candidateId)) {
+                        candidateId = "${folder.id}_unfolded_$suffix"
+                        suffix++
+                    }
+                    folder.copy(id = candidateId, isUnfolded = true)
+                }
+            homeFolders + cloned
+        } else {
+            homeFolders
+        }
+        return copy(
+            homeLayout = newLayout,
+            unfoldedHomePages = nextUnfoldedPages,
+            homeFolders = nextFolders,
+        )
+    }
 }
 
 private fun decodePackageList(encoded: String?): List<String> =

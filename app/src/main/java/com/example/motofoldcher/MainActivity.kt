@@ -358,7 +358,7 @@ fun ExpressiveFoldableHome(
 
     val screenState = rememberFoldScreenState()
     val hingeAngleState = rememberHingeAngleState(
-        enabled = settings.trackHingeAngle && screenState.isLargeScreen,
+        enabled = settings.trackHingeAngle && screenState.supportsBookFoldLayout,
     )
     var replayTrigger by remember { mutableIntStateOf(0) }
     val transitionState = rememberFoldTransitionState(
@@ -543,6 +543,8 @@ fun ExpressiveFoldableHome(
                         offsetXFraction = snapX,
                         offsetYFraction = snapY,
                         placeAtBottom = snapY >= 0.5f,
+                        isUnfolded = latestScreenState.isLargeScreen &&
+                            cur.homeLayout == FoldHomeLayout.INDEPENDENT,
                     )
                     cur.copy(pinnedWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId } + snappedEntry)
                 },

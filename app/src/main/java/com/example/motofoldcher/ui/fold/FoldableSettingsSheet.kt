@@ -83,11 +83,12 @@ fun FoldableSettingsSheet(
             selected = settings.homeLayout,
             previewAnimation = settings.transitionStyle,
             previewTime = previewTime,
-            onSelect = { selected -> onUpdate { it.copy(homeLayout = selected) } },
+            onSelect = { selected -> onUpdate { it.withHomeLayout(selected) } },
         )
 
         val showPageOrder = settings.homeLayout == FoldHomeLayout.PAGES ||
             settings.homeLayout == FoldHomeLayout.EXPAND ||
+            settings.homeLayout == FoldHomeLayout.INDEPENDENT ||
             settings.drawerLayout == FoldDrawerLayout.PAGES
         AnimatedVisibility(visible = showPageOrder) {
             FoldOptionGridPicker(

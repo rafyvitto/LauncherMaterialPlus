@@ -281,7 +281,7 @@ fun WelcomeOnboardingScreen(
                                                 selected = settings.homeLayout,
                                                 previewAnimation = settings.transitionStyle,
                                                 previewTime = previewTime,
-                                                onSelect = { selected -> onUpdate { it.copy(homeLayout = selected) } },
+                                                onSelect = { selected -> onUpdate { it.withHomeLayout(selected) } },
                                             )
                                         }
                                     }

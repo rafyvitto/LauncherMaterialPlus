@@ -1067,11 +1067,27 @@ fun LawnchairWorkspace(
         label = "DragPageCardAlpha",
     )
     var workspaceLocalHeightPx by remember { mutableFloatStateOf(0f) }
-    val widgetsByPage = remember(settings.pinnedWidgets) {
-        settings.pinnedWidgets.groupBy { it.pageIndex }
+    val coverWidgets = remember(settings.pinnedWidgets, settings.homeLayout) {
+        settings.widgetsForScreen(isLargeScreen = false)
     }
-    val foldersByPage = remember(settings.homeFolders, settings.hiddenPackages, appByPkg) {
-        settings.homeFolders
+    val unfoldedWidgets = remember(settings.pinnedWidgets, settings.homeLayout) {
+        settings.widgetsForScreen(isLargeScreen = true)
+    }
+    val activeWidgets = if (screenState.isLargeScreen) unfoldedWidgets else coverWidgets
+
+    val coverFolders = remember(settings.homeFolders, settings.homeLayout) {
+        settings.foldersForScreen(isLargeScreen = false)
+    }
+    val unfoldedFolders = remember(settings.homeFolders, settings.homeLayout) {
+        settings.foldersForScreen(isLargeScreen = true)
+    }
+    val activeFolders = if (screenState.isLargeScreen) unfoldedFolders else coverFolders
+
+    val widgetsByPage = remember(activeWidgets) {
+        activeWidgets.groupBy { it.pageIndex }
+    }
+    val foldersByPage = remember(activeFolders, settings.hiddenPackages, appByPkg) {
+        activeFolders
             .mapNotNull { folder ->
                 val visiblePkgs = folder.packages.filter { !settings.hiddenPackages.contains(it) && appByPkg.containsKey(it) }
                 if (visiblePkgs.isEmpty()) null else folder.copy(packages = visiblePkgs)
@@ -1125,19 +1141,19 @@ fun LawnchairWorkspace(
         }
     }
 
-    // Build persisted multi-page lists (and extend for any widgets or folders placed on higher pages)
-    val coverPages = remember(allApps, settings.coverHomePages, settings.hiddenPackages, settings.pinnedWidgets, settings.homeFolders, appByPkg) {
+    // Build persisted multi-page lists (and extend for any screen-scoped widgets or folders on higher pages)
+    val coverPages = remember(allApps, settings.coverHomePages, settings.hiddenPackages, coverWidgets, coverFolders, appByPkg) {
         val mapped = settings.coverHomePages.map { page ->
             page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
         }.toMutableList()
-        if (mapped.isEmpty() && settings.homeFolders.isEmpty() && settings.pinnedWidgets.isEmpty()) {
+        if (mapped.isEmpty() && coverFolders.isEmpty() && coverWidgets.isEmpty()) {
             mapped.add(allApps.filterNot { settings.hiddenPackages.contains(it.packageName) }.take(12))
         } else if (mapped.isEmpty()) {
             mapped.add(emptyList())
         }
         val maxExtraPage = maxOf(
-            settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
-            settings.homeFolders.maxOfOrNull { it.pageIndex } ?: 0,
+            coverWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+            coverFolders.maxOfOrNull { it.pageIndex } ?: 0,
         )
         while (mapped.size <= maxExtraPage) {
             mapped.add(emptyList())
@@ -1145,15 +1161,15 @@ fun LawnchairWorkspace(
         mapped.toList()
     }
 
-    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, settings.pinnedWidgets, settings.homeFolders, appByPkg) {
+    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, unfoldedWidgets, unfoldedFolders, appByPkg) {
         if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
             val mapped = settings.unfoldedHomePages.map { page ->
                 page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
             }.toMutableList()
-            if (mapped.isEmpty()) mapped.addAll(coverPages)
+            if (mapped.isEmpty()) mapped.add(emptyList())
             val maxExtraPage = maxOf(
-                settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
-                settings.homeFolders.maxOfOrNull { it.pageIndex } ?: 0,
+                unfoldedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+                unfoldedFolders.maxOfOrNull { it.pageIndex } ?: 0,
             )
             while (mapped.size <= maxExtraPage) mapped.add(emptyList())
             mapped.toList()
@@ -1378,101 +1394,170 @@ fun LawnchairWorkspace(
         } else {
             when (settings.homeLayout) {
                 FoldHomeLayout.MIRROR -> {
-                    val activeIdx = currentCoverPage.coerceIn(0, coverPages.lastIndex)
-                    LaunchedEffect(activeIdx) {
-                        dragState.activeLeftPageIndex = activeIdx
-                        dragState.activeRightPageIndex = activeIdx
-                        dragState.isOnTrailingNewSpread = false
-                        onActivePageChanged(activeIdx)
+                    val mirrorPageCountWithNew = coverPages.size + if (isDragging) 1 else 0
+                    val mirrorPagerState = rememberPagerState(
+                        initialPage = currentCoverPage.coerceIn(0, (mirrorPageCountWithNew - 1).coerceAtLeast(0)),
+                        pageCount = { mirrorPageCountWithNew },
+                    )
+                    LaunchedEffect(mirrorPagerState.currentPage, coverPages.size) {
+                        val pageIdx = mirrorPagerState.currentPage
+                        if (pageIdx < coverPages.size) {
+                            currentCoverPage = pageIdx
+                            lastTouchedLargePage = pageIdx
+                        }
+                        dragState.activeLeftPageIndex = pageIdx
+                        dragState.activeRightPageIndex = pageIdx
+                        dragState.isOnTrailingNewSpread = pageIdx >= coverPages.size
+                        onActivePageChanged(pageIdx)
                     }
-                    val activeApps = coverPages.getOrElse(activeIdx) { emptyList() }
-                    val pageWidgets = widgetsByPage[activeIdx].orEmpty()
-                    val pageFolders = foldersByPage[activeIdx].orEmpty()
-                    var mirrorSize by remember(activeIdx) { mutableStateOf(IntSize.Zero) }
-                    val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
-                        pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
-                        color = overviewBg,
-                        shape = frameShape,
-                        border = overviewBorder,
-                    ) {
-                        Box(
+                    DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = mirrorPagerState)
+
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Surface(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .onSizeChanged { mirrorSize = it },
+                                .weight(1f)
+                                .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
+                            color = overviewBg,
+                            shape = frameShape,
+                            border = overviewBorder,
                         ) {
-                            HomeIconGridPane(
-                                apps = activeApps,
-                                folders = pageFolders,
-                                appByPkg = appByPkg,
-                                columns = settings.coverColumns,
-                                settings = settings,
-                                iconSizeDp = (settings.iconSizeDp * 1.15f).coerceAtMost(72f),
-                                transition = transition,
-                                dragState = dragState,
-                                jiggleAngleProvider = jiggleAngleProvider,
-                                showGridGuides = editingLayout && settings.showEditGridGuides,
-                                paneXStart = 0f,
-                                paneXWidth = 1f,
-                                isUnfoldedContext = true,
-                                pageIndex = activeIdx,
-                                paneIndex = 0,
-                                isSplitPane = false,
-                                isWidgetResizing = resizingWidgetId != null,
-                                bottomAlign = hasOnlyTopWidgets,
-                                onAppClick = onLaunchApp,
-                                onOpenFolder = onOpenFolder,
-                                onEditFolder = onEditFolder,
-                                onMoveFolderPage = onMoveFolderPage,
-                                onDeleteFolder = onDeleteFolder,
-                                onShowMenu = {},
-                                onEditAppIcon = onEditAppIcon,
-                                onToggleDockPin = onToggleDockPin,
-                                onToggleHomePin = onToggleHomePin,
-                                onHideApp = onHideApp,
-                                onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
-                                    onDropAppMove(pkg, target, activeIdx, fromDock, toDock, unfolded)
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            FreeWidgetLayer(
-                                widgets = pageWidgets,
-                                paneSize = mirrorSize,
-                                maxCols = settings.coverColumns,
-                                maxGridRows = maxGridRows,
-                                cellRowHeightDp = cellRowHeightDp,
-                                isUnfoldedSplit = false,
-                                pageIndex = activeIdx,
-                                paneIndex = 0,
-                                isOverviewMode = isOverviewMode,
-                                settings = settings,
-                                dragState = dragState,
-                                widgetController = widgetController,
-                                resizingWidgetId = resizingWidgetId,
-                                widgetConfigVersion = widgetConfigVersion,
-                                onEnterOverview = onEnterOverview,
-                                onDropWidget = { id, _, ox, oy -> onDropWidget(id, activeIdx, 0, ox, oy) },
-                                onMoveWidgetOrder = onMoveWidgetOrder,
-                                onMoveWidgetPage = onMoveWidgetPage,
-                                onSwapWidgetPane = onSwapWidgetPane,
-                                onResizeWidget = onResizeWidget,
-                                onRemoveWidget = onRemoveWidget,
-                                onConfigureWidget = onConfigureWidget,
-                                onStartResizeWidget = onStartResizeWidget,
-                                onFinishResizeWidget = onFinishResizeWidget,
-                                onResizeWidgetGrid = onResizeWidgetGrid,
+                            HorizontalPager(
+                                state = mirrorPagerState,
+                                userScrollEnabled = !isDragging && resizingWidgetId == null,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .homeEdgeBoundaryHaptics(
+                                        pagerState = mirrorPagerState,
+                                        enabled = !isDragging && resizingWidgetId == null,
+                                    ),
+                            ) { pageIdx ->
+                                if (pageIdx >= coverPages.size) {
+                                    NewPageDropZone(
+                                        isWidget = isDraggingWidget,
+                                        isFolder = dragState.draggingFolderId != null,
+                                    )
+                                } else {
+                                    val activeApps = coverPages.getOrElse(pageIdx) { emptyList() }
+                                    val pageWidgets = widgetsByPage[pageIdx].orEmpty()
+                                    val pageFolders = foldersByPage[pageIdx].orEmpty()
+                                    var mirrorSize by remember(pageIdx) { mutableStateOf(IntSize.Zero) }
+                                    val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
+                                        pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clipToBounds()
+                                            .onSizeChanged { mirrorSize = it }
+                                            .homePageTransition(
+                                                pagerState = mirrorPagerState,
+                                                pageIndex = pageIdx,
+                                                animation = settings.homeSwipeAnimation,
+                                                isFoldAnimating = transition.isAnimating,
+                                            ),
+                                    ) {
+                                        if (isDraggingWidget && settings.showEditGridGuides) {
+                                            DragRowSlotGuides(rows = maxGridRows)
+                                        }
+                                        HomeIconGridPane(
+                                            apps = activeApps,
+                                            folders = pageFolders,
+                                            appByPkg = appByPkg,
+                                            columns = settings.coverColumns,
+                                            settings = settings,
+                                            iconSizeDp = (settings.iconSizeDp * 1.15f).coerceAtMost(72f),
+                                            transition = transition,
+                                            dragState = dragState,
+                                            jiggleAngleProvider = jiggleAngleProvider,
+                                            showGridGuides = editingLayout && settings.showEditGridGuides,
+                                            paneXStart = 0f,
+                                            paneXWidth = 1f,
+                                            isUnfoldedContext = true,
+                                            pageIndex = pageIdx,
+                                            paneIndex = 0,
+                                            isSplitPane = false,
+                                            isWidgetResizing = resizingWidgetId != null,
+                                            bottomAlign = hasOnlyTopWidgets,
+                                            onAppClick = { pkg ->
+                                                lastTouchedLargePage = pageIdx
+                                                onLaunchApp(pkg)
+                                            },
+                                            onOpenFolder = { folder ->
+                                                lastTouchedLargePage = pageIdx
+                                                onOpenFolder(folder)
+                                            },
+                                            onEditFolder = onEditFolder,
+                                            onMoveFolderPage = onMoveFolderPage,
+                                            onDeleteFolder = onDeleteFolder,
+                                            onShowMenu = {},
+                                            onEditAppIcon = onEditAppIcon,
+                                            onToggleDockPin = onToggleDockPin,
+                                            onToggleHomePin = onToggleHomePin,
+                                            onHideApp = onHideApp,
+                                            onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
+                                                onDropAppMove(pkg, target, mirrorPagerState.currentPage, fromDock, toDock, unfolded)
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        FreeWidgetLayer(
+                                            widgets = pageWidgets,
+                                            paneSize = mirrorSize,
+                                            maxCols = settings.coverColumns,
+                                            maxGridRows = maxGridRows,
+                                            cellRowHeightDp = cellRowHeightDp,
+                                            isUnfoldedSplit = false,
+                                            pageIndex = pageIdx,
+                                            paneIndex = 0,
+                                            isOverviewMode = isOverviewMode,
+                                            settings = settings,
+                                            dragState = dragState,
+                                            widgetController = widgetController,
+                                            resizingWidgetId = resizingWidgetId,
+                                            widgetConfigVersion = widgetConfigVersion,
+                                            onEnterOverview = onEnterOverview,
+                                            onDropWidget = { id, _, ox, oy ->
+                                                onDropWidget(id, mirrorPagerState.currentPage, 0, ox, oy)
+                                            },
+                                            onMoveWidgetOrder = onMoveWidgetOrder,
+                                            onMoveWidgetPage = onMoveWidgetPage,
+                                            onSwapWidgetPane = onSwapWidgetPane,
+                                            onResizeWidget = onResizeWidget,
+                                            onRemoveWidget = onRemoveWidget,
+                                            onConfigureWidget = onConfigureWidget,
+                                            onStartResizeWidget = onStartResizeWidget,
+                                            onFinishResizeWidget = onFinishResizeWidget,
+                                            onResizeWidgetGrid = onResizeWidgetGrid,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (settings.showPageIndicator && mirrorPageCountWithNew > 1) {
+                            PageDotsRow(
+                                pageCount = mirrorPageCountWithNew,
+                                activeIndex = mirrorPagerState.currentPage,
+                                hasTrailingNewPage = isDragging,
                             )
                         }
                     }
+                    DragEdgeIndicators(
+                        isDragging = isDragging,
+                        currentPage = mirrorPagerState.currentPage,
+                        maxPage = mirrorPageCountWithNew - 1,
+                    )
                 }
 
                 FoldHomeLayout.EXPAND -> {
                     val totalCols = settings.unfoldedColumns * 2
-                    val expandedPages = remember(coverPages, totalCols) {
-                        coverPages.flatten().chunked(totalCols * 4).ifEmpty { listOf(emptyList()) }
+                    val expandedPages = remember(coverPages, totalCols, activeWidgets, activeFolders) {
+                        val list = coverPages.flatten().chunked(totalCols * 4).toMutableList()
+                        if (list.isEmpty()) list.add(emptyList())
+                        val maxExtraPage = maxOf(
+                            activeWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+                            activeFolders.maxOfOrNull { it.pageIndex } ?: 0,
+                        )
+                        while (list.size <= maxExtraPage) list.add(emptyList())
+                        list.toList()
                     }
                     val pageCountWithNew = expandedPages.size + if (isDragging) 1 else 0
                     val pagerState = rememberPagerState(pageCount = { pageCountWithNew })
@@ -1480,6 +1565,9 @@ fun LawnchairWorkspace(
                     val fixedIsLeft = !screenState.isMovingHalfLeftNow
 
                     LaunchedEffect(pagerState.currentPage, expandedPages.size) {
+                        if (pagerState.currentPage < expandedPages.size) {
+                            lastTouchedLargePage = pagerState.currentPage
+                        }
                         dragState.activeLeftPageIndex = pagerState.currentPage
                         dragState.activeRightPageIndex = pagerState.currentPage
                         dragState.isOnTrailingNewSpread = pagerState.currentPage >= expandedPages.size
@@ -1569,7 +1657,10 @@ fun LawnchairWorkspace(
                                                 lastTouchedLargePage = pageIdx
                                                 onLaunchApp(pkg)
                                             },
-                                            onOpenFolder = onOpenFolder,
+                                            onOpenFolder = { folder ->
+                                                lastTouchedLargePage = pageIdx
+                                                onOpenFolder(folder)
+                                            },
                                             onEditFolder = onEditFolder,
                                             onMoveFolderPage = onMoveFolderPage,
                                             onDeleteFolder = onDeleteFolder,
@@ -1664,6 +1755,7 @@ fun LawnchairWorkspace(
                             dragState.isOnTrailingNewSpread = false
                             dragState.activeLeftPageIndex = leftIdx
                             dragState.activeRightPageIndex = rightIdx
+                            lastTouchedLargePage = leftIdx
                             onActivePageChanged(curSpread * 2)
                         }
                     }
@@ -1723,6 +1815,7 @@ fun LawnchairWorkspace(
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(leftPageIdx) { emptyList() },
                                         paneFolders = foldersByPage[leftPageIdx].orEmpty(),
+                                        paneWidgets = widgetsByPage[leftPageIdx].orEmpty(),
                                         appByPkg = appByPkg,
                                         pageIndex = leftPageIdx,
                                         paneIndex = 0,
@@ -1759,7 +1852,10 @@ fun LawnchairWorkspace(
                                             lastTouchedLargePage = leftPageIdx
                                             onLaunchApp(pkg)
                                         },
-                                        onOpenFolder = onOpenFolder,
+                                        onOpenFolder = { folder ->
+                                            lastTouchedLargePage = leftPageIdx
+                                            onOpenFolder(folder)
+                                        },
                                         onEditFolder = onEditFolder,
                                         onMoveFolderPage = onMoveFolderPage,
                                         onDeleteFolder = onDeleteFolder,
@@ -1779,6 +1875,7 @@ fun LawnchairWorkspace(
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(rightPageIdx) { emptyList() },
                                         paneFolders = foldersByPage[rightPageIdx].orEmpty(),
+                                        paneWidgets = widgetsByPage[rightPageIdx].orEmpty(),
                                         appByPkg = appByPkg,
                                         pageIndex = rightPageIdx,
                                         paneIndex = 1,
@@ -1815,7 +1912,10 @@ fun LawnchairWorkspace(
                                             lastTouchedLargePage = rightPageIdx
                                             onLaunchApp(pkg)
                                         },
-                                        onOpenFolder = onOpenFolder,
+                                        onOpenFolder = { folder ->
+                                            lastTouchedLargePage = rightPageIdx
+                                            onOpenFolder(folder)
+                                        },
                                         onEditFolder = onEditFolder,
                                         onMoveFolderPage = onMoveFolderPage,
                                         onDeleteFolder = onDeleteFolder,
@@ -2237,6 +2337,7 @@ private fun FreeWidgetLayer(
 private fun UnfoldedSplitPane(
     paneApps: List<AppInfo>,
     paneFolders: List<HomeFolderEntry>,
+    paneWidgets: List<PinnedWidgetEntry>,
     appByPkg: Map<String, AppInfo>,
     pageIndex: Int,
     paneIndex: Int,
@@ -2295,8 +2396,6 @@ private fun UnfoldedSplitPane(
         shape = frameShape,
         border = overviewBorder,
     ) {
-        // Strictly 1-to-1 ownership by pageIndex so a widget can never duplicate across panes!
-        val paneWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIndex }
         var contentSize by remember(pageIndex) { mutableStateOf(IntSize.Zero) }
         val hasOnlyTopWidgets = paneWidgets.isNotEmpty() &&
             paneWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }

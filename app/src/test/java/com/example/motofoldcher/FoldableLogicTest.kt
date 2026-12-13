@@ -52,6 +52,7 @@ import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1028,5 +1029,95 @@ class FoldableLogicTest {
         )
         assertEquals(listOf("com.phone", "com.msg"), resolved.dockPackages)
         assertEquals(listOf("com.settings", "com.youtube", "com.spotify"), resolved.recentPackages)
+    }
+
+    @Test
+    fun independentLayout_isolatesCoverAndUnfoldedAppsFoldersAndWidgets() {
+        val coverWidget = PinnedWidgetEntry(
+            appWidgetId = 10,
+            providerComponent = "com.example/.CoverClock",
+            label = "Cover Clock",
+            pageIndex = 0,
+            isUnfolded = false,
+        )
+        val innerWidget = PinnedWidgetEntry(
+            appWidgetId = 20,
+            providerComponent = "com.example/.InnerCal",
+            label = "Inner Calendar",
+            pageIndex = 0,
+            isUnfolded = true,
+        )
+        val coverFolder = HomeFolderEntry(
+            id = "f_social",
+            title = "Social",
+            pageIndex = 0,
+            packages = listOf("com.a", "com.b"),
+            isUnfolded = false,
+        )
+        val base = LauncherSettings(
+            homeLayout = FoldHomeLayout.PAGES,
+            coverHomePages = listOf(listOf("com.cover1", "com.cover2")),
+            unfoldedHomePages = emptyList(),
+            homeFolders = listOf(coverFolder),
+            pinnedWidgets = listOf(coverWidget, innerWidget),
+        )
+
+        // Switching to INDEPENDENT snapshots unfolded pages and clones cover folders cleanly
+        val independent = base.withHomeLayout(FoldHomeLayout.INDEPENDENT)
+        assertEquals(FoldHomeLayout.INDEPENDENT, independent.homeLayout)
+        assertEquals(listOf(listOf("com.cover1", "com.cover2")), independent.unfoldedHomePages)
+        assertEquals(1, independent.foldersForScreen(isLargeScreen = false).size)
+        assertEquals(1, independent.foldersForScreen(isLargeScreen = true).size)
+        assertNotEquals(
+            independent.foldersForScreen(false).first().id,
+            independent.foldersForScreen(true).first().id,
+        )
+
+        // Modifying cover pages, folders, or widgets never leaks onto the unfolded screen
+        val mutatedCover = independent.copy(
+            coverHomePages = listOf(listOf("com.cover_only")),
+            homeFolders = independent.homeFolders.map {
+                if (!it.isUnfolded) it.copy(title = "Edited Cover") else it
+            },
+            pinnedWidgets = independent.pinnedWidgets + PinnedWidgetEntry(
+                appWidgetId = 11,
+                providerComponent = "com.example/.CoverWeather",
+                label = "Cover Weather",
+                pageIndex = 1,
+                isUnfolded = false,
+            ),
+        )
+        assertEquals(listOf(listOf("com.cover1", "com.cover2")), mutatedCover.unfoldedHomePages)
+        assertEquals("Edited Cover", mutatedCover.foldersForScreen(false).first().title)
+        assertEquals("Social", mutatedCover.foldersForScreen(true).first().title)
+        assertEquals(listOf(10, 11), mutatedCover.widgetsForScreen(false).map { it.appWidgetId })
+        assertEquals(listOf(20), mutatedCover.widgetsForScreen(true).map { it.appWidgetId })
+
+        // Switching back to a shared mode (PAGES / EXPAND / MIRROR) renders cover items on both screens
+        val sharedPages = mutatedCover.withHomeLayout(FoldHomeLayout.PAGES)
+        assertEquals(listOf(10, 11), sharedPages.widgetsForScreen(false).map { it.appWidgetId })
+        assertEquals(listOf(10, 11), sharedPages.widgetsForScreen(true).map { it.appWidgetId })
+        assertEquals(listOf("Edited Cover"), sharedPages.foldersForScreen(false).map { it.title })
+        assertEquals(listOf("Edited Cover"), sharedPages.foldersForScreen(true).map { it.title })
+
+        // Prefs & Backup round-trip isUnfolded for both widgets and folders (and legacy strings default to false)
+        assertEquals(innerWidget, PinnedWidgetEntry.decode(innerWidget.encode()))
+        assertFalse(PinnedWidgetEntry.decode("5|com.a/.W|Legacy|180|0|false|0|false|4|2|0.0|-1.0")!!.isUnfolded)
+        val innerFolder = independent.foldersForScreen(true).first()
+        assertEquals(innerFolder, HomeFolderEntry.decode(innerFolder.encode()))
+        assertFalse(HomeFolderEntry.decode("legacy_f|Legacy|0|com.a,com.b")!!.isUnfolded)
+
+        val restoredLayout = LauncherBackupManager.applyLayoutAndIconsJson(
+            LauncherSettings(),
+            LauncherBackupManager.encodeLayoutAndIconsJson(independent),
+        )
+        assertEquals(1, restoredLayout.homeFolders.count { !it.isUnfolded })
+        assertEquals(1, restoredLayout.homeFolders.count { it.isUnfolded })
+
+        val restoredWidgets = LauncherBackupManager.decodeWidgetsJson(
+            LauncherBackupManager.encodeWidgetsJson(listOf(coverWidget, innerWidget)),
+        )
+        assertFalse(restoredWidgets.first { it.appWidgetId == 10 }.isUnfolded)
+        assertTrue(restoredWidgets.first { it.appWidgetId == 20 }.isUnfolded)
     }
 }

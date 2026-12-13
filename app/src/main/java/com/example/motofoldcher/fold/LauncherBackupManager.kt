@@ -234,6 +234,7 @@ object LauncherBackupManager {
                             put("title", folder.title)
                             put("pageIndex", folder.pageIndex)
                             put("packages", JSONArray(folder.packages))
+                            put("isUnfolded", folder.isUnfolded)
                         },
                     )
                 }
@@ -301,7 +302,15 @@ object LauncherBackupManager {
                         }
                     }.distinct()
                     if (pkgs.isNotEmpty()) {
-                        add(HomeFolderEntry(id = id, title = title, pageIndex = page, packages = pkgs))
+                        add(
+                            HomeFolderEntry(
+                                id = id,
+                                title = title,
+                                pageIndex = page,
+                                packages = pkgs,
+                                isUnfolded = obj.optBoolean("isUnfolded", false),
+                            ),
+                        )
                     }
                 }
             }
@@ -349,6 +358,7 @@ object LauncherBackupManager {
                     put("spanRows", entry.spanRows)
                     put("offsetXFraction", entry.offsetXFraction.toDouble())
                     put("offsetYFraction", entry.offsetYFraction.toDouble())
+                    put("isUnfolded", entry.isUnfolded)
                 },
             )
         }
@@ -376,6 +386,7 @@ object LauncherBackupManager {
                     spanRows = obj.optInt("spanRows", ((h + 40) / 88).coerceIn(1, 5)).coerceIn(1, 5),
                     offsetXFraction = offX,
                     offsetYFraction = if (rawOffY < 0f) -1f else rawOffY.coerceIn(0f, 1f),
+                    isUnfolded = obj.optBoolean("isUnfolded", false),
                 ),
             )
         }
