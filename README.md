@@ -1,23 +1,30 @@
 # MotoFoldcher
 
-A pure **Jetpack Compose** Android launcher combining **Lawnchair**-style customization, **expressive-launcher** visual design systems (**Liquid Glass**, **Material 3 Expressive**, and **Material You Lite**), and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
+A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, **expressive-launcher** visual design systems (**Liquid Glass**, **Material 3 Expressive**, and **Material You Lite**), and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
+
+---
+
+## Download
+
+- **Latest Release (`v1.0.0`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.0.0.apk`](releases/MotoFoldcher-v1.0.0.apk).
+- **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
 
 ## Highlights
 
-- **Built 100% in Jetpack Compose** with asynchronous LRU icon caching (`AppIconCache`), DataStore preferences (`launcherDataStore`), and live `WindowInfoTracker` posture & hinge-angle reactivity.
-- **First-Class Foldable Support** modeled after Moto / book-style & Razr / flip-style foldables: independent cover vs. unfolded layouts, two-page book spreads, synchronized unfold animations, and split-screen App Pairs.
-- **Three Selectable Design Systems**: switch seamlessly between **Material 3 Expressive**, **Liquid Glass** (specular rims & frosted translucency), and **Material You Lite** (zero-blur ultra-light UI).
-- **First-Run Welcome Setup Wizard**: guided onboarding on fresh install to pick theme style, icon pack, app drawer layout, foldable home layout, and search bar provider.
-- **Full `.lawnchair` Backup & Restore**: export and selectively restore settings, multi-page layouts, icon packs, pinned widgets, and wallpaper in a single ZIP archive.
+- **Built 100% in Jetpack Compose** with O(1) asynchronous LRU icon caching (`AppIconCache`), live newly-installed app updates via `LauncherApps.Callback`, DataStore preferences (`launcherDataStore`), and 60–120 FPS Draw-phase animations.
+- **First-Class Foldable & Adaptive Support**: dual-pane book spreads, synchronized unfold animations, and split-screen App Pairs for book-style foldables (Galaxy Z Fold, Pixel Fold, etc.), tall single-pane conformance for clamshell foldables (Galaxy Z Flip 5+), and automatic hiding of foldable-only menus on standard non-foldable phones.
+- **Three Unified Design Systems**: switch seamlessly between **Liquid Glass** (frosted depth & specular corner rims), **Material 3 Expressive** (bold headlines, spring physics & tonal accent chrome), and **Material You Lite** (zero-blur crisp `16dp` corners)—applied consistently across Home, Dock, Drawer, Settings, Folder popups, Context menus, and Edit dialogs.
+- **Interactive Grid-Snapped Home & Lawnchair 16 Widgets**: live finger-following placement silhouettes for folders, icons, and widgets, full-pane unclipped 4-edge widget resizing, icon & folder editing, paginated folder windows, and customizable swipe/folder/popup/app opening animations.
+- **Full `.lawnchair` Backup & Restore**: create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
 
 ---
 
 ## Credits
 
-- **Lawnchair** JOC for the foldable adaptations https://github.com/LawnchairLauncher/lawnchair/discussions/7400
-- **Kotlolipapos** for the Liquid Glass, Material 3 Expressive and Material You Lite UI https://github.com/kotlalipopus/expressive-launcher
+- **Lawnchair (JOC)** for the foldable adaptations: https://github.com/LawnchairLauncher/lawnchair/discussions/7400
+- **Kotlolipapos** for the Liquid Glass, Material 3 Expressive, and Material You Lite UI: https://github.com/kotlalipopus/expressive-launcher
 
 ---
 
@@ -93,15 +100,15 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair**-style custom
 
 ### 1. First-Run Welcome Onboarding
 Displayed automatically on first launch (`!settings.hasCompletedOnboarding`) and re-openable anytime from **Settings → Theme & Icon Pack → Run Welcome Setup Wizard again**:
-- **Step 1 — Visual Style**: Choose between **Material You (Expressive)**, **Liquid Glass**, or **Material You Lite**, and toggle **Wallpaper dynamic colors**.
+- **Step 1 — Visual Style**: Choose between **Material You (Expressive)**, **Liquid Glass**, or **Material You Lite**, with dynamic color toggle and high-contrast solid readable backgrounds.
 - **Step 2 — Icon Pack & Shape**: Live preview strip of installed apps with **Material You Themed**, **System Default**, **Monochrome Ink**, or any detected third-party icon pack APK + quick icon shapes.
-- **Step 3 — App Drawer Layout**: Interactive animated foldable previews for **Expand**, **Two pages**, or **Bigger icons**, plus drawer search position and app suggestions toggles.
-- **Step 4 — Foldable Home & Search**: Pick your unfolded home layout, home search provider (**Google Search**, **Launcher search**, **DuckDuckGo**) and placement, and launch the system default-home picker.
+- **Step 3 — App Drawer Layout**: Interactive animated previews for **Expand**, **Two pages**, or **Bigger icons**, plus drawer search position and app suggestions toggles.
+- **Step 4 — Home & Search**: Pick your unfolded home layout (automatically hidden on non-foldable devices), home search provider (**Google Search**, **Launcher search**, **DuckDuckGo**) and placement, and launch the system default-home picker.
 
 ---
 
-### 2. First-Class Foldable Screen Support
-Located in **Launcher Settings → Foldable screen** with live animated fold/unfold previews:
+### 2. First-Class Foldable & Adaptive Screen Support
+Located in **Launcher Settings → Foldable screen** (automatically hidden on non-foldable devices) with live animated fold/unfold previews:
 
 | Category | Options |
 | :--- | :--- |
@@ -112,74 +119,75 @@ Located in **Launcher Settings → Foldable screen** with live animated fold/unf
 | **Fold/Unfold Transitions** | **Window**, **Light wave** (`WaveFoldOverlay`), **Open book**, **Simple** |
 | **After Folding Behavior** | **Last panel you used**, **First page** |
 | **Hinge Angle Tracking** | Toggle real-time `HingeAngleProvider` synchronization during fold/unfold gestures |
+| **Clamshell Adaptation** | Automatically detects horizontal-hinge clamshell foldables (e.g., Galaxy Z Flip 5) and keeps single-pane layouts properly proportioned |
 
 ---
 
-### 3. Home Screen & Hero Layout
-Matches a clean two-pane foldable workspace on unfolded screens (and compact single-pane on cover displays):
-- **Hero Clock, Weather & Live Battery Card**: Live system clock, date/weather pill, live `BatteryManager` percentage & charging status, and optional posture chip.
-- **Media & Quick-Actions Hero Card**: Side-by-side recent-app/Calendar shortcut pills + interactive media transport controls (Play/Pause, Previous, Next, and Volume UI trigger).
-- **Minimal At a Glance**: Toggle Hero Cards off in **Home & Search Bar** to switch to compact wallpaper-shadowed date/calendar text (`LawnchairAtAGlance`).
-- **Multi-Page Drag & Drop Workspace**:
-  - **Movable Icons & Widgets**: Long-press and drag app icons between home slots, dock slots, or into a trailing **Drop here for new page** zone (`NewPageDropZone`) with automatic edge-hold page flipping (`DragEdgeAutoFlip`).
-  - **Movable & Resizable AppWidgets**: Host Android system widgets via `AppWidgetHost`, drag between pages/panes, place top/bottom, adjust height (`96dp–360dp`), or resize/swap panes in Edit Mode.
-  - **Desktop Locking & Grid Guides**: Customize cover columns (`3–5`), unfolded columns per pane (`3–5`), edit-mode drop guides, drag haptics, labels, page dots, or lock desktop edits.
+### 3. Home Screen, Folders, Animations & Interactive Widgets
+Wallpaper-first multi-page workspace with locked dead-center wallpaper alignment (`0.5f, 0.5f`), optional wallpaper depth zoom, top status-bar shadow gradient, and crisp **side-edge boundary vibration feedback** when reaching the first or last page:
+
+- **Movable & Grid-Snapped Icons, Folders & Widgets**:
+  - Live **finger-following, grid-snapped dashed silhouettes** preview the exact landing cell for icons, folders, and widgets with spring placement animations (`animateItem`) and subtle cell-crossing haptic ticks.
+  - Drag to the top **Remove** drop target bar, across pages via non-cancellable edge auto-flip (`DragEdgeAutoFlip`), or onto a trailing **+ New Page** drop zone.
+- **Edit Home Icons on Long-Press**:
+  - Long-press any icon on Home, Dock, or inside a Folder → **Edit icon** to rename its display label or pick any alternate drawable from installed icon packs (with pack filters & search), or reset back to default.
+- **Home Screen Folders**:
+  - Long-press any Home folder for a themed context menu (**Edit folder**, **Move to next/previous page**, **Remove folder**) or hold and drag to relocate it.
+  - **Edit Folder Dialog**: Rename the folder, add/remove apps with search, toggle folder layout mode, or delete the folder.
+  - **Paginated or Scrolling Folder Windows**: Choose **Paginated pages** (horizontal swipe with pill page indicators, default) or **Vertical scrolling** in **Settings → Home & Search Bar → Folder options**.
+  - **Edge-to-Edge Scrim & Fluid Opening Animations**: Full-screen backdrop scrim with selectable **Folder opening animations** (**Spring Zoom**, **Fluid Expand**, **Glide Up**, **Soft Fade**, **Instant**).
+- **Lawnchair 16-dev Floating Home Popup & Context Menus**:
+  - Long-pressing empty home space anchors a themed floating popup right at your finger without shrinking the workspace; customize visible shortcuts and choose **Long-press popup menu animations** (**Spring Pop**, **Glide Reveal**, **Soft Fade**, **Instant**).
+- **Interactive AppWidgets**:
+  - Open the async **Widget Drawer** and long-press to drag widgets directly onto any Home page.
+  - Long-press a placed widget and lift to open the full-pane **WidgetResizeOverlay** with unclipped `46dp` handle hit targets on all 4 edges, live grid span badge (`cols×rows`), smart auto-positioned toolbar, and an in-widget **Edit** button for reconfigurable widgets.
+  - Customize widget corner roundness (`0–32dp`), outer padding (`0–16dp`), and optional subtle card backdrop.
+  - Raw screen-coordinate touch tracking inside `LauncherAppWidgetHostView` ensures swiping Home pages or scrolling inside list widgets (Outlook, Gmail, NPR) never misfires long-presses.
+- **Page Swipe & App Opening Animations**:
+  - **Page Swipe Animations**: **Default Slide**, **Zoom Out**, **Expressive Float**, **Crossfade**, **Carousel Tilt**, **Card Stack**.
+  - **App Opening Animations**: **System default**, **Icon Zoom** (clip-reveal expanding from the tapped icon), **Slide Up**, **Crossfade**, **Horizontal Glide**.
 
 ---
 
 ### 4. Home Search Bar (Lawnchair QSB)
 Accessible in **Settings → Home & Search Bar** (or by long-pressing the home search bar directly):
-- **Providers**:
-  - **Google Search**: Launches Google Search / QSB / web fallback.
-  - **Launcher search**: Opens the App Drawer focused for app search.
-  - **DuckDuckGo**: Launches DuckDuckGo app or web search.
+- **Providers**: **Google Search** (with **Material You** and **Classic Google** visual looks), **Launcher search**, or **DuckDuckGo**.
 - **Placement**: **Above dock / Right pane** (bottom-right pane when unfolded), **Bottom (Below dock)**, or **Top of home screen**.
 - **Surface Style**: **Full pill**, **Rounded card**, or **Translucent glass**.
-- **Action Shortcuts**: Independently toggle **Voice Search (Mic)**, **Google Lens**, and **Foldable App Pair** quick button.
+- **Action Shortcuts**: Independently toggle **Gemini Voice Assistant (Mic)**, **Google Lens**, and **Foldable App Pair** quick button.
 
 ---
 
-### 5. Theme, Design Systems & Icon Packs
+### 5. Theme, Accent Colors, Color Styles & Icon Packs
 Located in **Settings → Theme & Icon Pack**:
 - **Design Systems**:
   - **Liquid Glass**: Adjustable glass opacity and specular corner rim highlight strength.
   - **Material 3 Expressive**: Tunable spring bounce intensity, bold headlines, and tonal accent chrome.
-  - **Material You Lite**: Uniform `16dp` corners with zero blur for maximum frame smoothness.
-- **Color Mode**: **Follow system**, **Dark**, **Light**, Material You dynamic wallpaper colors (`Build.VERSION_CODES.S`+), and adjustable wallpaper scrim alpha.
-- **Icon Packs**:
-  - **Material You Themed**: Uses Android 13+ (`TIRAMISU`) native monochrome adaptive layers tinted to `onPrimaryContainer` over `primaryContainer` (with harmonized desaturation fallback).
-  - **System Default**: Full-color native adaptive icons.
-  - **Monochrome Ink**: High-contrast monochrome tiles.
-  - **Third-Party Icon Packs**: Automatically discovers installed ADW / Nova / Apex-compatible icon pack APKs and resolves `appfilter.xml` drawables.
-- **Icon Shapes & Sizing**: **System default**, **Circle**, **Squircle**, **Rounded square**, **Clover**, **Cookie**, **Pill**, **Gem**, plus continuous icon size (`40dp–68dp`).
+  - **Material You Lite**: Uniform `16dp` corners with zero blur/shadows for maximum frame smoothness.
+- **Accent Color & Color Style**: 10 curated Accent Colors (including Dynamic Wallpaper) + 6 Color Styles (**Tonal Spot**, **Vibrant**, **Expressive**, **Soft Pastel**, **Monochrome**, **Pitch Black AMOLED**), plus Light/Dark/System theme mode and wallpaper dim scrim.
+- **Icon Packs & Shapes**: **Material You Themed** (Android 13+ monochrome layers), **System Default**, **Monochrome Ink**, or third-party ADW/Nova/Apex icon pack APKs, with 8 shapes (**System**, **Circle**, **Squircle**, **Rounded square**, **Clover**, **Cookie**, **Pill**, **Gem**) and continuous sizing (`40dp–68dp`).
 
 ---
 
 ### 6. High-Performance App Drawer
 Located in **Settings → App drawer**:
-- **Stutter-Free Scrolling**: Pre-warmed off-thread `LruCache` bitmap decoding (`AppIconCache`) with zero synchronous `Drawable` allocation on scroll frames.
-- **Full-Screen Gestures**: Swipe up from anywhere on empty home workspace space to open the drawer; swipe down when scrolled to the top (or swipe up from the bottom bar inside the drawer) to return home.
-- **Drag-to-Home**: Long-press any app (including filtered search results) to open its quick menu or drag directly out of the drawer onto Home pages or the Dock.
-- **Drawer Options**: App suggestions row, optional **A–Z fast scroller** rail, bottom or top search bar position, expanded column count (`5–8`), and hidden-apps manager.
+- **60–120 FPS Smooth Scrolling**: Pre-warmed off-thread `LruCache` bitmap decoding (`AppIconCache`) with zero synchronous `Drawable` allocation on scroll frames.
+- **Live Newly-Installed App Sync**: `LauncherApps.Callback` + `onResume` refresh immediately adds newly installed apps and refreshes updated/uninstalled packages.
+- **Custom Surface Style & Tint**: Choose **Match theme**, **Frosted glass**, **Solid**, or **Transparent** with custom background color tint and opacity.
+- **Full-Screen Gestures & Drag-to-Home**: Swipe up anywhere on Home to open; long-press any app (including in search results) to open its themed context menu or drag directly onto Home pages or the Dock.
+- **Drawer Options**: App suggestions row, optional **A–Z fast scroller** rail (hidden by default), bottom or top search bar position, expanded column count (`5–8`), and hidden-apps manager.
 
 ---
 
-### 7. Gestures, Dock & App Pair
-- **Dock Settings**: Show/hide dock, toggle Glass/Expressive dock background panel, configure cover dock slots (`3–5`), and auto-expand slots when unfolded.
-- **Swipe Down Action**: **Open notifications**, **Open app search**, **Open launcher settings**, or **Disabled**.
-- **Double-Tap Action**: **Open app drawer**, **Launch App Pair**, **Open launcher settings**, or **Disabled**.
-- **App Pair**: Pick any two installed apps to launch side-by-side in Android split-screen (`FLAG_ACTIVITY_LAUNCH_ADJACENT`).
+### 7. Fixed-Slot Hotseat Dock, Gestures & App Pair
+- **Lawnchair 16 Fixed-Slot Dock**: Preserves exact empty/occupied slot indices (`0..7`), supports drag-in from Home or App Drawer, drag-out to Home or Remove bar, in-dock swaps, custom surface style/color/opacity, and cover slots (`3–5`) auto-expanding on unfold.
+- **Gestures & App Pair**: Configure **Swipe Up**, **Swipe Down**, **Double-Tap**, and **Home Button** actions, swipe-up anywhere toggle, gesture sensitivity slider, and split-screen **App Pair** (`FLAG_ACTIVITY_LAUNCH_ADJACENT`).
 
 ---
 
-### 8. Backup & Restore (`.lawnchair` Archives)
-Located in **Settings → Backup & restore**:
-- Creates standard ZIP backup archives (`BackupPayload`) with selective checkboxes for:
-  - **Settings & Preferences** (`settings.json`)
-  - **Home Layout, Dock & Icon Pack** (`layout_icons.json`)
-  - **Widgets Metadata & Page/Pane Placement** (`widgets.json`)
-  - **Wallpaper** (`wallpaper.png` via `WallpaperManager`)
-- Restoring previews backup metadata (device model, foldable flag, date, widget count, and wallpaper thumbnail) and allows selective restoration per category.
+### 8. Backup & Restore (`.lawnchair` Archives) & About
+- **Backup & Restore** (**Settings → Backup & restore**): Export and selectively restore `.lawnchair` ZIP archives (including official Lawnchair backups with SQLite/XML workspace icons & folders) covering **Settings**, **Home Layout, Folders & Custom Icons**, **Widgets**, and **Wallpaper**.
+- **About & Credits** (**Settings → About**): Displays developer GitHub profile avatar, direct repository link, version info, and upstream credits, navigated with smooth Material 3 Expressive & Shared-Axis X/Y settings transitions.
 
 ---
 
@@ -187,32 +195,32 @@ Located in **Settings → Backup & restore**:
 
 ```text
 app/src/main/java/com/example/motofoldcher/
-├── MainActivity.kt                     # Edge-to-edge host, gesture routing, drawer/settings/onboarding state
+├── MainActivity.kt                     # Edge-to-edge host, LauncherApps callback, wallpaper sync, app launch transitions & root overlays
 ├── fold/
-│   ├── AppIconCache.kt                 # Async LRU icon cache, monochrome extraction & icon pack appfilter parser
-│   ├── FoldDockLayout.kt               # Cover vs. unfolded Merge & Side dock slot mapping
+│   ├── AppIconCache.kt                 # Async O(1) LRU icon cache, monochrome extraction, pack drawable browser & package invalidation
+│   ├── FoldDockLayout.kt               # Cover vs. unfolded Merge & Side fixed-slot dock mapping
 │   ├── FoldPagePairs.kt                # Two-page spread pairing & after-fold landing resolution
-│   ├── FoldPosture.kt                  # Jetpack WindowInfoTracker FoldingFeature posture detection
-│   ├── FoldPreferences.kt              # DataStore keys, LauncherSettings model & enums
+│   ├── FoldPosture.kt                  # Jetpack WindowInfoTracker FoldingFeature & clamshell/book posture classification
+│   ├── FoldPreferences.kt              # DataStore keys, LauncherSettings model & all feature/animation enums
 │   ├── FoldTransitionEngine.kt         # Window, Light Wave, Open Book & Simple transition modifiers
 │   ├── FoldTunables.kt                 # Animation timing constants
 │   ├── HingeAngleProvider.kt           # Live hinge angle listener (Window / Sensor fallback)
-│   ├── HomeLayoutEditor.kt             # Drag state & pure HomeReorderLogic (multi-page icons + widgets)
-│   └── LauncherBackupManager.kt        # ZIP export/import serialization & wallpaper/widget restore
+│   ├── HomeLayoutEditor.kt             # Drag state, HotseatLogic & pure HomeReorderLogic (grid snapping, multi-page icons/folders/widgets)
+│   └── LauncherBackupManager.kt        # ZIP export/import serialization, Lawnchair SQLite/XML parser & wallpaper/widget restore
 └── ui/
     ├── fold/
     │   ├── BackupRestoreScreen.kt      # Selective backup/restore UI
     │   ├── FoldableSettingsSheet.kt    # Foldable layout screen & animated option pickers
-    │   ├── FoldPreview.kt              # Animated cover ↔ unfolded option cards
-    │   ├── HomeHeroWidgets.kt          # Clock/Battery pill card, Media/Shortcuts card & search intents
-    │   ├── LawnchairAppDrawer.kt       # Searchable fast drawer with A–Z rail & drag-to-home
-    │   ├── LawnchairHomeComponents.kt  # Workspace pager, UnfoldedSplitPane, QSB, Dock & drag overlay
-    │   ├── LawnchairSettingsScreen.kt  # Searchable multi-pane settings hub
+    │   ├── FoldPreview.kt              # Draw-phase animated cover ↔ unfolded option cards
+    │   ├── HomeItemEditors.kt          # Themed EditAppIconDialog & EditFolderDialog
+    │   ├── LawnchairAppDrawer.kt       # High-FPS searchable drawer with drag-to-home & custom surface styling
+    │   ├── LawnchairHomeComponents.kt  # Workspace pager, UnfoldedSplitPane, silhouettes, edge haptics, QSB, Dock, themed menus & folder popup
+    │   ├── LawnchairSettingsScreen.kt  # Searchable settings hub with M3 Expressive / Shared-Axis transitions & About section
     │   ├── WelcomeOnboardingScreen.kt  # First-run setup wizard
-    │   └── WidgetPickerSheet.kt        # System AppWidget picker & draggable hosted widget cards
+    │   └── WidgetPickerSheet.kt        # Async Widget Drawer, LauncherAppWidgetHostView & full-pane WidgetResizeOverlay
     └── theme/
         ├── Color.kt
-        ├── ExpressiveTheme.kt          # Liquid Glass / Expressive / Lite tokens & specular shaders
+        ├── ExpressiveTheme.kt          # Liquid Glass / Expressive / Lite tokens, accent palettes, color styles & specular shaders
         ├── Theme.kt
         └── Type.kt
 ```
@@ -223,20 +231,21 @@ app/src/main/java/com/example/motofoldcher/
 
 - **Package / Namespace**: `com.rafyvitto.MotoFoldcher`
 - **SDK**: `minSdk = 29` (Android 10), `compileSdk = 35`, `targetSdk = 35`
-- **Toolchain**: AGP `9.5.3`, Kotlin `2.2.10`, Java `17`, Jetpack Compose BOM `2024.11.00`
+- **Toolchain**: AGP `9.3.1`, Kotlin `2.3.21`, Java `17`, Jetpack Compose BOM `2024.11.00`
 
-### Build Debug APK & Run Unit Tests
+### Build Debug / Release APK & Run Unit Tests
 From the project root:
 
 ```bash
-./gradlew :app:assembleDebug :app:testDebugUnitTest
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
 On Windows PowerShell:
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
+.\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
-- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): covers dock slot merging, page pair ordering, transition styles, `PinnedWidgetEntry` encoding, `.lawnchair` backup round-trips, multi-page drag reordering, search bar enums, and icon pack preference serialization.
+- Signed R8 Release APK output: `app/build/outputs/apk/release/app-release.apk` (requires local `release.properties` + `release.keystore`, excluded from git)
+- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **27 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips, multi-page drag reordering, widget grid snapping, custom icon maps, and all animation/theme enums.

@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to **MotoFoldcher** are documented in this file.
+
+## [v1.0.0] - 2026-12-13
+
+First signed release build of **MotoFoldcher** — a pure Jetpack Compose Android launcher combining Lawnchair-style customization, Expressive / Liquid Glass / Material You Lite design systems, and first-class foldable support.
+
+### Highlights & New Features
+- **First-Class Foldable & Adaptive Device Support**
+  - Dual-pane unfolded layouts (**Two pages**, **Expand**, **Same as cover**, **Independent**), opening/reading page order, **Merge / Same / Side** dock modes, foldable drawer layouts, real-time hinge-angle tracking, and synchronized unfold transitions (**Window**, **Light wave**, **Open book**, **Simple**).
+  - Full clamshell aspect-ratio conformance for tall flip devices (e.g. Samsung Galaxy Z Flip 5) so they stay cleanly single-pane without false tablet switching.
+  - Automatic hardware detection hides foldable-only setup steps and settings on non-foldable candybar devices.
+- **Three Launcher Design Systems & Deep Theming**
+  - Switch between **Liquid Glass** (adjustable frost opacity + specular corner rim highlights), **Material 3 Expressive** (bold headlines, tonal accent chrome, spring physics), and **Material You Lite** (crisp `16dp` uniform corners, zero blur/shadows).
+  - **10 Accent Color presets** + **6 Color Styles** (**Tonal Spot**, **Vibrant**, **Expressive**, **Soft Pastel**, **Monochrome**, **Pitch Black AMOLED**), plus custom surface style, color tint, and opacity controls for both the **Dock** and **App Drawer**.
+  - Design-system-aware styling unified across Home options popups, icon & folder context menus, open folder windows, and Edit Icon / Edit Folder dialogs.
+- **Home Screen Icons, Folders & Interactive Widgets**
+  - **Edit Home Icons**: Long-press any Home, Dock, or Folder icon → **Edit icon** to rename its label or pick an alternate icon from any installed icon pack APK.
+  - **Home Screen Folders**: Long-press context menu (**Edit folder**, **Move to next/previous page**, **Remove folder**), full **Edit folder** dialog, edge-to-edge folder backdrop scrim, and selectable **Paginated pages** (horizontal swipe + pill page indicators) or **Vertical scrolling** folder window layout.
+  - **Interactive Drag, Drop & Grid Snapping**: Live finger-following grid-snapped placement silhouettes for folders, icons, and widgets with spring animations (`animateItem`), haptic ticks, top **Remove** drop target bar, `+ New Page` drop zone, and non-cancellable edge auto-flip.
+  - **Lawnchair 16-dev Widget Experience**: Async **Widget Drawer** with direct long-press drag-to-home, full-pane unclipped 4-edge **WidgetResizeOverlay** with generous `46dp` handle hit zones, in-widget **Edit** button for reconfigurable widgets, and corner radius / padding / backdrop controls.
+  - **Lawnchair 16-dev Home Options Popup**: Floating context menu anchored directly at the long-pressed empty spot on Home with customizable shortcuts.
+- **Animations, Gestures & Haptics**
+  - **Page Swipe Animations**: Default Slide, Zoom Out, Expressive Float, Crossfade, Carousel Tilt, and Card Stack.
+  - **Folder Opening Animations**: Spring Zoom, Fluid Expand, Glide Up, Soft Fade, and Instant.
+  - **Long-Press Popup Menu Animations**: Spring Pop, Glide Reveal, Soft Fade, and Instant.
+  - **App Opening Animations**: System default, Icon Zoom (clip-reveal from tapped icon), Slide Up, Crossfade, and Horizontal Glide.
+  - **Settings Transitions**: Smooth Material 3 Expressive open/close and Shared-Axis X/Y sub-screen navigation transitions.
+  - **Home Side-Edge Vibration**: Crisp haptic bump when reaching the first or last home screen page.
+  - **Full Gesture Suite**: Customizable Swipe Up, Swipe Down, Double-Tap, Home Button actions, swipe-up anywhere, gesture sensitivity, and split-screen **App Pair**.
+- **Search Bar, App Drawer, Backup & About**
+  - **Lawnchair QSB**: Google Search (Material You & Classic Google looks), DuckDuckGo, and Launcher Search with working Gemini Voice Assistant and Google Lens shortcuts.
+  - **Live App Drawer Updates**: `LauncherApps.Callback` + `onResume` refresh automatically adds newly installed apps and invalidates updated icons immediately.
+  - **Full `.lawnchair` Backup & Restore**: Create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, widgets, and wallpaper.
+  - **About & Credits**: Built-in About page with GitHub profile avatar, repository link, and upstream credits.
+
+### Key Bug Fixes & Performance Optimizations
+- Eliminated widget overlaps on unfolded dual-pane screens, fixed cover-screen vertical row height clamping, unlocked full-grid widget vertical resizing, and blocked App Drawer swipe-up / grid scrolling while resizing widgets.
+- Rewrote `LauncherAppWidgetHostView` touch handling with raw screen coordinates in `dispatchTouchEvent` and `requestDisallowInterceptTouchEvent` cancellation so swiping pages or scrolling inside widgets (NPR, Gmail, Outlook) never triggers false widget long-presses.
+- Fixed `DragEdgeAutoFlip` mid-scroll `HorizontalPager` freeze using `NonCancellable` atomic page transitions.
+- Locked `WallpaperManager` alignment dead-center `(0.5f, 0.5f)` across pages with Android 11+ zoom-out reset.
+- Optimized to steady 60–120 FPS via O(1) pre-warmed `AppIconCache`, Draw-phase fold preview & swipe animations, and R8 minification + resource shrinking (`~3.47 MB` signed release APK).
+- Verified with **27 passing unit tests** (`FoldableLogicTest`).
