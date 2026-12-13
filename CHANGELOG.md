@@ -2,6 +2,30 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.2.0] - 2026-12-13
+
+Brings signature **Lawnchair 16-dev** Home screen interactions, real Android App Shortcuts, spring-loaded drag workspace animations, and anchored folder morphing.
+
+### New Features & Lawnchair 16-dev Animations
+- **Pure GPU Spring-Loaded Drag Zoom-Out & Adjacent Page Peeks**:
+  - Dragging any icon, folder, or widget smoothly zooms the workspace out (`0.87f`) strictly in the GPU Draw phase (`graphicsLayer`, `clip = false`) with zero per-frame layout passes or widget squishing, revealing adjacent Home pages peeking cleanly on the left & right edges with a smooth fading frosted page card and horizontal rounded-rectangle row slot guides (`DragRowSlotGuides`).
+  - Gentle downward `translationY` shift while dragging keeps top widgets cleanly clear of the top action bar.
+- **Dual Outlined Top Drop Target Pills (`× Remove` & `⚙ Widget settings`)**:
+  - Upgraded the top drop target bar to Lawnchair 16-dev's dark frosted outlined pills — showing **`× Remove`** on the left and **`⚙ Widget settings`** on the right when dragging a configurable widget (releasing on `Widget settings` launches its widget configuration screen directly).
+- **Modular 3-Tier App Long-Press Menu with Real Android App Shortcuts**:
+  - **Tier 1 (Top Quick-Action Row)**: Compact horizontal pill icons for **App info**, **Uninstall**, **Customize** (edit icon & label), and **Open in store** (Play Store / Galaxy Store deep link).
+  - **Tier 2 (Contextual Actions)**: **Widgets** (opens the Widget Picker pre-filtered and auto-expanded directly to that app's widgets), **Pin / Unpin dock**, **Add / Remove Home**, and **Hide from drawer**.
+  - **Tier 3 (Real Android App Shortcuts)**: Dynamically loads up to 4 manifest & dynamic shortcuts via `LauncherApps.getShortcuts` (e.g., *New tab*, *Open dial pad*, *Open contacts*, *Open favorites*) with circular shortcut icons.
+- **Crisp Lawnchair 16-dev Widget Resize Frame**:
+  - Refined `WidgetResizeOverlay` with a crisp white rounded border, 4 solid white circular edge handles centered on the frame border, and a rounded-square **Edit pencil FAB** tucked inside the bottom-right corner.
+- **Anchored In-Place 3×3 Folder Expansion with Bottom Title & Pill Page Dots**:
+  - Folder popups now anchor their `TransformOrigin` directly to the tapped folder's screen bounds so they morph smoothly out of the icon into a clean 3×3 grid, with the clickable **Folder Title at the bottom-left** alongside **elongated pill page indicator dots** and subtle edit/delete actions on the bottom-right.
+
+### Bug Fixes & Polish
+- Fixed negative spring overshoot crash (`Padding must be non-negative`) on drop and eliminated half-width widget squishing by removing animated `HorizontalPager.contentPadding` relayouts.
+- Fixed folder & icon drag silhouette misalignment by normalizing root finger coordinates into unscaled local grid space and matching `LazyVerticalGrid`'s exact `Arrangement.Bottom` row anchoring and spacing.
+- Verified with **28 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.1.0] - 2026-12-13
 
 Introduces the **One UI-style Persistent Taskbar (Experimental)** — a floating recents, dock, and in-app blurred App Drawer overlay that stays accessible across apps on foldables and large screens.
