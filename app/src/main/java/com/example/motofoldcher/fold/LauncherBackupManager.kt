@@ -220,6 +220,7 @@ object LauncherBackupManager {
         put("iconSizeDp", settings.iconSizeDp.toDouble())
         put("showLabels", settings.showLabels)
         put("dockPackages", JSONArray(settings.dockPackages))
+        put("unfoldedDockPackages", JSONArray(settings.unfoldedDockPackages))
         put("coverHomePackages", JSONArray(settings.coverHomePackages))
         put("unfoldedHomePackages", JSONArray(settings.unfoldedHomePackages))
         put("coverHomePages", JSONArray(settings.coverHomePages.map { JSONArray(it) }))
@@ -333,6 +334,7 @@ object LauncherBackupManager {
             iconSizeDp = json.optDouble("iconSizeDp", base.iconSizeDp.toDouble()).toFloat().coerceIn(40f, 68f),
             showLabels = json.optBoolean("showLabels", base.showLabels),
             dockPackages = readDockSlots("dockPackages", base.dockPackages),
+            unfoldedDockPackages = readDockSlots("unfoldedDockPackages", readDockSlots("dockPackages", base.unfoldedDockPackages)),
             coverHomePages = readPages("coverHomePages", "coverHomePackages", base.coverHomePages),
             unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
             homeFolders = readFolders("homeFolders", base.homeFolders),

@@ -193,6 +193,20 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         if (remoteViews != null && !isContentBlank()) {
             hasRenderedContent = true
         }
+        // Compose's AndroidView does not always re-measure/re-layout when AppWidgetHostView
+        // dynamically swaps child RemoteViews asynchronously; force an immediate layout+redraw pass!
+        requestLayout()
+        invalidate()
+        post {
+            if (isAttachedToWindow && width > 0 && height > 0) {
+                measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+                )
+                layout(left, top, right, bottom)
+                invalidate()
+            }
+        }
     }
 
     fun isContentBlank(): Boolean {
@@ -442,13 +456,19 @@ class LauncherWidgetController(context: Context) {
         onProviderChangedCallback = { appWidgetId, newInfo ->
             mainHandler.post {
                 val cached = hostViewCache[appWidgetId]
-                val isBlank = cached == null ||
+                lastSentSizeCache.remove(appWidgetId)
+                val needsRecreate = cached == null ||
                     ((cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: (cached.childCount == 0)) ||
                     (newInfo != null && cached.appWidgetInfo?.provider != newInfo.provider)
-                if (isBlank) {
+                if (needsRecreate) {
                     val old = hostViewCache.remove(appWidgetId)
+                    (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
                     (old?.parent as? ViewGroup)?.removeView(old)
-                    lastSentSizeCache.remove(appWidgetId)
+                    bumpWidgetEpoch(appWidgetId)
+                } else if (newInfo != null) {
+                    runCatching { cached.setAppWidget(appWidgetId, newInfo) }
+                    cached.requestLayout()
+                    cached.invalidate()
                     bumpWidgetEpoch(appWidgetId)
                 }
             }
@@ -533,6 +553,10 @@ class LauncherWidgetController(context: Context) {
                 .getOrNull()
                 ?.let { Bundle(it) }
                 ?: Bundle()
+            existingOpts.putInt(
+                AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
+                AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+            )
             existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
             existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp)
             existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp)
@@ -544,6 +568,25 @@ class LauncherWidgetController(context: Context) {
                 )
             } else {
                 hostView.updateAppWidgetOptions(existingOpts)
+            }
+            hostView.requestLayout()
+            hostView.invalidate()
+        }
+    }
+
+    /**
+     * Re-verifies active widget listening and refreshes any blank or stale host views when
+     * returning to the Home screen (e.g. after unlocking or returning from another app).
+     */
+    fun onHostStart() {
+        startListening()
+        recoverBlankWidgetsIfNeeded()
+        // Trigger a gentle relayout/redraw pass on all mounted widget views so async RemoteViews
+        // updates delivered while the launcher was stopped paint immediately.
+        for ((_, view) in hostViewCache.entries) {
+            if (view.isAttachedToWindow) {
+                view.requestLayout()
+                view.invalidate()
             }
         }
     }
@@ -570,15 +613,16 @@ class LauncherWidgetController(context: Context) {
 
     fun invalidateWidgetAfterConfigure(appWidgetId: Int) {
         lastSentSizeCache.remove(appWidgetId)
-        val cached = hostViewCache[appWidgetId]
-        val isBlank = cached == null ||
-            ((cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: (cached.childCount == 0))
-        if (isBlank) {
-            val old = hostViewCache.remove(appWidgetId)
-            (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
-            (old?.parent as? ViewGroup)?.removeView(old)
-            bumpWidgetEpoch(appWidgetId)
+        // Always detach & recreate the AppWidgetHostView after configuration so Android's
+        // AppWidgetHost.createView() pulls the freshly saved RemoteViews from AppWidgetService
+        // even when the widget already had non-blank content prior to reconfiguration!
+        val old = hostViewCache.remove(appWidgetId)
+        (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+        (old?.parent as? ViewGroup)?.removeView(old)
+        if (!isListening) {
+            startListening()
         }
+        bumpWidgetEpoch(appWidgetId)
     }
 
     fun clearCache() {
@@ -1222,6 +1266,7 @@ fun WidgetResizeOverlay(
     allowResize: Boolean,
     dragHapticsEnabled: Boolean,
     isUnfoldedSplit: Boolean,
+    siblingRects: List<Rect> = emptyList(),
     onConfigureWidget: (Int) -> Unit,
     onMovePage: (Int) -> Unit,
     onSwapPane: () -> Unit,
@@ -1262,6 +1307,55 @@ fun WidgetResizeOverlay(
     val baseTop = (widgetOffsetYPx + halfPadPx).coerceIn(0f, paneHeightPx)
     val baseRight = (widgetOffsetXPx + widgetWidthPx - padPx).coerceIn(baseLeft + 24f, paneWidthPx)
     val baseBottom = (widgetOffsetYPx + widgetHeightPx - halfPadPx).coerceIn(baseTop + 24f, paneHeightPx)
+
+    // Non-overlapping collision bounds against neighboring widgets on the same page so resizing
+    // one widget NEVER sticks to or crushes the widget above, below, or beside it!
+    val siblingGapPx = with(density) { 8.dp.toPx() }
+    val rawTopEdge = widgetOffsetYPx.toFloat()
+    val rawBottomEdge = widgetOffsetYPx + widgetHeightPx
+    val rawLeftEdge = widgetOffsetXPx.toFloat()
+    val rawRightEdge = widgetOffsetXPx + widgetWidthPx
+
+    val minTopBoundPx = remember(siblingRects, rawLeftEdge, rawRightEdge, rawTopEdge, siblingGapPx, halfPadPx) {
+        var bound = 0f
+        for (sib in siblingRects) {
+            val overlapsX = sib.left < rawRightEdge - 4f && sib.right > rawLeftEdge + 4f
+            if (overlapsX && sib.bottom <= rawTopEdge + siblingGapPx + 12f) {
+                bound = maxOf(bound, sib.bottom + siblingGapPx + halfPadPx)
+            }
+        }
+        bound.coerceIn(0f, (baseBottom - minHeightPx).coerceAtLeast(0f))
+    }
+    val maxBottomBoundPx = remember(siblingRects, rawLeftEdge, rawRightEdge, rawBottomEdge, siblingGapPx, halfPadPx, paneHeightPx) {
+        var bound = paneHeightPx
+        for (sib in siblingRects) {
+            val overlapsX = sib.left < rawRightEdge - 4f && sib.right > rawLeftEdge + 4f
+            if (overlapsX && sib.top >= rawBottomEdge - siblingGapPx - 12f) {
+                bound = minOf(bound, sib.top - siblingGapPx - halfPadPx)
+            }
+        }
+        bound.coerceIn((baseTop + minHeightPx).coerceAtMost(paneHeightPx), paneHeightPx)
+    }
+    val minLeftBoundPx = remember(siblingRects, rawTopEdge, rawBottomEdge, rawLeftEdge, siblingGapPx, padPx) {
+        var bound = 0f
+        for (sib in siblingRects) {
+            val overlapsY = sib.top < rawBottomEdge - 4f && sib.bottom > rawTopEdge + 4f
+            if (overlapsY && sib.right <= rawLeftEdge + siblingGapPx + 12f) {
+                bound = maxOf(bound, sib.right + siblingGapPx + padPx)
+            }
+        }
+        bound.coerceIn(0f, (baseRight - minWidthPx).coerceAtLeast(0f))
+    }
+    val maxRightBoundPx = remember(siblingRects, rawTopEdge, rawBottomEdge, rawRightEdge, siblingGapPx, padPx, paneWidthPx) {
+        var bound = paneWidthPx
+        for (sib in siblingRects) {
+            val overlapsY = sib.top < rawBottomEdge - 4f && sib.bottom > rawTopEdge + 4f
+            if (overlapsY && sib.left >= rawRightEdge - siblingGapPx - 12f) {
+                bound = minOf(bound, sib.left - siblingGapPx - padPx)
+            }
+        }
+        bound.coerceIn((baseLeft + minWidthPx).coerceAtMost(paneWidthPx), paneWidthPx)
+    }
 
     var activeEdge by remember(entry.appWidgetId) { mutableStateOf<ResizeEdge?>(null) }
     var liveLeft by remember(entry.appWidgetId, baseLeft) { mutableFloatStateOf(baseLeft) }
@@ -1305,6 +1399,10 @@ fun WidgetResizeOverlay(
                 baseTop,
                 baseRight,
                 baseBottom,
+                minTopBoundPx,
+                maxBottomBoundPx,
+                minLeftBoundPx,
+                maxRightBoundPx,
                 paneWidthPx,
                 paneHeightPx,
                 cellWidthPx,
@@ -1400,36 +1498,48 @@ fun WidgetResizeOverlay(
 
                         when (hitEdge) {
                             ResizeEdge.TOP -> {
-                                val nextTop = (baseTop + dy).coerceIn(0f, (baseBottom - minHeightPx).coerceAtLeast(0f))
+                                val maxAllowedTopRows = ((baseBottom - minTopBoundPx + halfPadPx) / cellHeightPx)
+                                    .toInt()
+                                    .coerceIn(minRows, safeMaxRows)
+                                val nextTop = (baseTop + dy).coerceIn(minTopBoundPx, (baseBottom - minHeightPx).coerceAtLeast(minTopBoundPx))
                                 liveTop = nextTop
-                                val snapped = ((baseBottom - nextTop) / cellHeightPx).roundToInt().coerceIn(minRows, safeMaxRows)
+                                val snapped = ((baseBottom - nextTop) / cellHeightPx).roundToInt().coerceIn(minRows, maxAllowedTopRows)
                                 if (snapped != previewRows) {
                                     previewRows = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                             ResizeEdge.BOTTOM -> {
-                                val nextBottom = (baseBottom + dy).coerceIn((baseTop + minHeightPx).coerceAtMost(paneHeightPx), paneHeightPx)
+                                val maxAllowedBottomRows = ((maxBottomBoundPx - baseTop + halfPadPx) / cellHeightPx)
+                                    .toInt()
+                                    .coerceIn(minRows, safeMaxRows)
+                                val nextBottom = (baseBottom + dy).coerceIn((baseTop + minHeightPx).coerceAtMost(maxBottomBoundPx), maxBottomBoundPx)
                                 liveBottom = nextBottom
-                                val snapped = ((nextBottom - baseTop) / cellHeightPx).roundToInt().coerceIn(minRows, safeMaxRows)
+                                val snapped = ((nextBottom - baseTop) / cellHeightPx).roundToInt().coerceIn(minRows, maxAllowedBottomRows)
                                 if (snapped != previewRows) {
                                     previewRows = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                             ResizeEdge.LEFT -> {
-                                val nextLeft = (baseLeft + dx).coerceIn(0f, (baseRight - minWidthPx).coerceAtLeast(0f))
+                                val maxAllowedLeftCols = ((baseRight - minLeftBoundPx + padPx) / cellWidthPx)
+                                    .toInt()
+                                    .coerceIn(minCols, safeMaxCols)
+                                val nextLeft = (baseLeft + dx).coerceIn(minLeftBoundPx, (baseRight - minWidthPx).coerceAtLeast(minLeftBoundPx))
                                 liveLeft = nextLeft
-                                val snapped = ((baseRight - nextLeft) / cellWidthPx).roundToInt().coerceIn(minCols, safeMaxCols)
+                                val snapped = ((baseRight - nextLeft) / cellWidthPx).roundToInt().coerceIn(minCols, maxAllowedLeftCols)
                                 if (snapped != previewCols) {
                                     previewCols = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                             ResizeEdge.RIGHT -> {
-                                val nextRight = (baseRight + dx).coerceIn((baseLeft + minWidthPx).coerceAtMost(paneWidthPx), paneWidthPx)
+                                val maxAllowedRightCols = ((maxRightBoundPx - baseLeft + padPx) / cellWidthPx)
+                                    .toInt()
+                                    .coerceIn(minCols, safeMaxCols)
+                                val nextRight = (baseRight + dx).coerceIn((baseLeft + minWidthPx).coerceAtMost(maxRightBoundPx), maxRightBoundPx)
                                 liveRight = nextRight
-                                val snapped = ((nextRight - baseLeft) / cellWidthPx).roundToInt().coerceIn(minCols, safeMaxCols)
+                                val snapped = ((nextRight - baseLeft) / cellWidthPx).roundToInt().coerceIn(minCols, maxAllowedRightCols)
                                 if (snapped != previewCols) {
                                     previewCols = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1448,18 +1558,18 @@ fun WidgetResizeOverlay(
                     val maxOffX = (paneWidthPx - finalWidthPx).coerceAtLeast(0f)
                     val maxOffY = (paneHeightPx - finalHeightPx).coerceAtLeast(0f)
 
-                    val rawNewOffX = when (hitEdge) {
-                        ResizeEdge.LEFT -> if (maxOffX > 1f) ((liveLeft - padPx) / maxOffX).coerceIn(0f, 1f) else 0f
-                        else -> entry.offsetXFraction
+                    // Always anchor the opposite edge accurately so resizing BOTTOM never shifts TOP
+                    // upward into a widget above, and resizing RIGHT never shifts LEFT sideways!
+                    val anchoredLeftPx = when (hitEdge) {
+                        ResizeEdge.LEFT -> (rawRightEdge - finalWidthPx).coerceIn(0f, maxOffX)
+                        else -> rawLeftEdge.coerceIn(0f, maxOffX)
                     }
-                    val rawNewOffY = when (hitEdge) {
-                        ResizeEdge.TOP -> if (maxOffY > 1f) ((liveTop - halfPadPx) / maxOffY).coerceIn(0f, 1f) else 0f
-                        else -> if (entry.offsetYFraction < 0f) {
-                            if (maxOffY > 1f) (widgetOffsetYPx / maxOffY).coerceIn(0f, 1f) else 0f
-                        } else {
-                            entry.offsetYFraction
-                        }
+                    val anchoredTopPx = when (hitEdge) {
+                        ResizeEdge.TOP -> (rawBottomEdge - finalHeightPx).coerceIn(0f, maxOffY)
+                        else -> rawTopEdge.coerceIn(0f, maxOffY)
                     }
+                    val rawNewOffX = if (maxOffX > 1f) (anchoredLeftPx / maxOffX).coerceIn(0f, 1f) else 0f
+                    val rawNewOffY = if (maxOffY > 1f) (anchoredTopPx / maxOffY).coerceIn(0f, 1f) else 0f
                     val (snappedX, snappedY) = HomeReorderLogic.snapWidgetFractionsToGrid(
                         rawXFraction = rawNewOffX,
                         rawYFraction = rawNewOffY,
@@ -1475,8 +1585,8 @@ fun WidgetResizeOverlay(
                             finalCols,
                             finalRows,
                             finalHeightDp,
-                            if (hitEdge == ResizeEdge.LEFT) snappedX else null,
-                            if (hitEdge == ResizeEdge.TOP) snappedY else null,
+                            snappedX,
+                            snappedY,
                         )
                     }
                 }

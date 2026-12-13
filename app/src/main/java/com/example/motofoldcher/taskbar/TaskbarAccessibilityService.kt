@@ -38,6 +38,15 @@ class TaskbarAccessibilityService : AccessibilityService() {
             "android",
         )
 
+        private val KEYGUARD_CLASS_KEYWORDS = listOf(
+            "Keyguard",
+            "LockScreen",
+            "Bouncer",
+            "StatusBarKeyguard",
+            "Doze",
+            "AOD",
+        )
+
         private val TRANSIENT_WINDOW_CLASS_KEYWORDS = listOf(
             "Toast",
             "PopupWindow",
@@ -77,14 +86,29 @@ class TaskbarAccessibilityService : AccessibilityService() {
         if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString().orEmpty()
         val cls = event.className?.toString().orEmpty()
+
+        // Always re-evaluate Keyguard / AOD / display state BEFORE filtering system packages so
+        // Samsung One UI Lock Screen & AOD windows immediately hide TYPE_ACCESSIBILITY_OVERLAY!
+        overlayHost?.refreshLockState()
+        if (pkg == "com.samsung.android.app.aodservice" ||
+            (pkg == "com.android.systemui" && KEYGUARD_CLASS_KEYWORDS.any { cls.contains(it, ignoreCase = true) })
+        ) {
+            overlayHost?.onKeyguardWindowDetected()
+            return
+        }
+
+        // Detect MotoFoldcher's Home screen directly when MainActivity comes to front (e.g. Home
+        // gesture or unfolding onto inner Home), while ignoring our own overlay/dialog windows.
+        if (pkg == packageName) {
+            if (cls.contains("MainActivity", ignoreCase = true)) {
+                LauncherForegroundTracker.setLauncherForeground(true)
+            }
+            return
+        }
+
         if (pkg.isBlank() || pkg in IGNORED_PACKAGES) return
         if (TRANSIENT_WINDOW_CLASS_KEYWORDS.any { cls.contains(it, ignoreCase = true) }) return
 
-        // MotoFoldcher Home visibility is tracked deterministically by MainActivity onResume/onPause;
-        // ignore our own overlay/dialog window events here so they never fight MainActivity.
-        if (pkg == packageName) return
-
-        overlayHost?.refreshLockState()
         overlayHost?.refreshDisplayMetrics()
         overlayHost?.refreshNavigationMode()
 
@@ -95,6 +119,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
             LauncherForegroundTracker.setExternalHomeLauncherForeground(true)
         } else {
             LauncherForegroundTracker.setExternalHomeLauncherForeground(false)
+            LauncherForegroundTracker.setLauncherForeground(false)
             LauncherForegroundTracker.recordRealtimeRecentPackage(pkg)
         }
     }

@@ -236,7 +236,7 @@ fun LawnchairAppDrawer(
             settings = settings,
             expressiveColor = if (spec.accentChrome) accent.field else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = if (spec.accentChrome) accent.onField else MaterialTheme.colorScheme.onSurface,
-            alphaOverride = if (spec.glass) (settings.glassOpacity + 0.25f).coerceAtMost(0.92f) else 0.98f,
+            alphaOverride = if (spec.isTranslucent) (settings.glassOpacity + 0.25f).coerceAtMost(0.92f) else 0.98f,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
@@ -347,6 +347,8 @@ fun LawnchairAppDrawer(
                 drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.35f, 1f))
             spec.glass ->
                 drawerBaseColor.copy(alpha = (settings.glassOpacity + 0.42f).coerceIn(0.55f, 0.92f))
+            spec.frosted ->
+                drawerBaseColor.copy(alpha = (settings.glassOpacity + 0.36f).coerceIn(0.50f, 0.90f))
             spec.accentChrome ->
                 drawerBaseColor.copy(alpha = settings.drawerBackgroundAlpha.coerceIn(0.45f, 0.98f))
             else ->

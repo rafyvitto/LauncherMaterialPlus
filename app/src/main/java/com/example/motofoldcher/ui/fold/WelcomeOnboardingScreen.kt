@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BlurLinear
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
@@ -509,6 +510,7 @@ private fun WelcomeStyleStep(
     val activeStyleTitle = when (settings.launcherStyle) {
         LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
         LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
+        LauncherStyle.FROSTED_GLASS -> "Frosted Glass"
         LauncherStyle.LITE -> "Material You Lite"
     }
 
@@ -532,10 +534,10 @@ private fun WelcomeStyleStep(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
-                            Icons.Default.BlurOn
-                        } else {
-                            Icons.Default.Palette
+                        imageVector = when (settings.launcherStyle) {
+                            LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+                            LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
+                            else -> Icons.Default.Palette
                         },
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
@@ -564,11 +566,13 @@ private fun WelcomeStyleStep(
         val icon = when (style) {
             LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
             LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+            LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
             LauncherStyle.LITE -> Icons.Default.Bolt
         }
         val title = when (style) {
             LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
             LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
+            LauncherStyle.FROSTED_GLASS -> "Frosted Glass"
             LauncherStyle.LITE -> "Material You Lite"
         }
         WelcomeOptionCard(

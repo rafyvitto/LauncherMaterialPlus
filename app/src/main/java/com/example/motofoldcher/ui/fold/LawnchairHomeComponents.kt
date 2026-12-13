@@ -194,6 +194,7 @@ import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
@@ -391,6 +392,7 @@ fun LawnchairQsbBar(
     onOpenSearch: () -> Unit,
     onLaunchAppPair: () -> Unit,
     modifier: Modifier = Modifier,
+    isCompactCover: Boolean = false,
     onOpenSearchSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -401,10 +403,10 @@ fun LawnchairQsbBar(
 
     val barShape = when (settings.searchBarCornerStyle) {
         SearchBarCornerStyle.PILL -> CircleShape
-        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(20.dp)
+        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(if (isCompactCover) 24.dp else 20.dp)
         SearchBarCornerStyle.GLASS -> CircleShape
     }
-    val useGlassBar = !isClassicGoogle && (settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS || spec.glass)
+    val useGlassBar = !isClassicGoogle && (settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS || spec.isTranslucent)
     val fieldColor = when {
         isClassicGoogle -> if (isDarkSurface) Color(0xFF303134) else Color.White
         spec.accentChrome -> accent.field
@@ -422,9 +424,11 @@ fun LawnchairQsbBar(
         SearchBarProvider.APP_SEARCH -> "Search apps"
     }
 
+    // Match the sleek compact outer-screen floating pill width & height with the outer Dock
     val barModifier = modifier
         .fillMaxWidth()
-        .height(52.dp)
+        .padding(horizontal = if (isCompactCover) 6.dp else 0.dp)
+        .height(if (isCompactCover) 48.dp else 52.dp)
         .clip(barShape)
         .combinedClickable(
             onClick = {
@@ -2023,7 +2027,7 @@ private fun FreeWidgetLayer(
     val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 720)
     val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 16f)
     val widgetPadPx = with(density) { widgetPadDp.dp.toPx() }
-    val gapPx = with(density) { 6.dp.toPx() }
+    val gapPx = with(density) { 8.dp.toPx() }
     val minWidgetHeightPx = with(density) { 76.dp.toPx() }
 
     data class PlacedWidget(
@@ -2074,13 +2078,14 @@ private fun FreeWidgetLayer(
 
         val result = ArrayList<PlacedWidget>(raw.size)
         for ((_, _, candidate) in raw) {
-            val isResizingThis = resizingWidgetId == candidate.entry.appWidgetId
             val cLeft = candidate.offsetXPx.toFloat()
             val cRight = cLeft + candidate.widthPx
             var y = candidate.offsetYPx.toFloat()
-            var h = candidate.heightPx
+            // Always preserve each widget's own committed height so resizing a widget above NEVER
+            // crushes or shrinks the widget below!
+            val h = candidate.heightPx.coerceAtMost(paneHeightPx.coerceAtLeast(minWidgetHeightPx))
 
-            // Resolve vertical overlap with any already-placed widget sharing horizontal columns
+            // Keep clean vertical spacing from already-placed widgets sharing horizontal columns
             if (paneHeightPx > 80f) {
                 var minAllowedY = 0f
                 for (prev in result) {
@@ -2098,19 +2103,14 @@ private fun FreeWidgetLayer(
                     y = minAllowedY
                 }
                 if (y + h > paneHeightPx) {
-                    val available = (paneHeightPx - y).coerceAtLeast(minWidgetHeightPx)
-                    h = available.coerceAtMost(h)
-                    if (y + h > paneHeightPx) {
-                        y = (paneHeightPx - h).coerceAtLeast(0f)
-                    }
+                    y = (paneHeightPx - h).coerceAtLeast(0f)
                 }
             }
-            val allowedHeightDp = with(density) { (h - widgetPadPx).coerceAtLeast(72f).toDp().value }.roundToInt()
             result.add(
                 candidate.copy(
                     offsetYPx = y.roundToInt().coerceAtLeast(0),
                     heightPx = h,
-                    maxAllowedHeightDp = allowedHeightDp.coerceIn(72, maxCommittedHeightDp),
+                    maxAllowedHeightDp = maxCommittedHeightDp,
                 ),
             )
         }
@@ -2203,6 +2203,18 @@ private fun FreeWidgetLayer(
             placedWidgets.firstOrNull { it.entry.appWidgetId == targetId }
         }
         if (resizingPlaced != null && paneWidthPx > 20f && paneHeightPx > 20f) {
+            val siblingRects = remember(placedWidgets, resizingPlaced.entry.appWidgetId) {
+                placedWidgets
+                    .filter { it.entry.appWidgetId != resizingPlaced.entry.appWidgetId }
+                    .map { sib ->
+                        Rect(
+                            left = sib.offsetXPx.toFloat(),
+                            top = sib.offsetYPx.toFloat(),
+                            right = sib.offsetXPx + sib.widthPx,
+                            bottom = sib.offsetYPx + sib.heightPx,
+                        )
+                    }
+            }
             WidgetResizeOverlay(
                 entry = resizingPlaced.entry,
                 controller = widgetController,
@@ -2221,6 +2233,7 @@ private fun FreeWidgetLayer(
                 allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                 dragHapticsEnabled = settings.dragHapticsEnabled,
                 isUnfoldedSplit = isUnfoldedSplit,
+                siblingRects = siblingRects,
                 onConfigureWidget = onConfigureWidget,
                 onMovePage = { delta -> onMoveWidgetPage(resizingPlaced.entry.appWidgetId, delta) },
                 onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(resizingPlaced.entry.appWidgetId) },
@@ -2966,20 +2979,26 @@ fun LawnchairDock(
         Modifier
     }
 
-    val dockShape = RoundedCornerShape(spec.dockRadius)
+    val isCompactCover = !screenState.isLargeScreen
+    val isDarkDockSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dockShape = RoundedCornerShape(if (isCompactCover) 28.dp else spec.dockRadius)
     val isDockDropHovered = isDraggingApp && dragState.hoveredOverDock
 
     val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
         settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE
     val showDockPanel = settings.dockSurfaceStyle != SurfaceStyleOption.TRANSPARENT &&
-        (settings.showDockBackground || hasCustomDockStyle)
+        (settings.showDockBackground || hasCustomDockStyle || spec.frosted)
 
-    val defaultDockBase = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer
+    val defaultDockBase = when {
+        spec.frosted -> if (isDarkDockSurface) Color(0xFF282E3A) else Color(0xFFF2F5FB)
+        spec.accentChrome -> accent.panel
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
     val dockBaseColor = resolveCustomSurfaceColor(settings.dockBackgroundColor, fallback = defaultDockBase)
     val dockResolvedColor = when (settings.dockSurfaceStyle) {
         SurfaceStyleOption.MATCH_THEME -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.25f, 1f))
         SurfaceStyleOption.SOLID -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.82f, 1f))
-        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.24f, 0.96f))
+        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.32f, 0.86f))
         SurfaceStyleOption.TRANSPARENT -> Color.Transparent
     }
     val dockContentColor = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE) {
@@ -2992,15 +3011,25 @@ fun LawnchairDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .padding(vertical = 6.dp, horizontal = 6.dp),
+                .heightIn(min = if (isCompactCover) 60.dp else 68.dp)
+                .padding(
+                    vertical = if (isCompactCover) 5.dp else 6.dp,
+                    horizontal = if (isCompactCover) 10.dp else 6.dp,
+                ),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val totalSlots = orderedSlots.size.coerceAtLeast(1)
-            val dockIconSizeDp = settings.iconSizeDp
-                .coerceAtMost(((screenState.screenWidthDp - 40f) / totalSlots) - 10f)
-                .coerceAtLeast(36f)
+            val dockIconSizeDp = if (isCompactCover) {
+                settings.iconSizeDp
+                    .coerceAtMost(46f)
+                    .coerceAtMost(((screenState.screenWidthDp - 64f) / totalSlots) - 8f)
+                    .coerceAtLeast(34f)
+            } else {
+                settings.iconSizeDp
+                    .coerceAtMost(((screenState.screenWidthDp - 40f) / totalSlots) - 10f)
+                    .coerceAtLeast(36f)
+            }
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
 
             orderedSlots.forEachIndexed { visualIdx, (rank, pkg) ->
@@ -3012,7 +3041,7 @@ fun LawnchairDock(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = (settings.iconSizeDp + 10f).dp)
+                        .heightIn(min = (dockIconSizeDp + 8f).dp)
                         .onGloballyPositioned { coords ->
                             val rect = coords.boundsInRoot()
                             dragState.dockSlotBounds[rank] = rect
@@ -3127,6 +3156,7 @@ fun LawnchairDock(
     Box(
         modifier = dockModifier
             .fillMaxWidth()
+            .padding(horizontal = if (isCompactCover) 6.dp else 0.dp)
             .onGloballyPositioned { coords ->
                 dragState.dockContainerBounds = coords.boundsInRoot()
             }
@@ -3162,10 +3192,15 @@ fun LawnchairDock(
                         shape = dockShape,
                         color = dockResolvedColor,
                         contentColor = dockContentColor,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .glassEdge(dockShape, enabled = true, strength = 0.85f, rimAlpha = 0.28f),
+                            .clip(dockShape)
+                            .frostedVeil(
+                                shape = dockShape,
+                                enabled = true,
+                                dark = isDarkDockSurface,
+                                sheenStrength = settings.glassHighlightStrength,
+                            ),
                     ) {
                         content()
                     }
@@ -3187,10 +3222,11 @@ fun LawnchairDock(
                         settings = settings,
                         expressiveColor = dockBaseColor,
                         contentColor = dockContentColor,
-                        alphaOverride = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE || settings.dockBackgroundAlpha < 0.99f) {
-                            settings.dockBackgroundAlpha
-                        } else {
-                            null
+                        alphaOverride = when {
+                            settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE -> settings.dockBackgroundAlpha
+                            spec.frosted -> (settings.glassOpacity + 0.16f).coerceIn(0.36f, 0.78f)
+                            settings.dockBackgroundAlpha < 0.99f -> settings.dockBackgroundAlpha
+                            else -> null
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -4846,7 +4882,7 @@ fun AppContextDropdown(
 ) {
     val context = LocalContext.current
     val openAppWidgets = LocalOpenAppWidgets.current
-    val isPinnedDock = settings.dockPackages.contains(app.packageName)
+    val isPinnedDock = settings.dockSlotsForScreen(isUnfoldedContext).contains(app.packageName)
     val isPinnedHome = if (isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
         settings.unfoldedHomePackages.contains(app.packageName)
     } else {

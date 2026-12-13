@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            LauncherForegroundTracker.setLauncherForeground(true)
             homeReturnSignal++
             wallpaperSyncSignal++
         }
@@ -198,8 +199,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        LauncherForegroundTracker.setLauncherForeground(true)
         if (::widgetController.isInitialized) {
-            widgetController.recoverBlankWidgetsIfNeeded()
+            widgetController.onHostStart()
         }
     }
 
@@ -210,14 +212,15 @@ class MainActivity : ComponentActivity() {
         wallpaperSyncSignal++
     }
 
-    override fun onPause() {
+    override fun onStop() {
         LauncherForegroundTracker.setLauncherForeground(false)
-        super.onPause()
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            LauncherForegroundTracker.setLauncherForeground(true)
             wallpaperSyncSignal++
         }
     }
@@ -234,13 +237,15 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CODE_CONFIGURE_WIDGET && resultCode == RESULT_OK) {
+        if (requestCode == REQUEST_CODE_CONFIGURE_WIDGET) {
+            // Refresh regardless of RESULT_OK vs RESULT_CANCELED because many third-party and OEM
+            // widgets save their configuration and exit via Back/RESULT_CANCELED.
             if (configuringWidgetId > 0 && ::widgetController.isInitialized) {
                 widgetController.invalidateWidgetAfterConfigure(configuringWidgetId)
             }
             widgetConfigVersion++
+            configuringWidgetId = -1
         }
-        configuringWidgetId = -1
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -271,6 +276,17 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(settings.taskbarEnabled, wallpaperSyncSignal) {
                 PersistentTaskbarController.syncServiceState(context, settings)
+            }
+
+            // Ensure users who already had INDEPENDENT selected before this update get a one-time
+            // snapshot of independent unfolded pages, dock, and folders cleanly initialized.
+            LaunchedEffect(settings.homeLayout, settings.independentInitialized) {
+                if (settings.homeLayout == FoldHomeLayout.INDEPENDENT && !settings.independentInitialized) {
+                    context.updateLauncherSettings(
+                        current = settings,
+                        transform = { cur -> cur.withHomeLayout(FoldHomeLayout.INDEPENDENT) },
+                    )
+                }
             }
 
             // Pre-warm ONLY the user's active icon pack & monochrome mode off-thread in parallel!
@@ -610,28 +626,39 @@ fun ExpressiveFoldableHome(
 
     val toggleDockPin: (String) -> Unit = { pkg ->
         val curSnap = latestSettings
+        val inUnfolded = latestScreenState.isLargeScreen
         if (!curSnap.lockDesktop) {
+            val useUnfoldedDock = inUnfolded && curSnap.homeLayout == FoldHomeLayout.INDEPENDENT
             val coverSlots = curSnap.coverDockSlots.coerceIn(3, 5)
-            val visibleSlots = if (screenState.isLargeScreen && curSnap.dockMode != FoldDockMode.SAME) {
+            val visibleSlots = if (inUnfolded && curSnap.dockMode != FoldDockMode.SAME) {
                 (coverSlots + 3).coerceAtMost(8)
             } else {
                 coverSlots
             }
-            val removing = curSnap.dockPackages.contains(pkg)
+            val currentDock = curSnap.dockSlotsForScreen(inUnfolded)
+            val removing = currentDock.contains(pkg)
             scope.launch {
                 context.updateLauncherSettings(
                     current = latestSettings,
                     transform = { cur ->
+                        val activeSlots = cur.dockSlotsForScreen(inUnfolded)
                         val (updatedSlots, added) = HotseatLogic.togglePin(
-                            slots = cur.dockPackages,
+                            slots = activeSlots,
                             packageName = pkg,
                             visibleSlotCount = visibleSlots,
                             maxSlots = 8,
                         )
-                        cur.copy(
-                            dockPackages = updatedSlots,
-                            showDock = if (added) true else cur.showDock,
-                        )
+                        if (useUnfoldedDock) {
+                            cur.copy(
+                                unfoldedDockPackages = updatedSlots,
+                                showDock = if (added) true else cur.showDock,
+                            )
+                        } else {
+                            cur.copy(
+                                dockPackages = updatedSlots,
+                                showDock = if (added) true else cur.showDock,
+                            )
+                        }
                     },
                 )
             }
@@ -964,6 +991,7 @@ fun ExpressiveFoldableHome(
                 transform = { cur ->
                     val useUnfoldedList = inUnfolded && cur.homeLayout == FoldHomeLayout.INDEPENDENT
                     val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
+                    val activeDockSlots = cur.dockSlotsForScreen(inUnfolded)
                     val maxPerPage = if (inUnfolded) (cur.unfoldedColumns * 4).coerceAtLeast(8) else (cur.coverColumns * 4).coerceAtLeast(8)
                     val coverSlots = cur.coverDockSlots.coerceIn(3, 5)
                     val visibleDockSlots = if (inUnfolded && cur.dockMode != FoldDockMode.SAME) {
@@ -976,7 +1004,9 @@ fun ExpressiveFoldableHome(
                         // Lawnchair 16-dev top "Remove" drop target
                         toRemove -> {
                             if (fromDock) {
-                                cur.copy(dockPackages = HotseatLogic.removeFromSlots(cur.dockPackages, draggedPkg))
+                                val prunedDock = HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)
+                                if (useUnfoldedList) cur.copy(unfoldedDockPackages = prunedDock)
+                                else cur.copy(dockPackages = prunedDock)
                             } else {
                                 val pruned = HomeReorderLogic.removePackageFromPages(homePages, draggedPkg)
                                 if (useUnfoldedList) cur.copy(unfoldedHomePages = pruned)
@@ -987,7 +1017,7 @@ fun ExpressiveFoldableHome(
                         // Dropped onto a Hotseat dock slot (from Dock, Home, or App Drawer)
                         toDock -> {
                             val dropRes = HotseatLogic.placeInSlot(
-                                slots = cur.dockPackages,
+                                slots = activeDockSlots,
                                 packageName = draggedPkg,
                                 targetRank = targetDockRank,
                                 visibleSlotCount = visibleDockSlots,
@@ -1009,7 +1039,7 @@ fun ExpressiveFoldableHome(
                             }
                             if (useUnfoldedList) {
                                 cur.copy(
-                                    dockPackages = dropRes.slots,
+                                    unfoldedDockPackages = dropRes.slots,
                                     unfoldedHomePages = updatedPages,
                                     showDock = true,
                                 )
@@ -1032,14 +1062,14 @@ fun ExpressiveFoldableHome(
                                 maxPerPage = maxPerPage,
                             )
                             val updatedDock = if (fromDock) {
-                                HotseatLogic.removeFromSlots(cur.dockPackages, draggedPkg)
+                                HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)
                             } else {
-                                cur.dockPackages
+                                activeDockSlots
                             }
                             if (useUnfoldedList) {
                                 cur.copy(
                                     unfoldedHomePages = updatedPages,
-                                    dockPackages = updatedDock,
+                                    unfoldedDockPackages = updatedDock,
                                 )
                             } else {
                                 cur.copy(
@@ -1388,6 +1418,7 @@ fun ExpressiveFoldableHome(
                     settings = settings,
                     onOpenSearch = { isDrawerOpen = true },
                     onLaunchAppPair = triggerAppPair,
+                    isCompactCover = !screenState.isLargeScreen,
                     onOpenSearchSettings = openSearchSettings,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1447,7 +1478,7 @@ fun ExpressiveFoldableHome(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         LawnchairSideDock(
-                            dockSlots = settings.dockPackages,
+                            dockSlots = settings.dockSlotsForScreen(screenState.isLargeScreen),
                             appByPkg = appByPkg,
                             screenState = screenState,
                             settings = settings,
@@ -1461,7 +1492,7 @@ fun ExpressiveFoldableHome(
                         )
                     } else {
                         LawnchairSideDock(
-                            dockSlots = settings.dockPackages,
+                            dockSlots = settings.dockSlotsForScreen(screenState.isLargeScreen),
                             appByPkg = appByPkg,
                             screenState = screenState,
                             settings = settings,
@@ -1598,6 +1629,7 @@ fun ExpressiveFoldableHome(
                         settings = settings,
                         onOpenSearch = { isDrawerOpen = true },
                         onLaunchAppPair = triggerAppPair,
+                        isCompactCover = !screenState.isLargeScreen,
                         onOpenSearchSettings = openSearchSettings,
                     )
                 }
@@ -1607,7 +1639,7 @@ fun ExpressiveFoldableHome(
                 ) {
                     Spacer(modifier = Modifier.height(8.dp))
                     LawnchairDock(
-                        dockSlots = settings.dockPackages,
+                        dockSlots = settings.dockSlotsForScreen(screenState.isLargeScreen),
                         appByPkg = appByPkg,
                         screenState = screenState,
                         settings = settings,
@@ -1627,6 +1659,7 @@ fun ExpressiveFoldableHome(
                         settings = settings,
                         onOpenSearch = { isDrawerOpen = true },
                         onLaunchAppPair = triggerAppPair,
+                        isCompactCover = !screenState.isLargeScreen,
                         onOpenSearchSettings = openSearchSettings,
                     )
                 }
@@ -1756,6 +1789,7 @@ fun ExpressiveFoldableHome(
                                     unfoldedHomePages = listOf(defaults.take(12)),
                                     homeFolders = emptyList(),
                                     dockPackages = defaults.take(6),
+                                    unfoldedDockPackages = defaults.take(6),
                                 )
                             },
                         )
@@ -2009,6 +2043,7 @@ fun launchSingleApp(
     } else {
         context.startActivity(intent)
     }
+    LauncherForegroundTracker.setLauncherForeground(false)
 }
 
 fun launchSplitScreenPair(context: Context, primaryPkg: String, secondaryPkg: String) {
@@ -2021,6 +2056,7 @@ fun launchSplitScreenPair(context: Context, primaryPkg: String, secondaryPkg: St
     }
     if (primaryIntent != null && secondaryIntent != null) {
         context.startActivities(arrayOf(primaryIntent, secondaryIntent), ActivityOptions.makeBasic().toBundle())
+        LauncherForegroundTracker.setLauncherForeground(false)
     } else {
         Toast.makeText(context, "Unable to launch app pair", Toast.LENGTH_SHORT).show()
     }

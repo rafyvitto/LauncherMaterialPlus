@@ -57,6 +57,7 @@ import kotlin.math.sin
 data class ThemeSpec(
     val style: LauncherStyle,
     val glass: Boolean,
+    val frosted: Boolean = false,
     val outlineAlpha: Float,
     val sheenAlpha: Float,
     val morph: Boolean,
@@ -67,12 +68,15 @@ data class ThemeSpec(
     val accentChrome: Boolean,
     val dockRadius: Dp,
     val cardRadius: Dp,
-)
+) {
+    val isTranslucent: Boolean get() = glass || frosted
+}
 
 object LauncherThemes {
     val LiquidGlass = ThemeSpec(
         style = LauncherStyle.LIQUID_GLASS,
         glass = true,
+        frosted = false,
         outlineAlpha = 0.36f,
         sheenAlpha = 0.18f,
         morph = true,
@@ -85,9 +89,26 @@ object LauncherThemes {
         cardRadius = 26.dp,
     )
 
+    val FrostedGlass = ThemeSpec(
+        style = LauncherStyle.FROSTED_GLASS,
+        glass = false,
+        frosted = true,
+        outlineAlpha = 0.28f,
+        sheenAlpha = 0.16f,
+        morph = true,
+        boldHeadlines = false,
+        uniformCorner = null,
+        shadows = false,
+        lite = false,
+        accentChrome = false,
+        dockRadius = 28.dp,
+        cardRadius = 24.dp,
+    )
+
     val Expressive = ThemeSpec(
         style = LauncherStyle.EXPRESSIVE,
         glass = false,
+        frosted = false,
         outlineAlpha = 0f,
         sheenAlpha = 0f,
         morph = true,
@@ -103,6 +124,7 @@ object LauncherThemes {
     val Lite = ThemeSpec(
         style = LauncherStyle.LITE,
         glass = false,
+        frosted = false,
         outlineAlpha = 0f,
         sheenAlpha = 0f,
         morph = false,
@@ -117,6 +139,7 @@ object LauncherThemes {
 
     fun of(style: LauncherStyle): ThemeSpec = when (style) {
         LauncherStyle.LIQUID_GLASS -> LiquidGlass
+        LauncherStyle.FROSTED_GLASS -> FrostedGlass
         LauncherStyle.EXPRESSIVE -> Expressive
         LauncherStyle.LITE -> Lite
     }
@@ -260,8 +283,64 @@ fun Modifier.glassEdge(
 }
 
 /**
+ * Soft diffused frosted-acrylic veil & hairline border (no harsh corner specular hotspots).
+ * Recreates the smooth milky translucent frosted-glass pill aesthetic.
+ */
+fun Modifier.frostedVeil(
+    shape: Shape,
+    enabled: Boolean,
+    dark: Boolean = false,
+    sheenStrength: Float = 0.85f,
+): Modifier {
+    if (!enabled) return this
+    return this.drawWithCache {
+        val path = androidx.compose.ui.graphics.Path().apply {
+            addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+        }.asAndroidPath()
+        val s = sheenStrength.coerceIn(0f, 1.4f)
+        val topAlpha = ((if (dark) 0.14f else 0.24f) * s).coerceIn(0f, 0.42f)
+        val midAlpha = ((if (dark) 0.05f else 0.10f) * s).coerceIn(0f, 0.24f)
+        val botAlpha = ((if (dark) 0.02f else 0.05f) * s).coerceIn(0f, 0.16f)
+        val frostPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            shader = android.graphics.LinearGradient(
+                0f, 0f, 0f, size.height.coerceAtLeast(1f),
+                intArrayOf(
+                    android.graphics.Color.argb((topAlpha * 255f).toInt(), 255, 255, 255),
+                    android.graphics.Color.argb((midAlpha * 255f).toInt(), 245, 248, 255),
+                    android.graphics.Color.argb((botAlpha * 255f).toInt(), 230, 238, 250),
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        val stroke = 0.9.dp.toPx()
+        val borderAlpha = ((if (dark) 0.20f else 0.34f) * (0.6f + 0.4f * s)).coerceIn(0.08f, 0.48f)
+        val borderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = stroke
+            color = android.graphics.Color.argb((borderAlpha * 255f).toInt(), 255, 255, 255)
+        }
+        val k = 1f - stroke / size.width.coerceAtLeast(1f)
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        onDrawWithContent {
+            drawContent()
+            drawIntoCanvas { canvas ->
+                val nc = canvas.nativeCanvas
+                nc.drawPath(path, frostPaint)
+                nc.save()
+                nc.scale(k, k, cx, cy)
+                nc.drawPath(path, borderPaint)
+                nc.restore()
+            }
+        }
+    }
+}
+
+/**
  * Adaptive surface styled automatically by [LocalThemeSpec]:
- * - Liquid Glass: translucent frosted plate + Specular corner rim & gloss
+ * - Liquid Glass: translucent glass plate + Specular corner rim & gloss
+ * - Frosted Glass: soft milky frosted acrylic plate + diffused vertical frost veil & hairline border
  * - Material 3 Expressive: tonal accent surface with optional shadow elevation
  * - Material You Lite: crisp solid surface, uniform 16dp corners, zero blur/shadows
  */
@@ -278,38 +357,65 @@ fun ThemedPanel(
     val spec = LocalThemeSpec.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
-    if (spec.glass) {
-        val basePlate = if (dark) {
-            lerp(Color(0xFF141820), MaterialTheme.colorScheme.primary, 0.08f)
-        } else {
-            lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
+    when {
+        spec.glass -> {
+            val basePlate = if (dark) {
+                lerp(Color(0xFF141820), MaterialTheme.colorScheme.primary, 0.08f)
+            } else {
+                lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
+            }
+            val alpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.18f, 0.88f)
+            Surface(
+                shape = shape,
+                color = basePlate.copy(alpha = alpha),
+                contentColor = if (dark) Color.White else Color(0xFF12151C),
+                modifier = modifier
+                    .clip(shape)
+                    .glassEdge(
+                        shape = shape,
+                        enabled = true,
+                        strength = settings.glassHighlightStrength,
+                        rimAlpha = spec.outlineAlpha * 0.7f,
+                    ),
+            ) {
+                Box(content = content)
+            }
         }
-        val alpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.18f, 0.88f)
-        Surface(
-            shape = shape,
-            color = basePlate.copy(alpha = alpha),
-            contentColor = if (dark) Color.White else Color(0xFF12151C),
-            modifier = modifier
-                .clip(shape)
-                .glassEdge(
-                    shape = shape,
-                    enabled = true,
-                    strength = settings.glassHighlightStrength,
-                    rimAlpha = spec.outlineAlpha * 0.7f,
-                ),
-        ) {
-            Box(content = content)
+        spec.frosted -> {
+            val frostPlate = if (dark) {
+                lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
+            } else {
+                lerp(Color(0xFFF2F5FB), MaterialTheme.colorScheme.primary, 0.06f)
+            }
+            val defaultFrostAlpha = (settings.glassOpacity + 0.14f).coerceIn(0.32f, 0.84f)
+            val alpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.28f, 0.88f)
+            Surface(
+                shape = shape,
+                color = frostPlate.copy(alpha = alpha),
+                contentColor = if (dark) Color.White else Color(0xFF141821),
+                modifier = modifier
+                    .clip(shape)
+                    .frostedVeil(
+                        shape = shape,
+                        enabled = true,
+                        dark = dark,
+                        sheenStrength = settings.glassHighlightStrength,
+                    ),
+            ) {
+                Box(content = content)
+            }
         }
-    } else {
-        val alpha = alphaOverride ?: if (spec.lite) 0.98f else 0.94f
-        Surface(
-            shape = shape,
-            color = expressiveColor.copy(alpha = alpha),
-            contentColor = contentColor,
-            shadowElevation = if (spec.shadows) 4.dp else 0.dp,
-            modifier = modifier,
-        ) {
-            Box(content = content)
+        else -> {
+            val alpha = alphaOverride ?: if (spec.lite) 0.98f else 0.94f
+            Surface(
+                shape = shape,
+                color = expressiveColor.copy(alpha = alpha),
+                contentColor = contentColor,
+                shadowElevation = if (spec.shadows) 4.dp else 0.dp,
+                modifier = modifier,
+            ) {
+                Box(content = content)
+            }
         }
     }
 }

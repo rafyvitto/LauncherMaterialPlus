@@ -96,9 +96,11 @@ object TaskbarRecentsResolver {
 
     /**
      * Pure deterministic visibility rule for the floating Persistent Taskbar overlay.
-     * - Never displays when disabled, on the Lock Screen / screen off, or while on the Home screen.
+     * - Never displays when disabled or on the Lock Screen / AOD / screen off (outer or inner).
      * - On the outer cover screen (`!isLargeScreen`), ONLY shows when [enableOnOuterScreen]
-     *   is explicitly ticked ON in Taskbar settings.
+     *   is explicitly ticked ON in Taskbar settings, and stays hidden on the outer Home screen.
+     * - On the inner unfolded Home screen (`isLargeScreen && isLauncherForeground`), stays hidden
+     *   by default and ONLY shows if [showOnInnerHomeScreen] is explicitly enabled in Taskbar settings.
      */
     fun shouldShowTaskbarOverlay(
         enabled: Boolean,
@@ -106,18 +108,22 @@ object TaskbarRecentsResolver {
         enableOnOuterScreen: Boolean,
         isLargeScreen: Boolean,
         isKeyguardLocked: Boolean = false,
+        showOnInnerHomeScreen: Boolean = false,
     ): Boolean {
         if (!enabled) return false
         if (isKeyguardLocked) return false
-        if (isLauncherForeground) return false
         if (!isLargeScreen && !enableOnOuterScreen) return false
+        if (isLauncherForeground) {
+            return isLargeScreen && showOnInnerHomeScreen
+        }
         return true
     }
 
     /**
-     * Returns `true` whenever the Lock Screen (Keyguard) is showing or the display is off/non-interactive.
-     * Prevents `TYPE_ACCESSIBILITY_OVERLAY` from ever appearing on top of the lock screen when
-     * folding/unfolding or waking a Galaxy Z Fold.
+     * Returns `true` whenever the Lock Screen (Keyguard) is showing, AOD/Doze is active,
+     * or the display is off/non-interactive.
+     * Prevents `TYPE_ACCESSIBILITY_OVERLAY` from ever appearing on top of either lock screen
+     * when folding/unfolding or waking a Galaxy Z Fold.
      */
     fun isDeviceLockedOrScreenOff(context: Context): Boolean {
         val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
@@ -126,6 +132,11 @@ object TaskbarRecentsResolver {
         }
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm != null && !pm.isInteractive) {
+            return true
+        }
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+        if (display != null && display.state != Display.STATE_ON) {
             return true
         }
         return false

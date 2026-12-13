@@ -1119,5 +1119,108 @@ class FoldableLogicTest {
         )
         assertFalse(restoredWidgets.first { it.appWidgetId == 10 }.isUnfolded)
         assertTrue(restoredWidgets.first { it.appWidgetId == 20 }.isUnfolded)
+
+        // Independent mode also isolates cover vs unfolded dock slots
+        val withDock = independent.copy(
+            dockPackages = listOf("com.cover_dock", "", "", "", "", "", "", ""),
+            unfoldedDockPackages = listOf("com.inner_dock", "", "", "", "", "", "", ""),
+        )
+        assertEquals("com.cover_dock", withDock.dockSlotsForScreen(isLargeScreen = false).first())
+        assertEquals("com.inner_dock", withDock.dockSlotsForScreen(isLargeScreen = true).first())
+        assertEquals("com.cover_dock", withDock.withHomeLayout(FoldHomeLayout.PAGES).dockSlotsForScreen(isLargeScreen = true).first())
+    }
+
+    @Test
+    fun classifyFoldScreen_andTaskbarInnerHomeLockscreenRules_handleCustomDpiAndLockScreens() {
+        // Galaxy Z Fold 6 outer cover screen (968x2376) with custom Developer Options DPI (>= 600dp)
+        // MUST stay FOLDED_COVER (isLargeScreen = false) so Independent edits never write into unfolded state!
+        val coverCustomDpi = classifyFoldScreen(
+            screenWidthDp = 620,
+            screenHeightDp = 1520,
+            hasFoldableHardware = true,
+            foldingFeatureState = null,
+            foldingFeatureOrientation = null,
+            physicalWidthPx = 968,
+            physicalHeightPx = 2376,
+        )
+        assertFalse(coverCustomDpi.isLargeScreen)
+        assertEquals(Posture.FOLDED_COVER, coverCustomDpi.posture)
+
+        // Galaxy Z Fold 6 inner screen (1856x2160) with Samsung Screen Zoom (< 600dp width)
+        // MUST stay UNFOLDED_TABLET (isLargeScreen = true) so Independent & foldable layouts apply!
+        val innerZoomed = classifyFoldScreen(
+            screenWidthDp = 560,
+            screenHeightDp = 652,
+            hasFoldableHardware = true,
+            foldingFeatureState = FoldingFeature.State.FLAT,
+            foldingFeatureOrientation = FoldingFeature.Orientation.VERTICAL,
+            physicalWidthPx = 1856,
+            physicalHeightPx = 2160,
+        )
+        assertTrue(innerZoomed.isLargeScreen)
+        assertEquals(Posture.UNFOLDED_TABLET, innerZoomed.posture)
+
+        // Inner home screen hides taskbar by default
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = false,
+                isLargeScreen = true,
+                isKeyguardLocked = false,
+                showOnInnerHomeScreen = false,
+            ),
+        )
+        // Inner home screen shows taskbar ONLY when user enables "Show on inner home screen"
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = false,
+                isLargeScreen = true,
+                isKeyguardLocked = false,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+        // Outer home screen NEVER shows taskbar even if both toggles are enabled
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = true,
+                isLargeScreen = false,
+                isKeyguardLocked = false,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+        // Both outer and inner Lock Screens NEVER show taskbar regardless of toggles
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = true,
+                isLargeScreen = false,
+                isKeyguardLocked = true,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = true,
+                isLargeScreen = true,
+                isKeyguardLocked = true,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+
+        // Frosted Glass launcher design round-trips through keys and backup JSON
+        LauncherStyle.entries.forEach { assertEquals(it, LauncherStyle.fromKey(it.key)) }
+        val frostedBackup = LauncherBackupManager.applySettingsJson(
+            LauncherSettings(),
+            LauncherBackupManager.encodeSettingsJson(LauncherSettings(launcherStyle = LauncherStyle.FROSTED_GLASS)),
+        )
+        assertEquals(LauncherStyle.FROSTED_GLASS, frostedBackup.launcherStyle)
     }
 }
