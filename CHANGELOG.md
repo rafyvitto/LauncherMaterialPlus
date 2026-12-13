@@ -2,6 +2,24 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.1.0] - 2026-12-13
+
+Introduces the **One UI-style Persistent Taskbar (Experimental)** — a floating recents, dock, and in-app blurred App Drawer overlay that stays accessible across apps on foldables and large screens.
+
+### New Features
+- **One UI-Style Persistent Taskbar (Experimental)** (**Settings → Taskbar (Experimental)**)
+  - Displays a MotoFoldcher-themed floating bar (**Liquid Glass**, **Material 3 Expressive**, or **Material You Lite**) containing a **3×3 App Drawer shortcut**, optional **pinned Dock apps**, vertical divider, **live Recent Apps row** (2–6 apps, deduplicated against pinned dock apps), and a swipe-down / chevron minimize handle.
+  - **In-App Floating Blurred App Drawer**: Tapping the 3×3 App Drawer shortcut on the taskbar opens a hardware-blurred (`FLAG_BLUR_BEHIND`) searchable App Drawer directly over the running app, matching your icon pack, icon shape, custom icon labels, hidden apps, and drawer surface theme with automatic high-contrast label colors (pure white on dark/translucent drawers, dark ink on solid light drawers).
+  - **Accessibility Overlay Engine (`TYPE_ACCESSIBILITY_OVERLAY`) + Standard Overlay Fallback**: Optional privacy-minimal `TaskbarAccessibilityService` (`canRetrieveWindowContent="false"`) keeps the taskbar visible even inside **Phone Settings**, removes the foreground-service notification, and updates recent apps in `0ms` on app switches; falls back seamlessly to `PersistentTaskbarService` (`TYPE_APPLICATION_OVERLAY`) + `UsageStatsManager` if Accessibility is not enabled.
+  - **Automatic 3-Button vs. Gesture Navigation Adaptation**: Live `Settings.Secure("navigation_mode")` observer automatically docks the taskbar cleanly on the lower-left side of the bottom bar alongside Samsung's 3 navigation buttons on unfolded screens, and centers it above the gesture bar in Gesture navigation mode.
+  - **Display Modes & Customization**: Choose between **Always visible pill** and **Auto-hide handle** (tap or swipe up to reveal, configurable auto-hide timeout), toggle **Enable in the outer screen** (off by default so it stays strictly on the unfolded inner display unless opted in), toggle pinned dock icons, adjust recent apps count (`2–6`), and customize bottom vertical offset (`0–72dp`).
+
+### Stability & Hardening
+- **Physical Display & Outer-Screen Gating**: Uses `DisplayManager.DisplayListener` + live `Display.Mode` physical panel dimensions & aspect ratio so Galaxy Z Fold cover screens (`~0.41` aspect ratio) are never misclassified as unfolded even with custom Developer Options DPI, and ignores transient `0px` LTPO refresh-rate frames.
+- **Lock Screen Protection**: Monitors `KeyguardManager`, `PowerManager`, and `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` / `ACTION_USER_PRESENT` broadcasts so the taskbar hides immediately on screen-off / lock screen and never appears over Keyguard when folding/unfolding a locked device.
+- **Zero Random Hiding & Reliable Home Detection**: Excludes `com.android.settings.FallbackHome` from Home launcher detection, checks only the active external default launcher (ignoring transient Samsung Quickstep / Edge Panel / Toast / IME windows), debounces brief app-to-app focus transitions, uses `DisposeOnDetachedFromWindow` for overlay `ComposeView`s, and raises swipe-down collapse threshold to a deliberate `48dp`.
+- Verified with **28 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.0.1] - 2026-12-13
 
 Stability & polish release fixing random blank widgets and the lower-screen widget slide-in animation on back gesture.

@@ -1,0 +1,1209 @@
+package com.rafyvitto.MotoFoldcher.taskbar
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.LauncherApps
+import android.database.ContentObserver
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.Display
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.rafyvitto.MotoFoldcher.fold.AppIconCache
+import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
+import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
+import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
+import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
+import com.rafyvitto.MotoFoldcher.ui.fold.FastAppIconTile
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
+import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * Shared Compose WindowManager overlay host used by both:
+ * - [TaskbarAccessibilityService] (`TYPE_ACCESSIBILITY_OVERLAY`: stays visible inside Phone Settings!)
+ * - [PersistentTaskbarService] (`TYPE_APPLICATION_OVERLAY`: lightweight fallback without Accessibility)
+ *
+ * Features:
+ * - Live [DisplayManager.DisplayListener] + physical panel `Display.Mode` classification so the
+ *   outer cover screen is strictly hidden unless "Enable in the outer screen" is ticked ON.
+ * - Live `navigation_mode` [ContentObserver] so switching to 3-button navigation automatically
+ *   docks the taskbar cleanly on the lower-left side of the bottom bar alongside the nav buttons.
+ */
+class TaskbarOverlayHost(
+    private val hostContext: Context,
+    private val windowType: Int,
+    private val onShouldStopFallbackService: (() -> Unit)? = null,
+) : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val store = ViewModelStore()
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val viewModelStore: ViewModelStore get() = store
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
+
+    private val windowManager = hostContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val displayManager = hostContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val defaultPackagesFlow = MutableStateFlow<List<String>>(emptyList())
+    private val installedAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val settingsFlow = MutableStateFlow(LauncherSettings())
+    private val usageRecentsFlow = MutableStateFlow<List<String>>(emptyList())
+    private val displayInfoFlow = MutableStateFlow(LiveDisplayInfo(360, 800, false))
+    private val isButtonNavFlow = MutableStateFlow(false)
+    private val isLockedFlow = MutableStateFlow(false)
+    private val isBarVisibleFlow = MutableStateFlow(false)
+    private val isExpandedFlow = MutableStateFlow(false)
+    private val isDrawerOpenFlow = MutableStateFlow(false)
+
+    private var barComposeView: ComposeView? = null
+    private var barParams: WindowManager.LayoutParams? = null
+    private var lastBarDockedInButtonBar: Boolean? = null
+    private var drawerContainerView: FrameLayout? = null
+    private var pendingHideJob: Job? = null
+    private var isStarted: Boolean = false
+
+    private var launcherAppsService: LauncherApps? = null
+    private val launcherAppsCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: android.os.UserHandle) = refreshInstalledApps()
+        override fun onPackageAdded(packageName: String, user: android.os.UserHandle) = refreshInstalledApps()
+        override fun onPackageChanged(packageName: String, user: android.os.UserHandle) = refreshInstalledApps()
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) = refreshInstalledApps()
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) = refreshInstalledApps()
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            refreshLockState()
+            refreshDisplayMetrics()
+        }
+        override fun onDisplayRemoved(displayId: Int) {
+            refreshLockState()
+            refreshDisplayMetrics()
+        }
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == Display.DEFAULT_DISPLAY) {
+                refreshLockState()
+                refreshDisplayMetrics()
+            }
+        }
+    }
+
+    private val lockScreenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> isLockedFlow.value = true
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                    refreshLockState()
+                    refreshDisplayMetrics()
+                }
+            }
+        }
+    }
+
+    private val navModeObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            refreshNavigationMode()
+        }
+    }
+
+    fun start() {
+        if (isStarted) return
+        isStarted = true
+        savedStateRegistryController.performAttach()
+        savedStateRegistryController.performRestore(null)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+
+        refreshLockState()
+        refreshDisplayMetrics()
+        refreshNavigationMode()
+
+        runCatching { displayManager?.registerDisplayListener(displayListener, mainHandler) }
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                hostContext.registerReceiver(lockScreenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                hostContext.registerReceiver(lockScreenReceiver, filter)
+            }
+        }
+        runCatching {
+            hostContext.contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor("navigation_mode"),
+                false,
+                navModeObserver,
+            )
+        }
+        launcherAppsService = hostContext.getSystemService(LauncherApps::class.java)
+        runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
+
+        refreshInstalledApps()
+        observeReactiveState()
+    }
+
+    fun stop() {
+        if (!isStarted) return
+        isStarted = false
+        runCatching { displayManager?.unregisterDisplayListener(displayListener) }
+        runCatching { hostContext.unregisterReceiver(lockScreenReceiver) }
+        runCatching { hostContext.contentResolver.unregisterContentObserver(navModeObserver) }
+        runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
+        detachDrawerWindow()
+        detachBarWindow()
+        scope.cancel()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        store.clear()
+    }
+
+    fun refreshDisplayMetrics() {
+        // Ignore transient invalid/zero display frames (e.g. during Fold LTPO refresh-rate switches)
+        val info = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext) ?: return
+        if (displayInfoFlow.value != info) {
+            displayInfoFlow.value = info
+        }
+    }
+
+    fun refreshNavigationMode() {
+        val buttonNav = TaskbarRecentsResolver.isButtonNavigationMode(hostContext)
+        if (isButtonNavFlow.value != buttonNav) {
+            isButtonNavFlow.value = buttonNav
+        }
+    }
+
+    fun refreshLockState() {
+        val locked = TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)
+        if (isLockedFlow.value != locked) {
+            isLockedFlow.value = locked
+        }
+    }
+
+    private fun refreshInstalledApps() {
+        scope.launch {
+            val loaded = AppIconCache.loadInstalledAppsFast(hostContext)
+            installedAppsFlow.value = loaded
+            defaultPackagesFlow.value = loaded.map { it.packageName }
+        }
+    }
+
+    private fun refreshUsageRecents() {
+        scope.launch {
+            usageRecentsFlow.value = TaskbarRecentsResolver.querySystemRecentPackages(
+                context = hostContext,
+                maxResults = 16,
+            )
+        }
+    }
+
+    private fun observeReactiveState() {
+        scope.launch {
+            hostContext.observeLauncherSettings(defaultPackagesFlow).collect { settings ->
+                settingsFlow.value = settings
+                syncBarWindowPlacement()
+                if (!settings.taskbarEnabled) {
+                    isDrawerOpenFlow.value = false
+                    detachDrawerWindow()
+                    detachBarWindow()
+                    onShouldStopFallbackService?.invoke()
+                }
+            }
+        }
+
+        scope.launch {
+            var lastDisplayMode: TaskbarDisplayMode? = null
+            val foregroundAndLockFlow = combine(
+                LauncherForegroundTracker.isLauncherForeground,
+                LauncherForegroundTracker.isAnyHomeLauncherForeground,
+                isLockedFlow,
+            ) { motoForeground, anyHomeForeground, locked ->
+                Triple(motoForeground, anyHomeForeground, locked)
+            }
+            combine(
+                settingsFlow,
+                foregroundAndLockFlow,
+                displayInfoFlow,
+                isButtonNavFlow,
+            ) { settings, fgAndLock, displayInfo, isButtonNav ->
+                val (motoForeground, anyHomeForeground, locked) = fgAndLock
+                val onHomeScreen = motoForeground || anyHomeForeground
+                val visible = TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                    enabled = settings.taskbarEnabled,
+                    isLauncherForeground = onHomeScreen,
+                    enableOnOuterScreen = settings.taskbarEnableOnOuterScreen,
+                    isLargeScreen = displayInfo.isLargeUnfoldedScreen,
+                    isKeyguardLocked = locked,
+                )
+                Triple(settings, Triple(visible, motoForeground, locked), isButtonNav to displayInfo.isLargeUnfoldedScreen)
+            }.collect { (settings, visState, navAndLarge) ->
+                val (visible, motoForeground, locked) = visState
+                val wasVisible = isBarVisibleFlow.value
+                val modeChanged = lastDisplayMode != null && lastDisplayMode != settings.taskbarDisplayMode
+                lastDisplayMode = settings.taskbarDisplayMode
+
+                if (!visible) {
+                    val immediateHide = !settings.taskbarEnabled ||
+                        locked ||
+                        motoForeground ||
+                        !navAndLarge.second // Folding closed or lock screen hides immediately!
+                    pendingHideJob?.cancel()
+                    if (immediateHide) {
+                        applyHiddenState(settings)
+                    } else {
+                        // Debounce brief transient window-focus gaps when switching between apps
+                        pendingHideJob = scope.launch {
+                            delay(180L)
+                            applyHiddenState(settings)
+                        }
+                    }
+                } else {
+                    pendingHideJob?.cancel()
+                    pendingHideJob = null
+                    // Final synchronous lock check before attaching so the bar never flashes on Keyguard
+                    if (TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)) {
+                        isLockedFlow.value = true
+                        applyHiddenState(settings)
+                        return@collect
+                    }
+                    isBarVisibleFlow.value = true
+                    refreshDisplayMetrics()
+                    refreshNavigationMode()
+                    if (!wasVisible || modeChanged) {
+                        isExpandedFlow.value = settings.taskbarDisplayMode == TaskbarDisplayMode.ALWAYS_VISIBLE
+                    }
+                    val (isButtonNav, isLarge) = navAndLarge
+                    val dockInButtonBar = isButtonNav && isLarge
+                    if (barComposeView != null && lastBarDockedInButtonBar != null && lastBarDockedInButtonBar != dockInButtonBar) {
+                        detachBarWindow()
+                    }
+                    attachBarWindow(dockInButtonBar = dockInButtonBar)
+                    syncBarWindowPlacement()
+                    refreshUsageRecents()
+                }
+            }
+        }
+
+        scope.launch {
+            isDrawerOpenFlow.collect { open ->
+                if (open && isBarVisibleFlow.value) {
+                    refreshUsageRecents()
+                    attachDrawerWindow()
+                } else {
+                    detachDrawerWindow()
+                }
+            }
+        }
+
+        // Lightweight safety poll while visible/locked to keep lock state, display posture, nav mode & recents synced
+        scope.launch {
+            while (true) {
+                delay(2_000L)
+                refreshLockState()
+                if (isBarVisibleFlow.value) {
+                    refreshDisplayMetrics()
+                    refreshNavigationMode()
+                    if (isExpandedFlow.value || isDrawerOpenFlow.value) {
+                        refreshUsageRecents()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyHiddenState(settings: LauncherSettings) {
+        isBarVisibleFlow.value = false
+        isDrawerOpenFlow.value = false
+        detachDrawerWindow()
+        detachBarWindow()
+        if (settings.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE) {
+            isExpandedFlow.value = false
+        }
+    }
+
+    private fun buildBarLayoutParams(dockInButtonBar: Boolean): WindowManager.LayoutParams {
+        val density = hostContext.resources.displayMetrics.density.coerceAtLeast(1f)
+        val userOffsetPx = (settingsFlow.value.taskbarBottomOffsetDp.coerceIn(0, 72) * density).roundToInt()
+
+        return if (dockInButtonBar) {
+            // 3-button navigation on large unfolded screen: sit on the lower-left side of the
+            // bottom bar inline beside the 3 navigation buttons (just like Samsung One UI Taskbar!).
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.START
+                x = (10f * density).roundToInt()
+                y = (2f * density).roundToInt()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    // Omit navigationBars() so the pill docks flush in the lower bar beside the 3 buttons,
+                    // while still respecting statusBars() and moving cleanly above the IME keyboard.
+                    fitInsetsTypes = WindowInsets.Type.statusBars() or WindowInsets.Type.ime()
+                }
+            }
+        } else {
+            // Gesture navigation (or outer screen with full-width 3-button bar): centered floating pill
+            // cleanly above the system navigation bar / gesture pill.
+            WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                x = 0
+                y = userOffsetPx
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    fitInsetsTypes = WindowInsets.Type.navigationBars() or
+                        WindowInsets.Type.statusBars() or
+                        WindowInsets.Type.ime()
+                }
+            }
+        }
+    }
+
+    private fun syncBarWindowPlacement() {
+        val view = barComposeView ?: return
+        val dockInButtonBar = isButtonNavFlow.value && displayInfoFlow.value.isLargeUnfoldedScreen
+        val updated = buildBarLayoutParams(dockInButtonBar)
+        val current = barParams
+        if (current == null ||
+            current.gravity != updated.gravity ||
+            current.x != updated.x ||
+            current.y != updated.y ||
+            current.flags != updated.flags
+        ) {
+            barParams = updated
+            lastBarDockedInButtonBar = dockInButtonBar
+            if (view.isAttachedToWindow) {
+                runCatching { windowManager.updateViewLayout(view, updated) }
+            }
+        }
+    }
+
+    private fun attachBarWindow(dockInButtonBar: Boolean) {
+        if (barComposeView != null) {
+            barComposeView?.visibility = View.VISIBLE
+            return
+        }
+        val params = buildBarLayoutParams(dockInButtonBar)
+
+        val composeView = ComposeView(hostContext).apply {
+            setViewTreeLifecycleOwner(this@TaskbarOverlayHost)
+            setViewTreeViewModelStoreOwner(this@TaskbarOverlayHost)
+            setViewTreeSavedStateRegistryOwner(this@TaskbarOverlayHost)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                TaskbarThemedRoot(settingsFlow = settingsFlow) { settings ->
+                    PersistentTaskbarPillHost(
+                        settings = settings,
+                        installedAppsFlow = installedAppsFlow,
+                        usageRecentsFlow = usageRecentsFlow,
+                        displayInfoFlow = displayInfoFlow,
+                        isButtonNavFlow = isButtonNavFlow,
+                        isExpandedFlow = isExpandedFlow,
+                        isDrawerOpenFlow = isDrawerOpenFlow,
+                        onExpandChanged = { expanded ->
+                            isExpandedFlow.value = expanded
+                            if (expanded) refreshUsageRecents()
+                            barComposeView?.let { v ->
+                                barParams?.let { p ->
+                                    if (v.isAttachedToWindow) {
+                                        runCatching { windowManager.updateViewLayout(v, p) }
+                                    }
+                                }
+                            }
+                        },
+                        onToggleDrawer = {
+                            isDrawerOpenFlow.value = !isDrawerOpenFlow.value
+                        },
+                        onLaunchPackage = { pkg ->
+                            launchAppFromTaskbar(pkg)
+                        },
+                    )
+                }
+            }
+        }
+
+        barParams = params
+        lastBarDockedInButtonBar = dockInButtonBar
+        barComposeView = composeView
+        runCatching { windowManager.addView(composeView, params) }
+            .onFailure {
+                barComposeView = null
+                barParams = null
+                lastBarDockedInButtonBar = null
+            }
+    }
+
+    private fun detachBarWindow() {
+        val view = barComposeView ?: return
+        barComposeView = null
+        barParams = null
+        lastBarDockedInButtonBar = null
+        if (view.isAttachedToWindow) {
+            runCatching { windowManager.removeViewImmediate(view) }
+        }
+    }
+
+    private fun attachDrawerWindow() {
+        if (drawerContainerView != null) return
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0),
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.CENTER
+            dimAmount = 0.42f
+            @Suppress("DEPRECATION")
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                blurBehindRadius = 44
+            }
+        }
+
+        val container = object : FrameLayout(hostContext) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    isDrawerOpenFlow.value = false
+                    return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            isFocusableInTouchMode = true
+            setViewTreeLifecycleOwner(this@TaskbarOverlayHost)
+            setViewTreeViewModelStoreOwner(this@TaskbarOverlayHost)
+            setViewTreeSavedStateRegistryOwner(this@TaskbarOverlayHost)
+        }
+
+        val composeView = ComposeView(hostContext).apply {
+            setViewTreeLifecycleOwner(this@TaskbarOverlayHost)
+            setViewTreeViewModelStoreOwner(this@TaskbarOverlayHost)
+            setViewTreeSavedStateRegistryOwner(this@TaskbarOverlayHost)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                TaskbarThemedRoot(settingsFlow = settingsFlow) { settings ->
+                    FloatingAppDrawerOverlay(
+                        settings = settings,
+                        installedAppsFlow = installedAppsFlow,
+                        displayInfoFlow = displayInfoFlow,
+                        onLaunchPackage = { pkg ->
+                            isDrawerOpenFlow.value = false
+                            launchAppFromTaskbar(pkg)
+                        },
+                        onDismiss = {
+                            isDrawerOpenFlow.value = false
+                        },
+                    )
+                }
+            }
+        }
+
+        container.addView(
+            composeView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        drawerContainerView = container
+        runCatching {
+            windowManager.addView(container, params)
+            container.requestFocus()
+        }.onFailure {
+            drawerContainerView = null
+            isDrawerOpenFlow.value = false
+        }
+    }
+
+    private fun detachDrawerWindow() {
+        val view = drawerContainerView ?: return
+        drawerContainerView = null
+        if (view.isAttachedToWindow) {
+            runCatching { windowManager.removeViewImmediate(view) }
+        }
+    }
+
+    private fun launchAppFromTaskbar(packageName: String) {
+        val launchIntent = hostContext.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        } ?: return
+
+        isDrawerOpenFlow.value = false
+        if (settingsFlow.value.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE) {
+            isExpandedFlow.value = false
+        }
+
+        LauncherForegroundTracker.recordRealtimeRecentPackage(packageName)
+
+        val cur = settingsFlow.value
+        scope.launch {
+            runCatching {
+                hostContext.updateLauncherSettings(
+                    current = cur,
+                    transform = { s ->
+                        val updatedRecents = (listOf(packageName) + s.recentPackages.filterNot { it == packageName }).take(8)
+                        s.copy(recentPackages = updatedRecents)
+                    },
+                )
+            }
+        }
+
+        runCatching { hostContext.startActivity(launchIntent) }
+    }
+}
+
+@Composable
+private fun TaskbarThemedRoot(
+    settingsFlow: MutableStateFlow<LauncherSettings>,
+    content: @Composable (LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val settings by settingsFlow.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (settings.darkTheme) {
+        DarkThemeOption.SYSTEM -> systemDark
+        DarkThemeOption.DARK -> true
+        DarkThemeOption.LIGHT -> false
+    }
+    val colorScheme = remember(context, settings.accentColor, settings.colorStyle, settings.useDynamicColors, useDark) {
+        buildLauncherColorScheme(
+            context = context,
+            settings = settings,
+            useDark = useDark,
+        )
+    }
+
+    MaterialTheme(colorScheme = colorScheme) {
+        ProvideExpressiveTheme(settings = settings) {
+            content(settings)
+        }
+    }
+}
+
+@Composable
+private fun PersistentTaskbarPillHost(
+    settings: LauncherSettings,
+    installedAppsFlow: MutableStateFlow<List<AppInfo>>,
+    usageRecentsFlow: MutableStateFlow<List<String>>,
+    displayInfoFlow: MutableStateFlow<LiveDisplayInfo>,
+    isButtonNavFlow: MutableStateFlow<Boolean>,
+    isExpandedFlow: MutableStateFlow<Boolean>,
+    isDrawerOpenFlow: MutableStateFlow<Boolean>,
+    onExpandChanged: (Boolean) -> Unit,
+    onToggleDrawer: () -> Unit,
+    onLaunchPackage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val spec = LocalThemeSpec.current
+    val installedApps by installedAppsFlow.collectAsState()
+    val usageRecents by usageRecentsFlow.collectAsState()
+    val realtimeRecents by LauncherForegroundTracker.realtimeRecentPackages.collectAsState()
+    val displayInfo by displayInfoFlow.collectAsState()
+    val isButtonNav by isButtonNavFlow.collectAsState()
+    val isExpanded by isExpandedFlow.collectAsState()
+    val isDrawerOpen by isDrawerOpenFlow.collectAsState()
+
+    val isLargeScreen = displayInfo.isLargeUnfoldedScreen
+    val dockedInButtonBar = isButtonNav && isLargeScreen
+
+    var interactionVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(
+        isExpanded,
+        isDrawerOpen,
+        settings.taskbarDisplayMode,
+        settings.taskbarAutoHideSeconds,
+        interactionVersion,
+    ) {
+        if (isExpanded &&
+            !isDrawerOpen &&
+            settings.taskbarDisplayMode == TaskbarDisplayMode.AUTO_HIDE_HANDLE &&
+            settings.taskbarAutoHideSeconds > 0
+        ) {
+            delay(settings.taskbarAutoHideSeconds * 1000L)
+            onExpandChanged(false)
+        }
+    }
+
+    val appByPkg = remember(installedApps) { installedApps.associateBy { it.packageName } }
+    val mergedUsageRecents = remember(realtimeRecents, usageRecents) {
+        (realtimeRecents + usageRecents).distinct()
+    }
+    val resolvedSlots = remember(
+        settings.dockPackages,
+        mergedUsageRecents,
+        settings.recentPackages,
+        appByPkg,
+        settings.hiddenPackages,
+        settings.taskbarShowDockApps,
+        settings.taskbarRecentCount,
+        isLargeScreen,
+        dockedInButtonBar,
+    ) {
+        TaskbarRecentsResolver.resolveTaskbarApps(
+            pinnedDockPackages = settings.dockPackages,
+            usageRecentPackages = mergedUsageRecents,
+            launcherRecentPackages = settings.recentPackages,
+            installedPackageSet = appByPkg.keys,
+            hiddenPackages = settings.hiddenPackages,
+            selfPackageName = context.packageName,
+            showDockApps = settings.taskbarShowDockApps,
+            maxDockCount = when {
+                dockedInButtonBar -> 4
+                isLargeScreen -> 5
+                else -> 3
+            },
+            maxRecentCount = settings.taskbarRecentCount,
+        )
+    }
+
+    // Compact sizing when sitting flush in the lower 3-button nav strip beside the nav buttons
+    val iconSizeDp = when {
+        dockedInButtonBar -> 33f
+        isLargeScreen -> 40f
+        else -> 36f
+    }
+    val maxPillWidthDp = if (dockedInButtonBar) {
+        (displayInfo.widthDp * 0.64f).coerceIn(240f, 480f).dp
+    } else {
+        (displayInfo.widthDp * 0.94f).coerceIn(260f, 640f).dp
+    }
+    val pillShape = RoundedCornerShape(if (dockedInButtonBar) 20.dp else if (spec.glass) 28.dp else 24.dp)
+    val pillColor = if (spec.glass) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.94f))
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+    }
+
+    AnimatedContent(
+        targetState = isExpanded,
+        transitionSpec = {
+            if (targetState) {
+                (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 } +
+                    fadeIn(tween(180)) +
+                    scaleIn(initialScale = 0.92f, animationSpec = tween(220))) togetherWith
+                    fadeOut(tween(120))
+            } else {
+                fadeIn(tween(150)) togetherWith
+                    (slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 } +
+                        fadeOut(tween(150)) +
+                        scaleOut(targetScale = 0.92f, animationSpec = tween(180)))
+            }
+        },
+        label = "PersistentTaskbarExpandTransition",
+    ) { expanded ->
+        if (!expanded) {
+            var dragAccum by remember { mutableStateOf(0f) }
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .size(width = 88.dp, height = 22.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragAccum += dragAmount
+                                if (dragAccum < -22f) {
+                                    dragAccum = 0f
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onExpandChanged(true)
+                                }
+                            },
+                        )
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onExpandChanged(true)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f)),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(width = 48.dp, height = 6.dp),
+                ) {}
+            }
+        } else {
+            val density = LocalDensity.current
+            val collapseThresholdPx = with(density) { 48.dp.toPx() }
+            var collapseDrag by remember { mutableStateOf(0f) }
+            Surface(
+                shape = pillShape,
+                color = pillColor,
+                tonalElevation = if (dockedInButtonBar) 4.dp else 8.dp,
+                shadowElevation = if (dockedInButtonBar) 6.dp else 12.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.48f else 0.32f),
+                ),
+                modifier = Modifier
+                    .padding(
+                        horizontal = if (dockedInButtonBar) 2.dp else 10.dp,
+                        vertical = if (dockedInButtonBar) 2.dp else 4.dp,
+                    )
+                    .widthIn(max = maxPillWidthDp)
+                    .glassEdge(pillShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.28f)
+                    .pointerInput(collapseThresholdPx) {
+                        detectVerticalDragGestures(
+                            onDragStart = { collapseDrag = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                collapseDrag += dragAmount
+                                if (collapseDrag > collapseThresholdPx) {
+                                    collapseDrag = 0f
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onExpandChanged(false)
+                                }
+                            },
+                        )
+                    },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = if (dockedInButtonBar) 7.dp else 10.dp,
+                            vertical = if (dockedInButtonBar) 4.dp else 7.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (dockedInButtonBar) 5.dp else 6.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isDrawerOpen) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+                        },
+                        modifier = Modifier
+                            .size(iconSizeDp.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                interactionVersion++
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleDrawer()
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Apps,
+                                contentDescription = "Open App Drawer",
+                                tint = if (isDrawerOpen) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                modifier = Modifier.size(if (dockedInButtonBar) 19.dp else 22.dp),
+                            )
+                        }
+                    }
+
+                    resolvedSlots.dockPackages.forEach { pkg ->
+                        val app = appByPkg[pkg] ?: return@forEach
+                        Box(modifier = Modifier.width((iconSizeDp + 3f).dp)) {
+                            FastAppIconTile(
+                                app = app,
+                                iconSizeDp = iconSizeDp,
+                                iconShape = settings.iconShape,
+                                showLabel = false,
+                                onWallpaper = false,
+                                iconPackMode = settings.iconPackMode,
+                                customIconPackPackage = settings.customIconPackPackage,
+                                customLabel = settings.customAppLabels[app.packageName],
+                                customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                                onClick = {
+                                    interactionVersion++
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onLaunchPackage(app.packageName)
+                                },
+                                onLongClick = null,
+                            )
+                        }
+                    }
+
+                    if (resolvedSlots.dockPackages.isNotEmpty() && resolvedSlots.recentPackages.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .width(1.dp)
+                                .height(if (dockedInButtonBar) 20.dp else 24.dp)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
+                        )
+                    }
+
+                    resolvedSlots.recentPackages.forEach { pkg ->
+                        val app = appByPkg[pkg] ?: return@forEach
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width((iconSizeDp + 3f).dp),
+                        ) {
+                            FastAppIconTile(
+                                app = app,
+                                iconSizeDp = iconSizeDp,
+                                iconShape = settings.iconShape,
+                                showLabel = false,
+                                onWallpaper = false,
+                                iconPackMode = settings.iconPackMode,
+                                customIconPackPackage = settings.customIconPackPackage,
+                                customLabel = settings.customAppLabels[app.packageName],
+                                customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                                onClick = {
+                                    interactionVersion++
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onLaunchPackage(app.packageName)
+                                },
+                                onLongClick = null,
+                            )
+                            Spacer(modifier = Modifier.height(1.5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 7.dp, height = 2.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onExpandChanged(false)
+                        },
+                        modifier = Modifier.size(if (dockedInButtonBar) 24.dp else 28.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Minimize taskbar",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingAppDrawerOverlay(
+    settings: LauncherSettings,
+    installedAppsFlow: MutableStateFlow<List<AppInfo>>,
+    displayInfoFlow: MutableStateFlow<LiveDisplayInfo>,
+    onLaunchPackage: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val spec = LocalThemeSpec.current
+    val installedApps by installedAppsFlow.collectAsState()
+    val displayInfo by displayInfoFlow.collectAsState()
+    val isLargeScreen = displayInfo.isLargeUnfoldedScreen
+    var query by remember { mutableStateOf("") }
+
+    val filteredApps = remember(installedApps, settings.hiddenPackages, settings.customAppLabels, query) {
+        val q = query.trim().lowercase()
+        installedApps.asSequence()
+            .filter { it.packageName !in settings.hiddenPackages }
+            .filter { app ->
+                if (q.isEmpty()) true
+                else {
+                    val custom = settings.customAppLabels[app.packageName].orEmpty()
+                    app.label.lowercase().contains(q) || custom.lowercase().contains(q)
+                }
+            }
+            .toList()
+    }
+
+    val columns = if (isLargeScreen) settings.drawerExpandedColumns.coerceIn(5, 7) else 4
+    val cardShape = RoundedCornerShape(if (spec.glass) 30.dp else 26.dp)
+    val drawerBaseColor = resolveCustomSurfaceColor(
+        tint = settings.drawerBackgroundColor,
+        fallback = MaterialTheme.colorScheme.surfaceContainer,
+    )
+    val drawerAlpha = when (settings.drawerSurfaceStyle) {
+        SurfaceStyleOption.SOLID -> 0.98f
+        SurfaceStyleOption.FROSTED_GLASS -> (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.92f)
+        SurfaceStyleOption.TRANSPARENT -> 0.42f
+        SurfaceStyleOption.MATCH_THEME -> if (spec.glass) {
+            (settings.glassOpacity + 0.46f).coerceIn(0.76f, 0.94f)
+        } else {
+            settings.drawerBackgroundAlpha.coerceIn(0.84f, 0.98f)
+        }
+    }
+    val cardBg = drawerBaseColor.copy(alpha = drawerAlpha)
+    // Explicitly compute high-contrast label/icon color instead of relying on M3's contentColorFor(),
+    // which returns Color.Unspecified (-> Color.Black) whenever alpha < 1f is applied!
+    val isLightDrawerSurface = drawerBaseColor.luminance() > 0.45f && drawerAlpha >= 0.62f
+    val drawerContentColor = if (isLightDrawerSurface) Color(0xFF1A1C1E) else Color.White
+    val drawerMutedColor = drawerContentColor.copy(alpha = 0.72f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.28f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = if (isLargeScreen) 32.dp else 14.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = cardShape,
+            color = cardBg,
+            contentColor = drawerContentColor,
+            tonalElevation = 10.dp,
+            shadowElevation = 18.dp,
+            border = BorderStroke(
+                1.dp,
+                drawerContentColor.copy(alpha = if (spec.glass) 0.22f else 0.14f),
+            ),
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(0.82f)
+                .glassEdge(cardShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.24f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides drawerContentColor) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "All Apps",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = drawerContentColor,
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close app drawer",
+                                tint = drawerMutedColor,
+                            )
+                        }
+                    }
+
+                    val searchBar: @Composable () -> Unit = {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            placeholder = { Text("Search apps", color = drawerMutedColor) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drawerMutedColor) },
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = { query = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear search", tint = drawerMutedColor)
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(24.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = drawerContentColor,
+                                unfocusedTextColor = drawerContentColor,
+                                cursorColor = MaterialTheme.colorScheme.primary,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = drawerContentColor.copy(alpha = 0.28f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                        )
+                    }
+
+                    if (!settings.drawerSearchAtBottom) {
+                        searchBar()
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        items(
+                            items = filteredApps,
+                            key = { it.packageName },
+                        ) { app ->
+                            FastAppIconTile(
+                                app = app,
+                                iconSizeDp = settings.iconSizeDp.coerceIn(44f, 56f),
+                                iconShape = settings.iconShape,
+                                showLabel = true,
+                                onWallpaper = false,
+                                iconPackMode = settings.iconPackMode,
+                                customIconPackPackage = settings.customIconPackPackage,
+                                customLabel = settings.customAppLabels[app.packageName],
+                                customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                                onClick = { onLaunchPackage(app.packageName) },
+                                onLongClick = null,
+                            )
+                        }
+                    }
+
+                    if (settings.drawerSearchAtBottom) {
+                        searchBar()
+                    }
+                }
+            }
+        }
+    }
+}

@@ -43,6 +43,8 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
+import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
+import com.rafyvitto.MotoFoldcher.taskbar.TaskbarRecentsResolver
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
@@ -932,5 +934,99 @@ class FoldableLogicTest {
         )
         assertEquals(0f, fullX, 0.001f)
         assertEquals(0f, fullY, 0.001f)
+    }
+
+    @Test
+    fun persistentTaskbar_visibilityAndDeduplicatedRecentsLogic() {
+        TaskbarDisplayMode.entries.forEach { assertEquals(it, TaskbarDisplayMode.fromKey(it.key)) }
+
+        // Never shows on Home screen or when disabled
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = true,
+                isLargeScreen = true,
+            ),
+        )
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = false,
+                isLauncherForeground = false,
+                enableOnOuterScreen = true,
+                isLargeScreen = true,
+            ),
+        )
+        // Outer screen is strictly hidden unless "Enable in the outer screen" is ticked ON
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = false,
+                isLargeScreen = false,
+            ),
+        )
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = true,
+                isLargeScreen = false,
+            ),
+        )
+        // Never shows on Lock Screen / Keyguard even when unfolded and not on Home
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = true,
+                isLargeScreen = true,
+                isKeyguardLocked = true,
+            ),
+        )
+        // Large unfolded inner screen shows cleanly even when outer-screen toggle is OFF
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = false,
+                isLargeScreen = true,
+                isKeyguardLocked = false,
+            ),
+        )
+
+        // Physical panel classifier distinguishes Fold 6 outer cover (968x2376) from inner (1856x2160)
+        // even if custom Developer Options DPI inflates widthDp on the outer screen!
+        assertFalse(
+            TaskbarRecentsResolver.classifyLargeScreen(
+                widthDp = 600,
+                heightDp = 1472,
+                physicalWidthPx = 968,
+                physicalHeightPx = 2376,
+            ),
+        )
+        assertTrue(
+            TaskbarRecentsResolver.classifyLargeScreen(
+                widthDp = 690,
+                heightDp = 800,
+                physicalWidthPx = 1856,
+                physicalHeightPx = 2160,
+            ),
+        )
+
+        // Dock + Recents resolution deduplicates dock apps, excludes self & hidden apps, and falls back smoothly
+        val resolved = TaskbarRecentsResolver.resolveTaskbarApps(
+            pinnedDockPackages = listOf("com.phone", "", "com.msg", "com.hidden"),
+            usageRecentPackages = listOf("com.rafyvitto.MotoFoldcher", "com.settings", "com.msg", "com.youtube"),
+            launcherRecentPackages = listOf("com.spotify", "com.youtube", "com.maps"),
+            installedPackageSet = setOf("com.phone", "com.msg", "com.hidden", "com.settings", "com.youtube", "com.spotify", "com.maps"),
+            hiddenPackages = setOf("com.hidden"),
+            selfPackageName = "com.rafyvitto.MotoFoldcher",
+            showDockApps = true,
+            maxDockCount = 5,
+            maxRecentCount = 3,
+        )
+        assertEquals(listOf("com.phone", "com.msg"), resolved.dockPackages)
+        assertEquals(listOf("com.settings", "com.youtube", "com.spotify"), resolved.recentPackages)
     }
 }

@@ -117,6 +117,8 @@ import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairOverviewActions
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairQsbBar
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
+import com.rafyvitto.MotoFoldcher.taskbar.LauncherForegroundTracker
+import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
@@ -201,8 +203,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        LauncherForegroundTracker.setLauncherForeground(true)
         appsRefreshSignal++
         wallpaperSyncSignal++
+    }
+
+    override fun onPause() {
+        LauncherForegroundTracker.setLauncherForeground(false)
+        super.onPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -258,6 +266,10 @@ class MainActivity : ComponentActivity() {
                 context.observeLauncherSettings(defaultPackagesFlow)
             }.collectAsState(initial = null)
             val settings = loadedSettings ?: return@setContent
+
+            LaunchedEffect(settings.taskbarEnabled, wallpaperSyncSignal) {
+                PersistentTaskbarController.syncServiceState(context, settings)
+            }
 
             // Pre-warm ONLY the user's active icon pack & monochrome mode off-thread in parallel!
             val activePackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) {
@@ -1058,6 +1070,9 @@ fun ExpressiveFoldableHome(
     val latestOpenFolderOpen by rememberUpdatedState(openFolderId != null)
     val isFoldableDevice = screenState.supportsBookFoldLayout ||
         (hingeAngleState.hasSensor && !screenState.isClamshellFlip)
+    LaunchedEffect(isFoldableDevice) {
+        LauncherForegroundTracker.reportFoldableHardware(isFoldableDevice)
+    }
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
