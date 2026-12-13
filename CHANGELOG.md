@@ -2,6 +2,37 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.3.0] - 2026-12-13
+
+Adds the new **Frosted Glass** launcher design system, fixes **Independent** foldable outer/inner screen isolation, hardens **Floating Taskbar** lock screen & inner Home screen visibility, and resolves widget live updates and resizing issues.
+
+### New Features
+- **Frosted Glass Design System (`LauncherStyle.FROSTED_GLASS`)**:
+  - Soft milky frosted acrylic translucency with a smooth diffused vertical sheen and subtle hairline edge (distinct from Liquid Glass's bright corner specular rims), complete with dedicated **Frost opacity** and **Frost sheen** sliders in **Theme & Icon Pack** settings and Welcome setup.
+  - Applied cohesively across the **Dock**, **Google Search Bar**, **Home Folder tiles**, **Opened Folder windows**, **Widget card backdrops**, **App Drawer**, **Floating Taskbar**, **Context Menus**, **Home Options Popup**, and **Edit Icon / Folder dialogs**.
+- **Sleek Compact Outer Screen Dock & Matching Google Search Bar**:
+  - Redesigned the outer cover screen Dock as a compact `56dp` floating capsule pill (`28dp` corner radius, `10dp` side inset, compact `40dp` icon framing) aligned 1:1 horizontally with a slim `46dp` outer Google Search Bar.
+- **New Taskbar Toggle — "Show on inner home screen"**:
+  - Added an opt-in toggle (default **OFF**) in **Settings → Taskbar (Experimental)** so the Floating Taskbar automatically detects and hides on the unfolded inner Home screen unless explicitly enabled by the user.
+
+### Foldable & Independent Layout Fixes
+- **True Outer/Inner Screen Isolation in `Independent` Mode**:
+  - Added `isUnfolded` ownership for pinned widgets (`PinnedWidgetEntry`) and home folders (`HomeFolderEntry`), separate `unfoldedDockPackages`, automatic one-time snapshot migration when enabling `Independent`, and backup serialization support.
+  - Added live `DisplayManager` physical-panel aspect-ratio classification in `FoldPosture` so custom Developer Options Minimum Width DPI on the outer screen or Samsung Screen Zoom on the inner screen never causes outer and inner edits to collide.
+  - Made `updateLauncherSettings` read the latest DataStore preferences atomically inside `launcherDataStore.edit` so concurrent writes never clobber foldable layout changes.
+- **Full Foldable Settings Audit**:
+  - Upgraded **Same as cover (`MIRROR`)** to a full swipeable `HorizontalPager` with transitions, edge-drag auto-flip, and page indicator dots.
+  - Exposed **Page order (`FoldPageOrder`)** in Foldable settings when `Independent` is selected, extended **Expand** pages for widgets/folders on higher pages, tracked `lastTouchedLargePage` across all unfolded modes for **After folding → Last panel**, and enabled **Follow hinge angle** on book foldables before unfolding completes.
+
+### Floating Taskbar & Widget Reliability Fixes
+- **Lock Screen & Inner Home Screen Hiding**:
+  - Fixed Android 13+ system broadcast registration (`RECEIVER_EXPORTED`) for `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` / `ACTION_USER_PRESENT` / `ACTION_DREAMING_*`, added `Display.STATE_ON` and SystemUI/AOD Keyguard window interception before package filtering, and tightened lock checks so the taskbar never appears on either outer or inner lock screens.
+  - Fixed `MainActivity` foreground tracking (`onStart`/`onResume`/`onNewIntent`/`onWindowFocusChanged`/`onStop` + `MainActivity` accessibility events) so transient overlays (notification shade, volume, edge panel) never falsely reveal the taskbar on the inner Home screen.
+- **Widget Live Updates & Non-Crushing Resizing**:
+  - Switched `LauncherAppWidgetHost` to Activity context with paired `onHostStart()`/`onHostStop()` listening, added `OPTION_APPWIDGET_HOST_CATEGORY`, forced Compose `AndroidView` measure/layout/invalidate passes on async `RemoteViews` updates, and refreshed widgets after configuration even on `RESULT_CANCELED` — fixing live updates and collection widgets such as Google News stuck on *"Loading..."*.
+  - Added sibling collision boundaries (`8dp` gap), anchored opposite-edge commits, dynamic cell-based `minCols`/`minRows`, and non-crushing `FreeWidgetLayer` placement so resizing widgets never sticks to or shrinks neighboring widgets and cleanly expands into empty rows/columns.
+- Verified with **30 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.2.0] - 2026-12-13
 
 Brings signature **Lawnchair 16-dev** Home screen interactions, real Android App Shortcuts, spring-loaded drag workspace animations, and anchored folder morphing.

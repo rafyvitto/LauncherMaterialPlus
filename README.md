@@ -1,12 +1,12 @@
 # MotoFoldcher
 
-A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, **expressive-launcher** visual design systems (**Liquid Glass**, **Material 3 Expressive**, and **Material You Lite**), and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
+A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, **expressive-launcher** visual design systems (**Liquid Glass**, **Frosted Glass**, **Material 3 Expressive**, and **Material You Lite**), and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
 
 ---
 
 ## Download
 
-- **Latest Release (`v1.2.0`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.2.0.apk`](releases/MotoFoldcher-v1.2.0.apk).
+- **Latest Release (`v1.3.0`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.3.0.apk`](releases/MotoFoldcher-v1.3.0.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -15,9 +15,9 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 - **Built 100% in Jetpack Compose** with O(1) asynchronous LRU icon caching (`AppIconCache`), live newly-installed app updates via `LauncherApps.Callback`, DataStore preferences (`launcherDataStore`), and 60–120 FPS Draw-phase animations.
 - **First-Class Foldable & Adaptive Support**: dual-pane book spreads, synchronized unfold animations, and split-screen App Pairs for book-style foldables (Galaxy Z Fold, Pixel Fold, etc.), tall single-pane conformance for clamshell foldables (Galaxy Z Flip 5+), and automatic hiding of foldable-only menus on standard non-foldable phones.
-- **Three Unified Design Systems**: switch seamlessly between **Liquid Glass** (frosted depth & specular corner rims), **Material 3 Expressive** (bold headlines, spring physics & tonal accent chrome), and **Material You Lite** (zero-blur crisp `16dp` corners)—applied consistently across Home, Dock, Drawer, Settings, Folder popups, Context menus, and Edit dialogs.
-- **Interactive Grid-Snapped Home & Lawnchair 16-dev Experience**: GPU spring-loaded drag zoom-out with adjacent page peeks, dual **`× Remove`** / **`⚙ Widget settings`** top drop pills, 3-tier app long-press menus with real Android App Shortcuts + app-filtered Widgets + Open in Store, crisp white circular widget resize handles, anchored in-place 3×3 folder morphing with bottom title & pill page dots, and customizable swipe/folder/popup/app opening animations.
-- **One UI-Style Persistent Taskbar (Experimental)**: floating row of pinned Dock apps, live Recent apps, and a hardware-blurred in-app App Drawer overlay that stays accessible across apps (including Phone Settings via optional privacy-minimal Accessibility overlay), automatically docks alongside 3-button navigation on unfolded screens, and hides on Home, lock screen, and outer cover displays (unless opted in).
+- **Four Unified Design Systems**: switch seamlessly between **Liquid Glass** (frosted depth & specular corner rims), **Frosted Glass** (milky frosted acrylic pills, diffused sheen & subtle hairline edges), **Material 3 Expressive** (bold headlines, spring physics & tonal accent chrome), and **Material You Lite** (zero-blur crisp `16dp` corners)—applied consistently across Home, Dock, Search Bar, Drawer, Settings, Folder tiles & popups, Widget card backdrops, Context menus, Floating Taskbar, and Edit dialogs.
+- **Interactive Grid-Snapped Home & Lawnchair 16-dev Experience**: GPU spring-loaded drag zoom-out with adjacent page peeks, dual **`× Remove`** / **`⚙ Widget settings`** top drop pills, 3-tier app long-press menus with real Android App Shortcuts + app-filtered Widgets + Open in Store, collision-aware non-crushing widget resizing with crisp white circular handles, anchored in-place 3×3 folder morphing with bottom title & pill page dots, and customizable swipe/folder/popup/app opening animations.
+- **One UI-Style Persistent Taskbar (Experimental)**: floating row of pinned Dock apps, live Recent apps, and a hardware-blurred in-app App Drawer overlay that stays accessible across apps (including Phone Settings via optional privacy-minimal Accessibility overlay), automatically docks alongside 3-button navigation on unfolded screens, hides reliably on outer/inner lock screens and Home (with an opt-in **"Show on inner home screen"** setting), and stays off on the outer screen unless enabled.
 - **Full `.lawnchair` Backup & Restore**: create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
 
 ---
