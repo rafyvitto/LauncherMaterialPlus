@@ -1053,14 +1053,15 @@ fun LawnchairWorkspace(
         label = "OverviewScale",
     )
     // Lawnchair 16-dev spring-loaded drag zoom-out reveals adjacent Home pages peeking on left/right!
+    // Critically damped (dampingRatio = 1f) + coerceAtLeast(0.dp) ensures padding NEVER overshoots negative!
     val dragPeekPaddingDp by animateDpAsState(
         targetValue = if (isDragging || isOverviewMode) 22.dp else 0.dp,
-        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 1f),
         label = "DragPeekPadding",
     )
     val dragPageSpacingDp by animateDpAsState(
         targetValue = if (isDragging || isOverviewMode) 14.dp else 0.dp,
-        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 1f),
         label = "DragPageSpacing",
     )
     val widgetsByPage = remember(settings.pinnedWidgets) {
@@ -1224,8 +1225,8 @@ fun LawnchairWorkspace(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
-                        contentPadding = PaddingValues(horizontal = dragPeekPaddingDp),
-                        pageSpacing = dragPageSpacingDp,
+                        contentPadding = PaddingValues(horizontal = dragPeekPaddingDp.coerceAtLeast(0.dp)),
+                        pageSpacing = dragPageSpacingDp.coerceAtLeast(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .homeEdgeBoundaryHaptics(
