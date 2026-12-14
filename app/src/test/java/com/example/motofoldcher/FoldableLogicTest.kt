@@ -5,6 +5,8 @@ import androidx.window.layout.FoldingFeature
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightVector
+import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
+import com.rafyvitto.MotoFoldcher.ui.theme.WidgetContentBounds
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.BackupManifest
@@ -1476,5 +1478,64 @@ class FoldableLogicTest {
         )
         assertEquals(1, normalizedFolders.size)
         assertFalse(normalizedFolders.first().isUnfolded)
+    }
+
+    @Test
+    fun widgetBoundsMath_computesTightSymmetricalGlassFrameForNonSquareAndFullWidgets() {
+        // 1. Compact non-square scalloped clock centered vertically inside a tall 180x260dp cell
+        val w = 64
+        val h = 96
+        val cx = 32f
+        val cy = 48f
+        val baseR = 22f
+        val scalloped = ByteArray(w * h)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dx = x - cx
+                val dy = y - cy
+                val dist = kotlin.math.hypot(dx, dy)
+                val angle = kotlin.math.atan2(dy.toDouble(), dx.toDouble())
+                val r = baseR + 2.5f * kotlin.math.cos(12.0 * angle).toFloat()
+                if (dist <= r) {
+                    scalloped[y * w + x] = 255.toByte()
+                }
+            }
+        }
+        val bounds = WidgetBoundsMath.extractContentBounds(scalloped, w, h)
+        assertTrue(bounds.hasContent)
+        assertTrue(bounds.topFrac > 0.20f)
+        assertTrue(bounds.bottomFrac < 0.80f)
+
+        val tightFrame = WidgetBoundsMath.computeTightCardFrameDp(
+            bounds = bounds,
+            cellWidthDp = 180f,
+            cellHeightDp = 260f,
+            cushionDp = 7f,
+            maxBleedXDp = 4f,
+            maxBleedYDp = 4f,
+        )
+        // Frame tightly hugs the compact clock height instead of stretching across the full 260dp cell!
+        assertTrue("Expected tight height < 190dp, got ${tightFrame.heightDp}", tightFrame.heightDp < 190f)
+        assertTrue("Expected nearly square clock frame", kotlin.math.abs(tightFrame.widthDp - tightFrame.heightDp) < 20f)
+        assertTrue(tightFrame.topDp > 30f)
+
+        // 2. Full-bleed rectangular widget (like Calendar) gets symmetrical cushion bleed clamped safely
+        val fullBounds = WidgetContentBounds(hasContent = true, 0f, 0f, 1f, 1f)
+        val fullFrame = WidgetBoundsMath.computeTightCardFrameDp(
+            bounds = fullBounds,
+            cellWidthDp = 340f,
+            cellHeightDp = 300f,
+            cushionDp = 7f,
+            maxBleedXDp = 4f,
+            maxBleedYDp = 4f,
+        )
+        assertEquals(-4f, fullFrame.leftDp, 0.01f)
+        assertEquals(-4f, fullFrame.topDp, 0.01f)
+        assertEquals(348f, fullFrame.widthDp, 0.01f)
+        assertEquals(308f, fullFrame.heightDp, 0.01f)
+
+        // 3. Empty / unrendered widget returns hasContent = false
+        val emptyBounds = WidgetBoundsMath.extractContentBounds(ByteArray(w * h), w, h)
+        assertFalse(emptyBounds.hasContent)
     }
 }

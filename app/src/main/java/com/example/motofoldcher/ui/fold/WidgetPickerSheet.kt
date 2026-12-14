@@ -28,6 +28,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -133,10 +134,14 @@ import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsExtractor
+import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
+import com.rafyvitto.MotoFoldcher.ui.theme.WidgetContentBounds
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -183,11 +188,26 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
     var onDragStart: ((Offset) -> Unit)? = null
     var onDragMove: ((Offset) -> Unit)? = null
     var onDragFinish: ((wasDragged: Boolean) -> Unit)? = null
+    var onVisualContentChanged: (() -> Unit)? = null
     var allowInterceptLongPress: Boolean = true
     var blockChildTouches: Boolean = false
     var callbackOwner: Any? = null
 
     private var hasRenderedContent: Boolean = false
+    private var lastLayoutSizeKey: Long = -1L
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        val w = right - left
+        val h = bottom - top
+        if (w > 0 && h > 0) {
+            val sizeKey = (w.toLong() shl 32) or (h.toLong() and 0xFFFFFFFFL)
+            if (changed || sizeKey != lastLayoutSizeKey) {
+                lastLayoutSizeKey = sizeKey
+                post { onVisualContentChanged?.invoke() }
+            }
+        }
+    }
 
     override fun updateAppWidget(remoteViews: RemoteViews?) {
         // Guard against transient null RemoteViews updates wiping already-rendered live content
@@ -211,6 +231,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 )
                 layout(left, top, right, bottom)
                 invalidate()
+                onVisualContentChanged?.invoke()
             }
         }
     }
@@ -229,6 +250,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             onDragStart = null
             onDragMove = null
             onDragFinish = null
+            onVisualContentChanged = null
             callbackOwner = null
         }
     }
@@ -238,6 +260,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         onDragStart = null
         onDragMove = null
         onDragFinish = null
+        onVisualContentChanged = null
         callbackOwner = null
     }
 
@@ -1114,6 +1137,54 @@ fun HostedWidgetCard(
                 val showLiquidBackdrop = spec.glass && glassAvailable
                 val showFrostedBackdrop = spec.frosted && glassAvailable
                 val showOpaqueFallbackBackdrop = spec.isTranslucent && !glassAvailable
+                val showAnyBackdrop = showLiquidBackdrop || showFrostedBackdrop || showOpaqueFallbackBackdrop || widgetShowBackground
+
+                var hostViewRef by remember(entry.appWidgetId) { mutableStateOf<LauncherAppWidgetHostView?>(null) }
+                var visualVersion by remember(entry.appWidgetId) { mutableIntStateOf(0) }
+                var contentBounds by remember(entry.appWidgetId) { mutableStateOf<WidgetContentBounds?>(null) }
+                val viewEpoch = controller.widgetEpoch(entry.appWidgetId)
+
+                LaunchedEffect(
+                    hostViewRef,
+                    visualVersion,
+                    committedWidthDp,
+                    innerHeightDp,
+                    widgetConfigVersion,
+                    viewEpoch,
+                    showAnyBackdrop,
+                    isResizing,
+                ) {
+                    if (!showAnyBackdrop || isResizing) return@LaunchedEffect
+                    val host = hostViewRef ?: return@LaunchedEffect
+                    val retryDelaysMs = longArrayOf(50L, 260L, 700L)
+                    for (waitMs in retryDelaysMs) {
+                        delay(waitMs)
+                        if (!host.isAttachedToWindow || host.width <= 4 || host.height <= 4) continue
+                        val extracted = WidgetBoundsExtractor.extractBounds(host)
+                        if (extracted != null && extracted.hasContent) {
+                            contentBounds = extracted
+                            break
+                        }
+                    }
+                }
+
+                // Compute a tight, symmetrical glass-card frame hugging the widget's real height & width
+                // with a clean ~7dp glass cushion all around — crisp analytical vector corners identical
+                // across both compact non-square widgets (Clock/Weather) and full cards (NPR/Watchlist/Calendar).
+                val hasMeasuredBounds = contentBounds?.hasContent == true
+                val maxBleedX = minOf(4f, horizontalPad.value * 0.55f)
+                val maxBleedY = minOf(4f, verticalPad.value * 0.80f)
+                val cardFrame = remember(contentBounds, committedWidthDp, innerHeightDp, maxBleedX, maxBleedY) {
+                    WidgetBoundsMath.computeTightCardFrameDp(
+                        bounds = contentBounds,
+                        cellWidthDp = committedWidthDp.value,
+                        cellHeightDp = innerHeightDp,
+                        cushionDp = WidgetBoundsMath.DEFAULT_CUSHION_DP,
+                        maxBleedXDp = maxBleedX,
+                        maxBleedYDp = maxBleedY,
+                    )
+                }
+
                 val backdropColor = when {
                     showLiquidBackdrop -> {
                         val liquidBase = if (isDarkWidgetSurface) {
@@ -1145,42 +1216,52 @@ fun HostedWidgetCard(
                     )
                     else -> null
                 }
+                val renderBackdropNow = showAnyBackdrop && hasMeasuredBounds && !isResizing
+                val minCardSideDp = minOf(cardFrame.widthDp, cardFrame.heightDp)
+                val tightCardShape = RoundedCornerShape(
+                    (spec.uniformCorner?.value ?: widgetCornerRadiusDp)
+                        .coerceIn(0f, (minCardSideDp * 0.28f).coerceAtLeast(12f)).dp,
+                )
+
                 Box(
                     modifier = Modifier
                         .width(committedWidthDp)
-                        .height(innerHeightDp.dp),
+                        .height(innerHeightDp.dp)
+                        .alpha(if (isBeingDragged) 0.28f else 1f),
                 ) {
-                    Surface(
-                        shape = widgetShape,
-                        color = backdropColor,
-                        shadowElevation = if (widgetShowBackground && spec.shadows) 4.dp else 0.dp,
-                        border = widgetBorder,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(if (isBeingDragged) 0.28f else 1f)
-                            .clip(widgetShape)
-                            .liquidGlassLensRim(
-                                shape = widgetShape,
-                                enabled = showLiquidBackdrop && !isResizing,
-                                dark = isDarkWidgetSurface,
-                                specStrength = (widgetFrostSheen * 1.05f).coerceIn(0f, 1.5f),
-                                dispersion = widgetLiquidRefraction,
-                                rimAlpha = 0.26f,
-                            )
-                            .frostedVeil(
-                                shape = widgetShape,
-                                enabled = showFrostedBackdrop && !isResizing,
-                                dark = isDarkWidgetSurface,
-                                sheenStrength = widgetFrostSheen,
-                            ),
-                    ) {
+                    // Layer 1: Translucent glass / frosted / expressive / lite backdrop card BEHIND
+                    // the widget, tightly fitted to the widget's real height & width + ~7dp glass cushion.
+                    if (renderBackdropNow) {
+                        Surface(
+                            shape = tightCardShape,
+                            color = backdropColor,
+                            shadowElevation = if (widgetShowBackground && spec.shadows) 4.dp else 0.dp,
+                            border = widgetBorder,
+                            modifier = Modifier
+                                .offset(x = cardFrame.leftDp.dp, y = cardFrame.topDp.dp)
+                                .size(width = cardFrame.widthDp.dp, height = cardFrame.heightDp.dp),
+                        ) {}
+                    } else if (!isResizing && (isEditMode || isBeingDragged)) {
+                        Surface(
+                            shape = widgetShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {}
+                    }
+
+                    // Layer 2: Unclipped live Android AppWidgetHostView
+                    Box(modifier = Modifier.fillMaxSize()) {
                         if (providerInfo != null) {
                             val widthDpInt = committedWidthDp.value.roundToInt().coerceAtLeast(72)
-                            val viewEpoch = controller.widgetEpoch(entry.appWidgetId)
                             key(entry.appWidgetId, viewEpoch) {
                                 AndroidView(
                                     factory = { _ ->
-                                        controller.getOrCreateHostView(entry.appWidgetId, providerInfo)
+                                        controller.getOrCreateHostView(entry.appWidgetId, providerInfo).also { v ->
+                                            if (v is LauncherAppWidgetHostView) {
+                                                hostViewRef = v
+                                            }
+                                        }
                                     },
                                     update = { hostView: AppWidgetHostView ->
                                         controller.updateHostViewSizeIfNeeded(
@@ -1191,9 +1272,13 @@ fun HostedWidgetCard(
                                             configVersion = widgetConfigVersion,
                                         )
                                         (hostView as? LauncherAppWidgetHostView)?.apply {
+                                            if (hostViewRef !== this) hostViewRef = this
                                             callbackOwner = callbackOwnerToken
                                             allowInterceptLongPress = !latestIsResizing
                                             blockChildTouches = latestIsResizing
+                                            onVisualContentChanged = {
+                                                visualVersion += 1
+                                            }
                                             onLongPressHaptic = {
                                                 dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                                                 if (latestDragHaptics) {
@@ -1281,6 +1366,31 @@ fun HostedWidgetCard(
                                 }
                             }
                         }
+                    }
+
+                    // Layer 3: Crisp native-DPI analytical vector Liquid Glass / Frosted Glass rim
+                    // gleaming cleanly around the tight padded card frame (exact Picture-3 look!)
+                    if (renderBackdropNow && (showLiquidBackdrop || showFrostedBackdrop)) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = cardFrame.leftDp.dp, y = cardFrame.topDp.dp)
+                                .size(width = cardFrame.widthDp.dp, height = cardFrame.heightDp.dp)
+                                .clip(tightCardShape)
+                                .liquidGlassLensRim(
+                                    shape = tightCardShape,
+                                    enabled = showLiquidBackdrop,
+                                    dark = isDarkWidgetSurface,
+                                    specStrength = (widgetFrostSheen * 1.05f).coerceIn(0f, 1.5f),
+                                    dispersion = widgetLiquidRefraction,
+                                    rimAlpha = 0.26f,
+                                )
+                                .frostedVeil(
+                                    shape = tightCardShape,
+                                    enabled = showFrostedBackdrop,
+                                    dark = isDarkWidgetSurface,
+                                    sheenStrength = widgetFrostSheen,
+                                ),
+                        )
                     }
                 }
             }
