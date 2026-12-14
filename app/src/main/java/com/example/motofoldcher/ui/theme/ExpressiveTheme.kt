@@ -22,7 +22,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.glass.LocalGlassAccessibilitySettings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -339,8 +343,11 @@ fun Modifier.frostedVeil(
 
 /**
  * Adaptive surface styled automatically by [LocalThemeSpec]:
- * - Liquid Glass: translucent glass plate + Specular corner rim & gloss
- * - Frosted Glass: soft milky frosted acrylic plate + diffused vertical frost veil & hairline border
+ * - Liquid Glass (QWEA0 + Haze 2): AGSL SDF dual-lobe tilt-reactive specular rim, prismatic
+ *   chromatic dispersion, and real-time Haze 2 `hazeGlass` optical refraction over [hazeState].
+ * - Material 3 Frosted (marodriguezd/material-3-frosted + Haze 2): real-time `hazeBlur` with M3
+ *   tonal `surfaceContainer` tint, subtle acrylic grain, and automatic opaque fallback when
+ *   [LocalGlassAvailable] is false.
  * - Material 3 Expressive: tonal accent surface with optional shadow elevation
  * - Material You Lite: crisp solid surface, uniform 16dp corners, zero blur/shadows
  */
@@ -352,57 +359,107 @@ fun ThemedPanel(
     expressiveColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     alphaOverride: Float? = null,
+    hazeState: HazeState? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val spec = LocalThemeSpec.current
+    val glassAvailable = LocalGlassAvailable.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     when {
         spec.glass -> {
-            val basePlate = if (dark) {
-                lerp(Color(0xFF141820), MaterialTheme.colorScheme.primary, 0.08f)
+            if (!glassAvailable) {
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 2.dp,
+                    modifier = modifier.clip(shape),
+                ) {
+                    Box(content = content)
+                }
             } else {
-                lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
-            }
-            val alpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.18f, 0.88f)
-            Surface(
-                shape = shape,
-                color = basePlate.copy(alpha = alpha),
-                contentColor = if (dark) Color.White else Color(0xFF12151C),
-                modifier = modifier
-                    .clip(shape)
-                    .glassEdge(
-                        shape = shape,
-                        enabled = true,
-                        strength = settings.glassHighlightStrength,
-                        rimAlpha = spec.outlineAlpha * 0.7f,
-                    ),
-            ) {
-                Box(content = content)
+                val basePlate = if (dark) {
+                    lerp(Color(0xFF141820), MaterialTheme.colorScheme.primary, 0.08f)
+                } else {
+                    lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
+                }
+                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.18f, 0.88f)
+                // When backed by live Haze 2 optical refraction, lighten the fill slightly so
+                // refracted home/drawer content shines cleanly through the lens!
+                val fillAlpha = if (hazeState != null) (baseAlpha * 0.62f).coerceIn(0.12f, 0.62f) else baseAlpha
+                Surface(
+                    shape = shape,
+                    color = basePlate.copy(alpha = fillAlpha),
+                    contentColor = if (dark) Color.White else Color(0xFF12151C),
+                    modifier = modifier
+                        .clip(shape)
+                        .liquidGlassHazeBackdrop(
+                            hazeState = hazeState,
+                            shape = shape,
+                            enabled = hazeState != null,
+                            blurStrength = settings.glassBlurStrength,
+                            refractionStrength = settings.liquidRefractionStrength,
+                            specularStrength = settings.glassHighlightStrength,
+                            containerColor = basePlate,
+                            tintAlpha = if (dark) 0.14f else 0.18f,
+                        )
+                        .liquidGlassLensRim(
+                            shape = shape,
+                            enabled = true,
+                            dark = dark,
+                            specStrength = settings.glassHighlightStrength,
+                            dispersion = settings.liquidRefractionStrength,
+                            rimAlpha = spec.outlineAlpha * 0.7f,
+                        ),
+                ) {
+                    Box(content = content)
+                }
             }
         }
         spec.frosted -> {
-            val frostPlate = if (dark) {
-                lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
+            if (!glassAvailable) {
+                Surface(
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 2.dp,
+                    modifier = modifier.clip(shape),
+                ) {
+                    Box(content = content)
+                }
             } else {
-                lerp(Color(0xFFF2F5FB), MaterialTheme.colorScheme.primary, 0.06f)
-            }
-            val defaultFrostAlpha = (settings.glassOpacity + 0.14f).coerceIn(0.32f, 0.84f)
-            val alpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.28f, 0.88f)
-            Surface(
-                shape = shape,
-                color = frostPlate.copy(alpha = alpha),
-                contentColor = if (dark) Color.White else Color(0xFF141821),
-                modifier = modifier
-                    .clip(shape)
-                    .frostedVeil(
-                        shape = shape,
-                        enabled = true,
-                        dark = dark,
-                        sheenStrength = settings.glassHighlightStrength,
-                    ),
-            ) {
-                Box(content = content)
+                val frostPlate = if (dark) {
+                    lerp(MaterialTheme.colorScheme.surfaceContainerHigh, Color(0xFF282E3A), 0.35f)
+                } else {
+                    lerp(MaterialTheme.colorScheme.surfaceContainerLowest, Color(0xFFF2F5FB), 0.40f)
+                }
+                val defaultFrostAlpha = (settings.glassOpacity + 0.14f).coerceIn(0.32f, 0.84f)
+                val baseAlpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.28f, 0.88f)
+                val fillAlpha = if (hazeState != null) (baseAlpha * 0.58f).coerceIn(0.18f, 0.64f) else baseAlpha
+                Surface(
+                    shape = shape,
+                    color = frostPlate.copy(alpha = fillAlpha),
+                    contentColor = if (dark) Color.White else Color(0xFF141821),
+                    modifier = modifier
+                        .clip(shape)
+                        .material3FrostedBackdrop(
+                            hazeState = hazeState,
+                            enabled = hazeState != null,
+                            blurStrength = settings.glassBlurStrength,
+                            tintColor = frostPlate,
+                            tintAlpha = if (dark) 0.24f else 0.30f,
+                            noiseFactor = 0.08f,
+                        )
+                        .frostedVeil(
+                            shape = shape,
+                            enabled = true,
+                            dark = dark,
+                            sheenStrength = settings.glassHighlightStrength,
+                        ),
+                ) {
+                    Box(content = content)
+                }
             }
         }
         else -> {
@@ -420,13 +477,25 @@ fun ThemedPanel(
     }
 }
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 fun ProvideExpressiveTheme(
     settings: LauncherSettings,
     content: @Composable () -> Unit,
 ) {
     val spec = remember(settings.launcherStyle) { LauncherThemes.of(settings.launcherStyle) }
-    CompositionLocalProvider(LocalThemeSpec provides spec, content = content)
+    val glassAvailable by rememberGlassAvailability(reduceTransparency = settings.frostedReduceTransparency)
+    val lightDir by rememberLiquidLightDirection(enabled = spec.glass && settings.liquidSensorLighting)
+    val accessibility = remember(settings.frostedReduceTransparency) {
+        buildGlassAccessibilitySettings(settings.frostedReduceTransparency)
+    }
+    CompositionLocalProvider(
+        LocalThemeSpec provides spec,
+        LocalGlassAvailable provides glassAvailable,
+        LocalLiquidLightDir provides lightDir,
+        LocalGlassAccessibilitySettings provides accessibility,
+        content = content,
+    )
 }
 
 private val CloverShape = GenericShape { size, _ ->

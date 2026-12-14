@@ -119,7 +119,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
-import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -921,7 +921,14 @@ private fun PersistentTaskbarPillHost(
                     )
                     .widthIn(max = maxPillWidthDp)
                     .clip(pillShape)
-                    .glassEdge(pillShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.28f)
+                    .liquidGlassLensRim(
+                        shape = pillShape,
+                        enabled = spec.glass,
+                        dark = darkSurface,
+                        specStrength = settings.glassHighlightStrength * 0.82f,
+                        dispersion = settings.liquidRefractionStrength,
+                        rimAlpha = 0.28f,
+                    )
                     .frostedVeil(pillShape, enabled = spec.frosted, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
                     .pointerInput(collapseThresholdPx) {
                         detectVerticalDragGestures(
@@ -1139,7 +1146,21 @@ private fun FloatingAppDrawerOverlay(
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.82f)
-                .glassEdge(cardShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.24f)
+                .clip(cardShape)
+                .liquidGlassLensRim(
+                    shape = cardShape,
+                    enabled = spec.glass,
+                    dark = !isLightDrawerSurface,
+                    specStrength = settings.glassHighlightStrength * 0.78f,
+                    dispersion = settings.liquidRefractionStrength,
+                    rimAlpha = 0.24f,
+                )
+                .frostedVeil(
+                    shape = cardShape,
+                    enabled = spec.frosted,
+                    dark = !isLightDrawerSurface,
+                    sheenStrength = settings.glassHighlightStrength,
+                )
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

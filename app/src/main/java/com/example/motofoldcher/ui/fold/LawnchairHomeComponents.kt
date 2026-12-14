@@ -193,11 +193,13 @@ import com.rafyvitto.MotoFoldcher.fold.launchAppShortcut
 import com.rafyvitto.MotoFoldcher.fold.rememberAppShortcuts
 import com.rafyvitto.MotoFoldcher.fold.rememberHasAppWidgets
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
@@ -899,6 +901,7 @@ fun LawnchairHomeOptionsPopup(
                     settings.popupShowLockLayout ||
                     (isFoldableDevice && settings.popupShowFoldableSettings)
 
+                val homeHazeState = LocalHomeHazeState.current
                 ThemedPanel(
                     shape = shape,
                     settings = settings,
@@ -909,6 +912,7 @@ fun LawnchairHomeOptionsPopup(
                         spec.glass -> (settings.glassOpacity + 0.48f).coerceAtMost(0.95f)
                         else -> 0.98f
                     },
+                    hazeState = if (spec.isTranslucent) homeHazeState else null,
                     modifier = Modifier
                         .width(244.dp)
                         .then(
@@ -4164,7 +4168,14 @@ private fun HomeFolderTile(
                 .size(iconSizeDp.dp)
                 .clip(shape)
                 .background(bgColor)
-                .glassEdge(shape = shape, enabled = spec.glass, strength = 0.65f, rimAlpha = 0.22f)
+                .liquidGlassLensRim(
+                    shape = shape,
+                    enabled = spec.glass,
+                    dark = isDarkFolder,
+                    specStrength = settings.glassHighlightStrength * 0.78f,
+                    dispersion = settings.liquidRefractionStrength,
+                    rimAlpha = 0.22f,
+                )
                 .frostedVeil(
                     shape = shape,
                     enabled = spec.frosted,
@@ -4436,6 +4447,7 @@ fun HomeFolderPopupOverlay(
                 enter = cardEnter,
                 exit = cardExit,
             ) {
+                val homeHazeState = LocalHomeHazeState.current
                 ThemedPanel(
                     shape = shape,
                     settings = settings,
@@ -4446,6 +4458,7 @@ fun HomeFolderPopupOverlay(
                         spec.glass -> (settings.glassOpacity + 0.45f).coerceAtMost(0.95f)
                         else -> 0.98f
                     },
+                    hazeState = if (spec.isTranslucent) homeHazeState else null,
                     modifier = Modifier
                         .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
                         .heightIn(max = 500.dp)

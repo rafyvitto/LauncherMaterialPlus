@@ -754,33 +754,69 @@ private fun ThemeDesignSettingsContent(
 
         if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
             HorizontalDivider()
-            Text("Liquid Glass options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Liquid Glass options (QWEA0 + Haze 2)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text("Glass opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassOpacity,
                 onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
                 valueRange = 0.18f..0.75f,
             )
-            Text("Specular corner highlight: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Text("Optical blur depth: ${(settings.glassBlurStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.glassBlurStrength,
+                onValueChange = { v -> onUpdate { it.copy(glassBlurStrength = v) } },
+                valueRange = 0f..1f,
+            )
+            Text("Specular rim highlight: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassHighlightStrength,
                 onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
                 valueRange = 0f..1.4f,
             )
+            Text("Refraction & chromatic dispersion: ${(settings.liquidRefractionStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.liquidRefractionStrength,
+                onValueChange = { v -> onUpdate { it.copy(liquidRefractionStrength = v) } },
+                valueRange = 0f..1f,
+            )
+            SwitchPreferenceRow(
+                title = "Tilt-reactive specular light",
+                subtitle = "Uses gravity sensor so glass edge highlights shift smoothly as you tilt your phone",
+                checked = settings.liquidSensorLighting,
+                onCheckedChange = { checked -> onUpdate { it.copy(liquidSensorLighting = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Reduce transparency",
+                subtitle = "Fallback to opaque high-contrast Material 3 containers",
+                checked = settings.frostedReduceTransparency,
+                onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
+            )
         } else if (settings.launcherStyle == LauncherStyle.FROSTED_GLASS) {
             HorizontalDivider()
-            Text("Frosted Glass options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Material 3 Frosted options (Haze 2 + Window Blur)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text("Frost opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassOpacity,
                 onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
                 valueRange = 0.20f..0.78f,
             )
-            Text("Frost sheen & edge softness: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Text("Frosted blur radius: ${(settings.glassBlurStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.glassBlurStrength,
+                onValueChange = { v -> onUpdate { it.copy(glassBlurStrength = v) } },
+                valueRange = 0f..1f,
+            )
+            Text("Frost sheen & hairline edge: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassHighlightStrength,
                 onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
                 valueRange = 0f..1.4f,
+            )
+            SwitchPreferenceRow(
+                title = "Reduce transparency",
+                subtitle = "Automatically swaps frosted surfaces to opaque high-contrast Material 3 chrome",
+                checked = settings.frostedReduceTransparency,
+                onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
             )
         } else if (settings.launcherStyle == LauncherStyle.EXPRESSIVE) {
             HorizontalDivider()

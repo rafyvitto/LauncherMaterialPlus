@@ -1,6 +1,10 @@
 package com.rafyvitto.MotoFoldcher
 
+import android.view.Surface
 import androidx.window.layout.FoldingFeature
+import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
+import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightMath
+import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightVector
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.BackupManifest
@@ -1232,5 +1236,63 @@ class FoldableLogicTest {
         assertEquals(0.18f, frostedBackup.drawerBackgroundAlpha, 0.01f)
         assertEquals(12f, frostedBackup.widgetPaddingDp, 0.01f)
         assertEquals(18f, frostedBackup.widgetSpacingDp, 0.01f)
+    }
+
+    @Test
+    fun liquidGlassAndMaterial3FrostedEngines_computeClampedOpticsAndFallbacks() {
+        // Flat phone (gravity < dead zone) falls back to QWEA0 30°/210° default light vector
+        val (defX, defY) = LiquidLightMath.remapToScreenLight(0.1f, 0.1f, Surface.ROTATION_0)
+        assertEquals(LiquidLightVector.DEFAULT_X, defX, 0.001f)
+        assertEquals(LiquidLightVector.DEFAULT_Y, defY, 0.001f)
+
+        // Tilted right in portrait produces normalized left-to-right light vector
+        val (tiltX, tiltY) = LiquidLightMath.remapToScreenLight(-6.0f, 8.0f, Surface.ROTATION_0)
+        assertEquals(1f, kotlin.math.hypot(tiltX, tiltY), 0.001f)
+        assertTrue(tiltX > 0f)
+        assertTrue(tiltY > 0f)
+
+        // Rotation 90 remaps sensor axes cleanly onto unit circle
+        val (rotX, rotY) = LiquidLightMath.remapToScreenLight(0f, 9.8f, Surface.ROTATION_90)
+        assertEquals(1f, kotlin.math.hypot(rotX, rotY), 0.001f)
+        assertTrue(rotX > 0.9f)
+
+        // Low-pass smoother always stays normalized
+        val smoothed = LiquidLightMath.smoothAndNormalize(0.866f, 0.5f, -0.5f, 0.866f)
+        assertEquals(1f, kotlin.math.hypot(smoothed.x, smoothed.y), 0.001f)
+
+        // Refraction clamping
+        assertEquals(0f, LiquidLightMath.clampRefractionStrength(-0.4f), 0.001f)
+        assertEquals(1f, LiquidLightMath.clampRefractionStrength(2.5f), 0.001f)
+
+        // Material 3 Frosted blur radius & AOSP-capped quantized window blur-behind
+        assertEquals(FrostedGlassMath.MIN_HAZE_BLUR_DP, FrostedGlassMath.computeBlurRadiusDp(0f), 0.01f)
+        assertEquals(FrostedGlassMath.MAX_HAZE_BLUR_DP, FrostedGlassMath.computeBlurRadiusDp(1f), 0.01f)
+        assertEquals(0, FrostedGlassMath.computeWindowBlurBehindPx(0f, 0.8f))
+        val fullBlur = FrostedGlassMath.computeWindowBlurBehindPx(1f, 1f, maxRadiusPx = 120)
+        assertTrue(fullBlur in 1..FrostedGlassMath.MAX_WINDOW_BLUR_BEHIND_PX)
+        assertEquals(0, fullBlur % 4)
+
+        // Opaque fallback triggers when system blur is off OR user enables Reduce Transparency
+        assertFalse(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = true, reduceTransparency = false))
+        assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = false, reduceTransparency = false))
+        assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = true, reduceTransparency = true))
+
+        // Liquid Glass & Material 3 Frosted preferences round-trip through Backup JSON
+        val customGlass = LauncherSettings(
+            launcherStyle = LauncherStyle.LIQUID_GLASS,
+            glassBlurStrength = 0.85f,
+            liquidSensorLighting = false,
+            liquidRefractionStrength = 0.90f,
+            frostedReduceTransparency = true,
+        )
+        val restored = LauncherBackupManager.applySettingsJson(
+            LauncherSettings(),
+            LauncherBackupManager.encodeSettingsJson(customGlass),
+        )
+        assertEquals(LauncherStyle.LIQUID_GLASS, restored.launcherStyle)
+        assertEquals(0.85f, restored.glassBlurStrength, 0.01f)
+        assertFalse(restored.liquidSensorLighting)
+        assertEquals(0.90f, restored.liquidRefractionStrength, 0.01f)
+        assertTrue(restored.frostedReduceTransparency)
     }
 }

@@ -93,12 +93,18 @@ import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
-import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
+import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 
 /**
@@ -277,15 +283,27 @@ fun LawnchairAppDrawer(
         spec.accentChrome -> accent.sheet
         else -> MaterialTheme.colorScheme.surface
     }
+    val homeHazeState = LocalHomeHazeState.current
+    val glassAvailable = LocalGlassAvailable.current
+    val drawerGridHazeState = rememberHazeState()
+    val useLiveHazeOnDrawer = glassAvailable && (useWidgetCardFrost || spec.glass)
+
     val drawerBaseColor = resolveCustomSurfaceColor(
         tint = settings.drawerBackgroundColor,
         fallback = defaultThemeSheetBase,
     )
     val drawerAlpha = settings.drawerBackgroundAlpha.coerceIn(0.05f, 1f)
+    val effectiveDrawerAlpha = if (!glassAvailable && (useWidgetCardFrost || spec.glass)) {
+        drawerAlpha.coerceAtLeast(0.92f)
+    } else if (useLiveHazeOnDrawer && homeHazeState != null) {
+        (drawerAlpha * 0.72f).coerceIn(0.08f, 0.86f)
+    } else {
+        drawerAlpha
+    }
     val sheetColor = when (settings.drawerSurfaceStyle) {
-        SurfaceStyleOption.MATCH_THEME -> drawerBaseColor.copy(alpha = drawerAlpha)
+        SurfaceStyleOption.MATCH_THEME -> drawerBaseColor.copy(alpha = effectiveDrawerAlpha)
         SurfaceStyleOption.SOLID -> drawerBaseColor.copy(alpha = drawerAlpha.coerceAtLeast(0.75f))
-        SurfaceStyleOption.FROSTED_GLASS -> drawerBaseColor.copy(alpha = drawerAlpha)
+        SurfaceStyleOption.FROSTED_GLASS -> drawerBaseColor.copy(alpha = effectiveDrawerAlpha)
         SurfaceStyleOption.TRANSPARENT -> drawerBaseColor.copy(alpha = 0.08f)
     }
     val sheetContentColor = when {
@@ -301,12 +319,12 @@ fun LawnchairAppDrawer(
         Color(0xFF1E222A).copy(alpha = 0.58f)
     }
 
-    // Transparent floating capsule search bar matching the reference top-sheet screenshot so
-    // scrolling app icons remain cleanly visible right behind the search pill!
-    val searchPillBg = if (isDarkDrawerSurface) {
-        Color(0xFF202226).copy(alpha = 0.42f)
-    } else {
-        Color.White.copy(alpha = 0.38f)
+    // Transparent floating capsule search bar with real-time Haze 2 frosted blur or Liquid Glass
+    // refraction over the scrolling app grid right beneath it!
+    val searchPillBg = when {
+        !glassAvailable && spec.isTranslucent -> MaterialTheme.colorScheme.surfaceContainerHighest
+        isDarkDrawerSurface -> Color(0xFF202226).copy(alpha = if (useLiveHazeOnDrawer) 0.28f else 0.42f)
+        else -> Color.White.copy(alpha = if (useLiveHazeOnDrawer) 0.26f else 0.38f)
     }
     val searchIconTint = if (isDarkDrawerSurface) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
@@ -320,13 +338,43 @@ fun LawnchairAppDrawer(
             shape = CircleShape,
             color = searchPillBg,
             contentColor = searchTextTint,
-            border = BorderStroke(
-                width = 0.9.dp,
-                color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.45f),
-            ),
+            border = if (spec.glass && glassAvailable) {
+                null
+            } else {
+                BorderStroke(
+                    width = 0.9.dp,
+                    color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.45f),
+                )
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .height(50.dp)
+                .clip(CircleShape)
+                .material3FrostedBackdrop(
+                    hazeState = drawerGridHazeState,
+                    enabled = useWidgetCardFrost && glassAvailable,
+                    blurStrength = (settings.glassBlurStrength * 0.72f).coerceIn(0.2f, 0.85f),
+                    tintColor = if (isDarkDrawerSurface) Color(0xFF222630) else Color.White,
+                    tintAlpha = 0.18f,
+                    noiseFactor = 0.06f,
+                )
+                .liquidGlassHazeBackdrop(
+                    hazeState = drawerGridHazeState,
+                    shape = CircleShape,
+                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    blurStrength = (settings.glassBlurStrength * 0.60f).coerceIn(0.2f, 0.8f),
+                    refractionStrength = settings.liquidRefractionStrength,
+                    specularStrength = settings.glassHighlightStrength,
+                    containerColor = if (isDarkDrawerSurface) Color(0xFF1A1E28) else Color(0xFFF6F8FC),
+                    tintAlpha = 0.12f,
+                )
+                .liquidGlassLensRim(
+                    shape = CircleShape,
+                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    dark = isDarkDrawerSurface,
+                    specStrength = settings.glassHighlightStrength * 0.85f,
+                    dispersion = settings.liquidRefractionStrength,
+                ),
         ) {
             Row(
                 modifier = Modifier
@@ -486,16 +534,36 @@ fun LawnchairAppDrawer(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(drawerSheetShape)
+                .material3FrostedBackdrop(
+                    hazeState = homeHazeState,
+                    enabled = useWidgetCardFrost && glassAvailable,
+                    blurStrength = settings.glassBlurStrength,
+                    tintColor = drawerBaseColor,
+                    tintAlpha = (drawerAlpha * 0.42f).coerceIn(0.10f, 0.52f),
+                    noiseFactor = 0.08f,
+                )
+                .liquidGlassHazeBackdrop(
+                    hazeState = homeHazeState,
+                    shape = drawerSheetShape,
+                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    blurStrength = settings.glassBlurStrength,
+                    refractionStrength = settings.liquidRefractionStrength,
+                    specularStrength = settings.glassHighlightStrength * 0.72f,
+                    containerColor = drawerBaseColor,
+                    tintAlpha = 0.14f,
+                )
                 .frostedVeil(
                     shape = drawerSheetShape,
-                    enabled = useWidgetCardFrost,
+                    enabled = useWidgetCardFrost && glassAvailable,
                     dark = isDarkDrawerSurface,
                     sheenStrength = settings.glassHighlightStrength,
                 )
-                .glassEdge(
+                .liquidGlassLensRim(
                     shape = drawerSheetShape,
-                    enabled = !useWidgetCardFrost && spec.glass,
-                    strength = settings.glassHighlightStrength * 0.7f,
+                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    dark = isDarkDrawerSurface,
+                    specStrength = settings.glassHighlightStrength * 0.72f,
+                    dispersion = settings.liquidRefractionStrength,
                     rimAlpha = 0.24f,
                 )
                 .nestedScroll(drawerCloseScroll),
@@ -521,6 +589,10 @@ fun LawnchairAppDrawer(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(
+                                if (useLiveHazeOnDrawer) Modifier.hazeSource(state = drawerGridHazeState)
+                                else Modifier,
+                            )
                             .padding(horizontal = drawerHorizontalPad),
                     ) {
                         HorizontalPager(
@@ -620,6 +692,10 @@ fun LawnchairAppDrawer(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(
+                                if (useLiveHazeOnDrawer) Modifier.hazeSource(state = drawerGridHazeState)
+                                else Modifier,
+                            )
                             .padding(horizontal = drawerHorizontalPad),
                     ) {
                         Row(modifier = Modifier.fillMaxSize()) {

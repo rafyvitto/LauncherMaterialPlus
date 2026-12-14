@@ -26,12 +26,12 @@ enum class LauncherStyle(
     LIQUID_GLASS(
         key = "liquid_glass",
         label = "Liquid Glass",
-        tagline = "Translucent depth, specular corner rims, and frosted blur",
+        tagline = "AGSL SDF refraction, chromatic dispersion, and tilt-reactive specular rims",
     ),
     FROSTED_GLASS(
         key = "frosted_glass",
-        label = "Frosted Glass",
-        tagline = "Soft milky frosted acrylic pills, diffused sheen, and subtle hairline edges",
+        label = "Material 3 Frosted",
+        tagline = "Real-time Haze frosted blur, M3 tonal chrome, and live wallpaper blur",
     ),
     EXPRESSIVE(
         key = "expressive",
@@ -611,11 +611,14 @@ object PrefKeys {
     val COVER_HOME_ORDER = stringPreferencesKey("cover_home_order")
     val UNFOLDED_HOME_ORDER = stringPreferencesKey("unfolded_home_order")
 
-    // Expressive / Liquid Glass / Lite visual style
+    // Expressive / Liquid Glass / Material 3 Frosted / Lite visual style
     val LAUNCHER_STYLE = stringPreferencesKey("exp_launcher_style")
     val GLASS_OPACITY = floatPreferencesKey("exp_glass_opacity")
     val GLASS_BLUR_STRENGTH = floatPreferencesKey("exp_glass_blur")
     val GLASS_HIGHLIGHT_STRENGTH = floatPreferencesKey("exp_glass_highlight")
+    val LIQUID_SENSOR_LIGHTING = booleanPreferencesKey("exp_liquid_sensor_lighting")
+    val LIQUID_REFRACTION_STRENGTH = floatPreferencesKey("exp_liquid_refraction")
+    val FROSTED_REDUCE_TRANSPARENCY = booleanPreferencesKey("exp_frosted_reduce_transparency")
     val EXPRESSIVE_BOUNCE = floatPreferencesKey("exp_bounce")
 
     // Movable icons & widgets settings
@@ -833,11 +836,14 @@ data class LauncherSettings(
     val independentInitialized: Boolean = false,
     val coverHomePages: List<List<String>> = emptyList(),
     val unfoldedHomePages: List<List<String>> = emptyList(),
-    // Expressive Theme settings
+    // Expressive / Liquid Glass / Material 3 Frosted Theme settings
     val launcherStyle: LauncherStyle = LauncherStyle.EXPRESSIVE,
     val glassOpacity: Float = 0.36f,
     val glassBlurStrength: Float = 0.75f,
     val glassHighlightStrength: Float = 0.90f,
+    val liquidSensorLighting: Boolean = true,
+    val liquidRefractionStrength: Float = 0.72f,
+    val frostedReduceTransparency: Boolean = false,
     val expressiveBounce: Float = 0.65f,
     // Movable icons & widgets settings
     val allowMovableItems: Boolean = true,
@@ -1187,6 +1193,9 @@ private fun parseLauncherSettings(
             glassOpacity = prefs[PrefKeys.GLASS_OPACITY] ?: 0.36f,
             glassBlurStrength = prefs[PrefKeys.GLASS_BLUR_STRENGTH] ?: 0.75f,
             glassHighlightStrength = prefs[PrefKeys.GLASS_HIGHLIGHT_STRENGTH] ?: 0.90f,
+            liquidSensorLighting = prefs[PrefKeys.LIQUID_SENSOR_LIGHTING] ?: true,
+            liquidRefractionStrength = (prefs[PrefKeys.LIQUID_REFRACTION_STRENGTH] ?: 0.72f).coerceIn(0f, 1f),
+            frostedReduceTransparency = prefs[PrefKeys.FROSTED_REDUCE_TRANSPARENCY] ?: false,
             expressiveBounce = prefs[PrefKeys.EXPRESSIVE_BOUNCE] ?: 0.65f,
             allowMovableItems = prefs[PrefKeys.ALLOW_MOVABLE_ITEMS] ?: true,
             dragHapticsEnabled = prefs[PrefKeys.DRAG_HAPTICS] ?: true,
@@ -1302,6 +1311,9 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.GLASS_OPACITY] = updated.glassOpacity
         prefs[PrefKeys.GLASS_BLUR_STRENGTH] = updated.glassBlurStrength
         prefs[PrefKeys.GLASS_HIGHLIGHT_STRENGTH] = updated.glassHighlightStrength
+        prefs[PrefKeys.LIQUID_SENSOR_LIGHTING] = updated.liquidSensorLighting
+        prefs[PrefKeys.LIQUID_REFRACTION_STRENGTH] = updated.liquidRefractionStrength
+        prefs[PrefKeys.FROSTED_REDUCE_TRANSPARENCY] = updated.frostedReduceTransparency
         prefs[PrefKeys.EXPRESSIVE_BOUNCE] = updated.expressiveBounce
 
         prefs[PrefKeys.ALLOW_MOVABLE_ITEMS] = updated.allowMovableItems

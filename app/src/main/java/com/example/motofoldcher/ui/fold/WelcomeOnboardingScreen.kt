@@ -510,7 +510,7 @@ private fun WelcomeStyleStep(
     val activeStyleTitle = when (settings.launcherStyle) {
         LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
         LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
-        LauncherStyle.FROSTED_GLASS -> "Frosted Glass"
+        LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
         LauncherStyle.LITE -> "Material You Lite"
     }
 
