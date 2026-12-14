@@ -24,10 +24,11 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Credits
 
-- **Lawnchair (JOC)** for the foldable adaptations: https://github.com/LawnchairLauncher/lawnchair/discussions/7400
-- **Kotlolipapos** for the Liquid Glass, Material 3 Expressive, and Material You Lite UI: https://github.com/kotlalipopus/expressive-launcher
-- **QWEA0** for the AGSL Liquid Glass SDF optical lens & sensor-driven specular lighting architecture: https://github.com/QWEA0/Liquid-Glass-Android
-- **marodriguezd** for the Material 3 Frosted Haze 2 & platform WindowBlurEffect architecture: https://github.com/marodriguezd/material-3-frosted
+- **[Lawnchair (JOC)](https://github.com/LawnchairLauncher/lawnchair/discussions/7400)** — Foldable layout adaptations & Lawnchair 16 UX inspiration (`LawnchairLauncher/lawnchair`)
+- **[Kotlolipapos — expressive-launcher](https://github.com/kotlalipopus/expressive-launcher)** — Liquid Glass, Material 3 Expressive, and Material You Lite design tokens & specular chrome (`kotlalipopus/expressive-launcher`)
+- **[QWEA0 — Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)** — API 33+ AGSL rounded-rectangle SDF optical refraction, chromatic dispersion, and gravity-sensor specular light architecture (`QWEA0/Liquid-Glass-Android`)
+- **[marodriguezd — material-3-frosted](https://github.com/marodriguezd/material-3-frosted)** — Material 3 Frosted Haze 2 backdrop blur guidelines, accessibility fallbacks, and Android 12+ `WindowBlurEffect` patterns (`marodriguezd/material-3-frosted`)
+- **[Chris Banes — Haze 2](https://github.com/chrisbanes/haze)** — Real-time Jetpack Compose backdrop blur (`hazeBlur`) and refractive glass (`hazeGlass`) rendering library (`chrisbanes/haze`)
 
 ---
 
@@ -103,7 +104,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ### 1. First-Run Welcome Onboarding
 Displayed automatically on first launch (`!settings.hasCompletedOnboarding`) and re-openable anytime from **Settings → Theme & Icon Pack → Run Welcome Setup Wizard again**:
-- **Step 1 — Visual Style**: Choose between **Material You (Expressive)**, **Liquid Glass**, or **Material You Lite**, with dynamic color toggle and high-contrast solid readable backgrounds.
+- **Step 1 — Visual Style**: Choose between **Material You (Expressive)**, **Liquid Glass**, **Material 3 Frosted**, or **Material You Lite**, with dynamic color toggle and high-contrast solid readable backgrounds.
 - **Step 2 — Icon Pack & Shape**: Live preview strip of installed apps with **Material You Themed**, **System Default**, **Monochrome Ink**, or any detected third-party icon pack APK + quick icon shapes.
 - **Step 3 — App Drawer Layout**: Interactive animated previews for **Expand**, **Two pages**, or **Bigger icons**, plus drawer search position and app suggestions toggles.
 - **Step 4 — Home & Search**: Pick your unfolded home layout (automatically hidden on non-foldable devices), home search provider (**Google Search**, **Launcher search**, **DuckDuckGo**) and placement, and launch the system default-home picker.
@@ -144,7 +145,7 @@ Wallpaper-first multi-page workspace with locked dead-center wallpaper alignment
 - **Interactive AppWidgets**:
   - Open the async **Widget Drawer** and long-press to drag widgets directly onto any Home page.
   - Long-press a placed widget and lift to open the full-pane **WidgetResizeOverlay** with unclipped `46dp` handle hit targets on all 4 edges, live grid span badge (`cols×rows`), smart auto-positioned toolbar, and an in-widget **Edit** button for reconfigurable widgets.
-  - Customize widget corner roundness (`0–32dp`), outer padding (`0–16dp`), and optional subtle card backdrop.
+  - Customize widget corner roundness (`0–32dp`), outer padding (`0–20dp`), **space between widgets** (`0–28dp`), and optional subtle card backdrop, with dynamic aspect-ratio widget previews on both cover and unfolded inner screens.
   - Raw screen-coordinate touch tracking inside `LauncherAppWidgetHostView` ensures swiping Home pages or scrolling inside list widgets (Outlook, Gmail, NPR) never misfires long-presses.
 - **Page Swipe & App Opening Animations**:
   - **Page Swipe Animations**: **Default Slide**, **Zoom Out**, **Expressive Float**, **Crossfade**, **Carousel Tilt**, **Card Stack**.
@@ -154,17 +155,19 @@ Wallpaper-first multi-page workspace with locked dead-center wallpaper alignment
 
 ### 4. Home Search Bar (Lawnchair QSB)
 Accessible in **Settings → Home & Search Bar** (or by long-pressing the home search bar directly):
-- **Providers**: **Google Search** (with **Material You** and **Classic Google** visual looks), **Launcher search**, or **DuckDuckGo**.
-- **Placement**: **Above dock / Right pane** (bottom-right pane when unfolded), **Bottom (Below dock)**, or **Top of home screen**.
-- **Surface Style**: **Full pill**, **Rounded card**, or **Translucent glass**.
+- **Google Search Widget Look**: Choose **Material You**, **Default Google Search** (4-color Google G, mic & Lens), **Liquid Glass** (crystal-clear optical glass pill with tilt-reactive specular rim, chromatic dispersion & 4-color Google icons), or **Material 3 Frosted** (milky frosted acrylic pill with diffused sheen & M3 tonal surface).
+- **Providers**: **Google Search**, **Launcher search**, or **DuckDuckGo**.
+- **Placement**: **Above dock / Right pane** (bottom-right pane when unfolded), **Bottom (Below dock)**, or **Top of home screen**, with balanced `46dp` height and `max 500dp` centered width on unfolded inner screens.
+- **Surface Shape**: **Full pill**, **Rounded card**, or **Liquid Glass pill**.
 - **Action Shortcuts**: Independently toggle **Gemini Voice Assistant (Mic)**, **Google Lens**, and **Foldable App Pair** quick button.
 
 ---
 
 ### 5. Theme, Accent Colors, Color Styles & Icon Packs
-Located in **Settings → Theme & Icon Pack**:
+Located in **Settings → Theme & Icon Pack** (switching Design Systems automatically synchronizes the Dock, Google Search Bar, App Drawer, Folders, Widget Cards, and all Popup Menus while preserving per-component customization afterwards):
 - **Design Systems**:
-  - **Liquid Glass**: Adjustable glass opacity and specular corner rim highlight strength.
+  - **Liquid Glass (QWEA0 + Haze 2)**: API 33+ AGSL rounded-rectangle SDF optical lens rim with 60 fps **Tilt-Reactive Gravity Sensor Specular Light**, sweeping liquid caustic sheen, prismatic RGB chromatic dispersion, and real-time Haze 2 `hazeGlass` refraction over Home/Drawer content. Tunable **Glass opacity**, **Optical blur depth**, **Specular rim highlight**, **Refraction & chromatic dispersion**, **Tilt-reactive specular light**, and **Reduce transparency**.
+  - **Material 3 Frosted (marodriguezd + Haze 2)**: Real-time Haze 2 `hazeBlur` tonal frosted acrylic surfaces, Android 12+ cross-window live wallpaper blur (`FLAG_BLUR_BEHIND`) on overlays, subtle frosted noise grain, and **Reduce transparency** opaque fallback (decoupled from OEM `isCrossWindowBlurEnabled` so in-app glass/frost always works reliably on Samsung One UI). Tunable **Frost opacity**, **Frosted blur radius**, and **Frost sheen & hairline edge**.
   - **Material 3 Expressive**: Tunable spring bounce intensity, bold headlines, and tonal accent chrome.
   - **Material You Lite**: Uniform `16dp` corners with zero blur/shadows for maximum frame smoothness.
 - **Accent Color & Color Style**: 10 curated Accent Colors (including Dynamic Wallpaper) + 6 Color Styles (**Tonal Spot**, **Vibrant**, **Expressive**, **Soft Pastel**, **Monochrome**, **Pitch Black AMOLED**), plus Light/Dark/System theme mode and wallpaper dim scrim.
@@ -175,15 +178,15 @@ Located in **Settings → Theme & Icon Pack**:
 ### 6. High-Performance App Drawer
 Located in **Settings → App drawer**:
 - **60–120 FPS Smooth Scrolling**: Pre-warmed off-thread `LruCache` bitmap decoding (`AppIconCache`) with zero synchronous `Drawable` allocation on scroll frames.
+- **Rounded Top Sheet, Floating Transparent Search Pill & 1:1 Finger Swipe**: Swipe up anywhere (including fast bottom-edge flings across the Dock/Search Bar) and hold the drawer at any height under your finger; scrolling app icons glide cleanly behind the floating transparent search pill with live Haze 2 blur/refraction and progressive cross-window wallpaper blur.
 - **Live Newly-Installed App Sync**: `LauncherApps.Callback` + `onResume` refresh immediately adds newly installed apps and refreshes updated/uninstalled packages.
-- **Custom Surface Style & Tint**: Choose **Match theme**, **Frosted glass**, **Solid**, or **Transparent** with custom background color tint and opacity.
-- **Full-Screen Gestures & Drag-to-Home**: Swipe up anywhere on Home to open; long-press any app (including in search results) to open its themed context menu or drag directly onto Home pages or the Dock.
-- **Drawer Options**: App suggestions row, optional **A–Z fast scroller** rail (hidden by default), bottom or top search bar position, expanded column count (`5–8`), and hidden-apps manager.
+- **Custom Surface Style & Tint**: Choose **Match theme**, **Liquid Glass**, **Material 3 Frosted**, **Solid**, or **Transparent** with custom background color tint and working `5%–100%` opacity slider.
+- **Drawer Options**: App suggestions row, optional **A–Z fast scroller** rail (hidden by default), bottom or top search bar position, expanded column count (`5–8`), themed overflow popup menu, and hidden-apps manager.
 
 ---
 
 ### 7. Fixed-Slot Hotseat Dock, Gestures & App Pair
-- **Lawnchair 16 Fixed-Slot Dock**: Preserves exact empty/occupied slot indices (`0..7`), supports drag-in from Home or App Drawer, drag-out to Home or Remove bar, in-dock swaps, custom surface style/color/opacity, and cover slots (`3–5`) auto-expanding on unfold.
+- **Lawnchair 16 Fixed-Slot Dock**: Preserves exact empty/occupied slot indices (`0..7`), compact `56dp` cover / `60dp` centered inner (`max 500dp`) floating capsule framing, drag-in from Home or App Drawer, drag-out to Home or Remove bar, in-dock swaps, custom surface style (**Match theme**, **Liquid Glass**, **Material 3 Frosted**, **Solid**, **Transparent**), tint & opacity, and cover slots (`3–5`) auto-expanding on unfold.
 - **Gestures & App Pair**: Configure **Swipe Up**, **Swipe Down**, **Double-Tap**, and **Home Button** actions, swipe-up anywhere toggle, gesture sensitivity slider, and split-screen **App Pair** (`FLAG_ACTIVITY_LAUNCH_ADJACENT`).
 
 ---
@@ -237,7 +240,9 @@ app/src/main/java/com/example/motofoldcher/
     │   └── WidgetPickerSheet.kt        # Async Widget Drawer, LauncherAppWidgetHostView & full-pane WidgetResizeOverlay
     └── theme/
         ├── Color.kt
-        ├── ExpressiveTheme.kt          # Liquid Glass / Expressive / Lite tokens, accent palettes, color styles & specular shaders
+        ├── ExpressiveTheme.kt          # Liquid Glass / Material 3 Frosted / Expressive / Lite tokens, ThemedPanel & accent palettes
+        ├── LiquidGlassEngine.kt        # QWEA0 API 33+ AGSL SDF optical rim, chromatic dispersion & 60 fps gravity-sensor lighting
+        ├── Material3FrostedEngine.kt   # Haze 2 hazeBlur/hazeGlass modifiers, Android 12+ WindowBlurEffect & accessibility fallbacks
         ├── Theme.kt
         └── Type.kt
 ```
@@ -247,8 +252,8 @@ app/src/main/java/com/example/motofoldcher/
 ## Requirements & Build Instructions
 
 - **Package / Namespace**: `com.rafyvitto.MotoFoldcher`
-- **SDK**: `minSdk = 29` (Android 10), `compileSdk = 35`, `targetSdk = 35`
-- **Toolchain**: AGP `9.3.1`, Kotlin `2.3.21`, Java `17`, Jetpack Compose BOM `2024.11.00`
+- **SDK**: `minSdk = 29` (Android 10), `compileSdk = 37`, `targetSdk = 35`
+- **Toolchain**: AGP `9.5.3`, Kotlin `2.4.20`, Java `17`, Jetpack Compose BOM `2024.11.00`, Haze `2.0.1`
 
 ### Build Debug / Release APK & Run Unit Tests
 From the project root:
@@ -265,4 +270,4 @@ On Windows PowerShell:
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
 - Signed R8 Release APK output: `app/build/outputs/apk/release/app-release.apk` (requires local `release.properties` + `release.keystore`, excluded from git)
-- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **28 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips, multi-page drag reordering, widget grid snapping, custom icon maps, and all animation/theme enums.
+- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **31 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips, multi-page drag reordering, widget grid snapping, custom icon maps, Liquid Glass tilt sensor remapping & Material 3 Frosted blur/fallback rules, design-system synchronization (`withLauncherStyle`), and all animation/theme enums.
