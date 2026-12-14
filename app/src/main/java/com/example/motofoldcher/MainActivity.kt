@@ -134,11 +134,12 @@ import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLauncherTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LauncherWindowBlurEffect
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
-import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
@@ -345,27 +346,28 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            MaterialTheme(colorScheme = colorScheme) {
-                ProvideExpressiveTheme(settings = settings) {
-                    ExpressiveFoldableHome(
-                        apps = installedApps,
-                        settings = settings,
-                        widgetController = widgetController,
-                        homeReturnSignal = homeReturnSignal,
-                        widgetConfigVersion = widgetConfigVersion,
-                        wallpaperSyncSignal = wallpaperSyncSignal,
-                        onLaunchApp = { pkg, view, bounds ->
-                            launchSingleApp(
-                                context = this,
-                                hostView = view,
-                                packageName = pkg,
-                                animation = settings.appOpenAnimation,
-                                sourceBounds = bounds,
-                            )
-                        },
-                        onLaunchAppPair = { pkg1, pkg2 -> launchSplitScreenPair(this, pkg1, pkg2) },
-                    )
-                }
+            ExpressiveLauncherTheme(
+                colorScheme = colorScheme,
+                settings = settings,
+            ) {
+                ExpressiveFoldableHome(
+                    apps = installedApps,
+                    settings = settings,
+                    widgetController = widgetController,
+                    homeReturnSignal = homeReturnSignal,
+                    widgetConfigVersion = widgetConfigVersion,
+                    wallpaperSyncSignal = wallpaperSyncSignal,
+                    onLaunchApp = { pkg, view, bounds ->
+                        launchSingleApp(
+                            context = this,
+                            hostView = view,
+                            packageName = pkg,
+                            animation = settings.appOpenAnimation,
+                            sourceBounds = bounds,
+                        )
+                    },
+                    onLaunchAppPair = { pkg1, pkg2 -> launchSplitScreenPair(this, pkg1, pkg2) },
+                )
             }
         }
     }
@@ -1953,15 +1955,15 @@ fun ExpressiveFoldableHome(
             }
         }
 
-        // Launcher Settings with smooth Material 3 Expressive scale + vertical glide transition
+        // Launcher Settings with canonical Material 3 Expressive Spatial + Effects spring transitions
         AnimatedVisibility(
             visible = isSettingsOpen,
-            enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 10 } +
-                scaleIn(initialScale = 0.96f, animationSpec = tween(280, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it / 12 } +
-                scaleOut(targetScale = 0.97f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+            enter = fadeIn(M3ExpressiveMotion.defaultEffects()) +
+                slideInVertically(M3ExpressiveMotion.defaultSpatial()) { it / 8 } +
+                scaleIn(initialScale = 0.94f, animationSpec = M3ExpressiveMotion.defaultSpatial()),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 10 } +
+                scaleOut(targetScale = 0.96f, animationSpec = M3ExpressiveMotion.fastSpatial()),
         ) {
             LawnchairSettingsOverlay(
                 settings = settings,
@@ -2006,8 +2008,8 @@ fun ExpressiveFoldableHome(
         // seamlessly hands off to the root drag overlay and drops directly onto the Home screen!)
         AnimatedVisibility(
             visible = isWidgetPickerOpen,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(M3ExpressiveMotion.defaultEffects()),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()),
         ) {
             Box(
                 modifier = Modifier
@@ -2022,8 +2024,8 @@ fun ExpressiveFoldableHome(
         }
         AnimatedVisibility(
             visible = isWidgetPickerOpen,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it }),
+            enter = slideInVertically(animationSpec = M3ExpressiveMotion.defaultSpatial(), initialOffsetY = { it }),
+            exit = slideOutVertically(animationSpec = M3ExpressiveMotion.fastSpatial(), targetOffsetY = { it }),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             val widgetAccent = rememberAccentColors()

@@ -60,6 +60,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.PendingWidgetBind
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLoadingIndicator
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -395,11 +396,7 @@ fun BackupRestoreContent(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isWorking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
+                        ExpressiveLoadingIndicator(size = 24.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text("Save .lawnchair backup")

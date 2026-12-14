@@ -70,6 +70,8 @@ import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonGroupItem
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveConnectedButtonGroup
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
@@ -531,64 +533,25 @@ fun EditFolderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Folder window style selector (Paginated vs Vertical Scrolling)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Folder window style selector (Paginated vs Vertical Scrolling) — M3E Connected Button Group
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Folder window layout",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FolderPopupMode.entries.forEach { mode ->
-                            val selected = popupMode == mode
-                            Surface(
-                                shape = modeCardShape,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
-                                border = BorderStroke(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(modeCardShape)
-                                    .clickable { popupMode = mode },
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                ) {
-                                    if (selected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                    }
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    ExpressiveConnectedButtonGroup(
+                        items = FolderPopupMode.entries.map { mode ->
+                            ExpressiveButtonGroupItem(
+                                value = mode,
+                                label = mode.label,
+                                icon = if (popupMode == mode) Icons.Default.Check else null,
+                            )
+                        },
+                        selectedValue = popupMode,
+                        onSelect = { popupMode = it },
+                        height = 44.dp,
+                    )
                 }
 
                 HorizontalDivider()

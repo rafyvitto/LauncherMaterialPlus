@@ -132,6 +132,7 @@ import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLoadingIndicator
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsExtractor
@@ -2190,7 +2191,7 @@ fun WidgetPickerSheet(
                     .height(240.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator()
+                ExpressiveLoadingIndicator(size = 48.dp)
             }
         } else if (filteredGroups.isEmpty()) {
             Box(
