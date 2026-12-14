@@ -41,11 +41,18 @@ import java.util.function.Consumer
 import kotlin.math.roundToInt
 
 /**
- * Tracks whether real-time glass/frosted blur is currently permitted (true when system
- * cross-window blurs are enabled on API 31+ AND the user has not enabled Reduce Transparency).
- * Directly modeled on `marodriguezd/material-3-frosted`'s `LocalGlassAvailable`.
+ * Tracks whether in-app translucent glass/frosted rendering (Haze 2 + QWEA0 AGSL optics) is active.
+ * Driven strictly by the user's in-app `Reduce transparency` accessibility toggle so OEM cross-window
+ * blur flags (e.g. Samsung One UI `isCrossWindowBlurEnabled == false`) NEVER kill Liquid Glass or
+ * Material 3 Frosted on the Dock, Google Search Bar, App Drawer, or Popup Menus.
  */
 val LocalGlassAvailable = compositionLocalOf { true }
+
+/**
+ * Tracks whether Android 12+ platform cross-window blur (`FLAG_BLUR_BEHIND`) is currently permitted
+ * by `WindowManager.isCrossWindowBlurEnabled` AND `!reduceTransparency`.
+ */
+val LocalSystemWindowBlurEnabled = compositionLocalOf { true }
 
 /**
  * Haze 2 backdrop state sourced from the Home workspace (icons, folders, widgets).
@@ -91,20 +98,23 @@ object FrostedGlassMath {
         return quantized.coerceIn(0, cappedMax)
     }
 
-    /** True when translucent surfaces must swap to opaque high-contrast Material 3 containers. */
+    /** True when platform cross-window wallpaper blur must fall back to off. */
     fun shouldUseOpaqueFallback(
         systemBlurEnabled: Boolean,
         reduceTransparency: Boolean,
     ): Boolean = !systemBlurEnabled || reduceTransparency
+
+    /** True when in-app Liquid Glass / Material 3 Frosted shaders & Haze 2 effects should render. */
+    fun shouldRenderInAppGlass(reduceTransparency: Boolean): Boolean = !reduceTransparency
 }
 
 /**
  * Observes `WindowManager.isCrossWindowBlurEnabled` on Android 12+ (API 31+) via
  * `addCrossWindowBlurEnabledListener`, combined with the user's in-app `reduceTransparency`
- * accessibility preference. Ported from `marodriguezd/material-3-frosted` (`WindowBlur.kt`).
+ * accessibility preference, to gate platform cross-window `FLAG_BLUR_BEHIND` effects cleanly.
  */
 @Composable
-fun rememberGlassAvailability(reduceTransparency: Boolean): State<Boolean> {
+fun rememberSystemWindowBlurEnabled(reduceTransparency: Boolean): State<Boolean> {
     val context = LocalContext.current
     val systemBlurEnabled = remember {
         mutableStateOf(
@@ -155,8 +165,8 @@ fun LauncherWindowBlurEffect(
     enabled: Boolean,
 ) {
     val context = LocalContext.current
-    val glassAvailable = LocalGlassAvailable.current
-    val effectiveRadius = if (enabled && glassAvailable) {
+    val windowBlurAvailable = LocalSystemWindowBlurEnabled.current
+    val effectiveRadius = if (enabled && windowBlurAvailable) {
         blurBehindRadiusPx.coerceIn(0, FrostedGlassMath.MAX_WINDOW_BLUR_BEHIND_PX)
     } else {
         0
@@ -220,8 +230,8 @@ fun PopupWindowBlurEffect(
 ) {
     val view = LocalView.current
     val context = LocalContext.current
-    val glassAvailable = LocalGlassAvailable.current
-    val effectiveRadius = if (enabled && glassAvailable) {
+    val windowBlurAvailable = LocalSystemWindowBlurEnabled.current
+    val effectiveRadius = if (enabled && windowBlurAvailable) {
         blurBehindRadiusPx.coerceIn(0, FrostedGlassMath.MAX_WINDOW_BLUR_BEHIND_PX)
     } else {
         0
@@ -347,11 +357,11 @@ fun Modifier.liquidGlassHazeBackdrop(
         val roundedShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(24.dp)
 
         // CRITICAL for transparent wallpaper-backed launcher windows:
-        // Do NOT pass an opaque Color into `backgroundColor(...)` (which `GlassStyle.material3` does
-        // by default), or Haze will fill transparent wallpaper areas with a 100% solid opaque plate!
+        // Use a balanced translucent backgroundColor so empty home-screen areas still have rich
+        // optical glass depth while icons/widgets behind the surface refract cleanly in real time.
         val style = GlassStyle.regular.then {
-            backgroundColor(baseContainer.copy(alpha = (tintAlpha * 0.60f).coerceIn(0.06f, 0.22f)))
-            tint(Color.White.copy(alpha = tintAlpha.coerceIn(0.06f, 0.24f)))
+            backgroundColor(baseContainer.copy(alpha = (tintAlpha * 1.15f).coerceIn(0.14f, 0.36f)))
+            tint(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.26f)))
             shape(roundedShape)
             specularIntensity((specularStrength * 0.68f).coerceIn(0.15f, 1f))
             ambientResponse(0.45f)

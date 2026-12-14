@@ -1272,10 +1272,14 @@ class FoldableLogicTest {
         assertTrue(fullBlur in 1..FrostedGlassMath.MAX_WINDOW_BLUR_BEHIND_PX)
         assertEquals(0, fullBlur % 4)
 
-        // Opaque fallback triggers when system blur is off OR user enables Reduce Transparency
+        // Cross-window blur respects both systemBlurEnabled and reduceTransparency, while
+        // in-app Liquid Glass / Material 3 Frosted stay active on OEMs where isCrossWindowBlurEnabled=false
+        // unless the user explicitly enables Reduce Transparency.
         assertFalse(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = true, reduceTransparency = false))
         assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = false, reduceTransparency = false))
         assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = true, reduceTransparency = true))
+        assertTrue(FrostedGlassMath.shouldRenderInAppGlass(reduceTransparency = false))
+        assertFalse(FrostedGlassMath.shouldRenderInAppGlass(reduceTransparency = true))
 
         // Liquid Glass & Material 3 Frosted preferences (including SurfaceStyleOption & SearchBarLook) round-trip
         SurfaceStyleOption.entries.forEach { assertEquals(it, SurfaceStyleOption.fromKey(it.key)) }

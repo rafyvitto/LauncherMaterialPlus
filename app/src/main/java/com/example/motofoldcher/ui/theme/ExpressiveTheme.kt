@@ -387,18 +387,18 @@ fun ThemedPanel(
                 }
             } else {
                 val basePlate = if (dark) {
-                    lerp(Color(0xFF182030), MaterialTheme.colorScheme.primary, 0.12f)
+                    lerp(Color(0xFF161E2E), MaterialTheme.colorScheme.primary, 0.14f)
                 } else {
                     lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.08f)
                 }
-                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.14f, 0.72f)
+                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.16f, 0.72f)
                 val useLiveHaze = hazeState != null
                 // Keep Liquid Glass crystal-clear: transparent Surface when live Haze 2 is active,
                 // or a clean luminous optical glass tint when floating directly over live wallpaper.
                 val surfaceColor = if (useLiveHaze) {
                     Color.Transparent
                 } else {
-                    basePlate.copy(alpha = (baseAlpha * 0.74f).coerceIn(0.14f, 0.52f))
+                    basePlate.copy(alpha = (baseAlpha * 0.72f).coerceIn(0.16f, 0.50f))
                 }
                 Surface(
                     shape = shape,
@@ -414,7 +414,7 @@ fun ThemedPanel(
                             refractionStrength = settings.liquidRefractionStrength,
                             specularStrength = settings.glassHighlightStrength,
                             containerColor = basePlate,
-                            tintAlpha = (baseAlpha * 0.34f).coerceIn(0.08f, 0.24f),
+                            tintAlpha = (baseAlpha * 0.42f).coerceIn(0.10f, 0.28f),
                         )
                         .liquidGlassLensRim(
                             shape = shape,
@@ -496,7 +496,10 @@ fun ProvideExpressiveTheme(
     content: @Composable () -> Unit,
 ) {
     val spec = remember(settings.launcherStyle) { LauncherThemes.of(settings.launcherStyle) }
-    val glassAvailable by rememberGlassAvailability(reduceTransparency = settings.frostedReduceTransparency)
+    val inAppGlassAvailable = FrostedGlassMath.shouldRenderInAppGlass(settings.frostedReduceTransparency)
+    val systemWindowBlurEnabled by rememberSystemWindowBlurEnabled(
+        reduceTransparency = settings.frostedReduceTransparency,
+    )
     val anyLiquidGlassSurface = spec.glass ||
         settings.dockSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
         settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
@@ -510,7 +513,8 @@ fun ProvideExpressiveTheme(
     }
     CompositionLocalProvider(
         LocalThemeSpec provides spec,
-        LocalGlassAvailable provides glassAvailable,
+        LocalGlassAvailable provides inAppGlassAvailable,
+        LocalSystemWindowBlurEnabled provides systemWindowBlurEnabled,
         LocalLiquidLightState provides lightState,
         LocalGlassAccessibilitySettings provides accessibility,
         content = content,

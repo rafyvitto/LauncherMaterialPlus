@@ -413,10 +413,11 @@ fun LawnchairQsbBar(
         settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS
     val isExplicitFrostedQsb = settings.searchBarLook == SearchBarLook.FROSTED_GLASS
 
-    val barShape = when (settings.searchBarCornerStyle) {
-        SearchBarCornerStyle.PILL -> CircleShape
-        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(if (isCompactCover) 24.dp else 20.dp)
-        SearchBarCornerStyle.GLASS -> CircleShape
+    val barShape = when {
+        settings.searchBarLook == SearchBarLook.LIQUID_GLASS || settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS -> CircleShape
+        spec.uniformCorner != null -> RoundedCornerShape(spec.uniformCorner)
+        settings.searchBarCornerStyle == SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(if (isCompactCover) 24.dp else 20.dp)
+        else -> CircleShape
     }
     val qsbStyleOverride = when {
         isExplicitLiquidQsb -> LauncherStyle.LIQUID_GLASS
@@ -518,7 +519,7 @@ fun LawnchairQsbBar(
                         Icon(
                             imageVector = Icons.Outlined.Mic,
                             contentDescription = "Gemini Voice Assistant",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = contentTint,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -535,7 +536,7 @@ fun LawnchairQsbBar(
                         Icon(
                             imageVector = Icons.Outlined.CenterFocusWeak,
                             contentDescription = "Google Lens",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = contentTint,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -3026,7 +3027,9 @@ fun LawnchairDock(
 
     val isCompactCover = !screenState.isLargeScreen
     val isDarkDockSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val dockShape = RoundedCornerShape(if (isCompactCover || spec.frosted) 28.dp else spec.dockRadius)
+    val dockShape = RoundedCornerShape(
+        spec.uniformCorner ?: if (isCompactCover || spec.frosted) 28.dp else spec.dockRadius,
+    )
     val isDockDropHovered = isDraggingApp && dragState.hoveredOverDock
 
     val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
@@ -4915,7 +4918,7 @@ fun ThemedContextMenu(
                     this.alpha = alpha
                 }
                 .then(
-                    if (!spec.glass) {
+                    if (!spec.isTranslucent) {
                         Modifier.border(width = 1.dp, color = borderColor, shape = shape)
                     } else {
                         Modifier
