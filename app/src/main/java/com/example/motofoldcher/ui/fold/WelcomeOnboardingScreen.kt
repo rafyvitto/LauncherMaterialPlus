@@ -3,6 +3,11 @@ package com.rafyvitto.MotoFoldcher.ui.fold
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +75,12 @@ import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButton
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonSize
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonVariant
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveHeroBadge
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 
 private enum class WelcomeStep(
     val badge: String,
@@ -205,6 +216,13 @@ fun WelcomeOnboardingScreen(
 
                 AnimatedContent(
                     targetState = currentStep,
+                    transitionSpec = {
+                        val forward = targetState.ordinal >= initialState.ordinal
+                        (slideInHorizontally(M3ExpressiveMotion.defaultSpatial()) { if (forward) it / 4 else -it / 4 } +
+                            fadeIn(M3ExpressiveMotion.defaultEffects())) togetherWith
+                            (slideOutHorizontally(M3ExpressiveMotion.fastSpatial()) { if (forward) -it / 5 else it / 5 } +
+                                fadeOut(M3ExpressiveMotion.fastEffects()))
+                    },
                     modifier = Modifier.weight(1f),
                     label = "WelcomeStepContent",
                 ) { step ->
@@ -373,38 +391,50 @@ fun WelcomeOnboardingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (stepIndex > 0) {
-                        OutlinedButton(onClick = { stepIndex -= 1 }) {
+                        ExpressiveButton(
+                            onClick = { stepIndex -= 1 },
+                            size = ExpressiveButtonSize.M,
+                            variant = ExpressiveButtonVariant.OUTLINED,
+                        ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Back")
+                            Text("Back", style = MaterialTheme.typography.labelLarge)
                         }
                     } else {
                         Spacer(modifier = Modifier.width(8.dp))
                     }
 
                     if (stepIndex < steps.lastIndex) {
-                        Button(onClick = { stepIndex += 1 }) {
-                            Text("Continue")
+                        ExpressiveButton(
+                            onClick = { stepIndex += 1 },
+                            size = ExpressiveButtonSize.L,
+                            variant = ExpressiveButtonVariant.FILLED,
+                        ) {
+                            Text("Continue", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     } else {
-                        Button(onClick = onComplete) {
+                        ExpressiveButton(
+                            onClick = onComplete,
+                            size = ExpressiveButtonSize.L,
+                            variant = ExpressiveButtonVariant.FILLED,
+                        ) {
                             Icon(
                                 Icons.Default.Check,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Finish & Launch")
+                            Text("Finish & Launch", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -455,28 +485,22 @@ private fun WelcomeOptionCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                ExpressiveHeroBadge(
+                    icon = icon,
+                    size = 44.dp,
+                    iconSize = 22.dp,
+                    shape = if (selected) M3ExpressivePolygons.Cookie9Sided else RoundedCornerShape(14.dp),
+                    containerColor = if (selected) {
+                        MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     },
                     contentColor = if (selected) {
-                        MaterialTheme.colorScheme.primary
+                        MaterialTheme.colorScheme.onPrimary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
+                )
                 Spacer(modifier = Modifier.width(14.dp))
             }
             Column(modifier = Modifier.weight(1f)) {

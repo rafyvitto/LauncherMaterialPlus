@@ -98,6 +98,7 @@ import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
@@ -785,12 +786,13 @@ fun LawnchairAppDrawer(
 
                         activeLetter?.let { letter ->
                             Surface(
-                                shape = CircleShape,
+                                shape = M3ExpressivePolygons.Cookie9Sided,
                                 color = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primaryContainer,
                                 tonalElevation = 6.dp,
+                                shadowElevation = 6.dp,
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .size(64.dp),
+                                    .size(72.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(

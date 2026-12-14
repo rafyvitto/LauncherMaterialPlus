@@ -7,8 +7,8 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -78,12 +78,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonGroupItem
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveConnectedButtonGroup
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveHeroBadge
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSegmentedColumn
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSegmentedRow
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSlider as Slider
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSwitch as Switch
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -284,8 +291,8 @@ fun LawnchairSettingsOverlay(
                         AnimatedContent(
                             targetState = headerDest,
                             transitionSpec = {
-                                fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
-                                    fadeOut(tween(120, easing = FastOutSlowInEasing))
+                                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith
+                                    fadeOut(M3ExpressiveMotion.fastEffects())
                             },
                             label = "SettingsTopBarTitle",
                         ) { dest ->
@@ -347,13 +354,13 @@ fun LawnchairSettingsOverlay(
                             targetState = activeDestination ?: SettingsDestination.THEME,
                             transitionSpec = {
                                 val forward = targetState.ordinal >= initialState.ordinal
-                                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) {
-                                        if (forward) it / 28 else -it / 28
+                                (fadeIn(M3ExpressiveMotion.defaultEffects()) +
+                                    slideInVertically(M3ExpressiveMotion.defaultSpatial()) {
+                                        if (forward) it / 24 else -it / 24
                                     }) togetherWith
-                                    (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
-                                        slideOutVertically(tween(160, easing = FastOutSlowInEasing)) {
-                                            if (forward) -it / 36 else it / 36
+                                    (fadeOut(M3ExpressiveMotion.fastEffects()) +
+                                        slideOutVertically(M3ExpressiveMotion.fastSpatial()) {
+                                            if (forward) -it / 32 else it / 32
                                         })
                             },
                             label = "SettingsTwoPaneDetailTransition",
@@ -379,15 +386,15 @@ fun LawnchairSettingsOverlay(
                     transitionSpec = {
                         val navigatingForward = targetState != null && initialState == null
                         if (navigatingForward) {
-                            (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 } +
-                                fadeIn(tween(220, easing = FastOutSlowInEasing))) togetherWith
-                                (slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                    fadeOut(tween(150, easing = FastOutSlowInEasing)))
+                            (slideInHorizontally(M3ExpressiveMotion.defaultSpatial()) { it / 4 } +
+                                fadeIn(M3ExpressiveMotion.defaultEffects())) togetherWith
+                                (slideOutHorizontally(M3ExpressiveMotion.fastSpatial()) { -it / 6 } +
+                                    fadeOut(M3ExpressiveMotion.fastEffects()))
                         } else {
-                            (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                fadeIn(tween(210, easing = FastOutSlowInEasing))) togetherWith
-                                (slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } +
-                                    fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                            (slideInHorizontally(M3ExpressiveMotion.defaultSpatial()) { -it / 6 } +
+                                fadeIn(M3ExpressiveMotion.defaultEffects())) togetherWith
+                                (slideOutHorizontally(M3ExpressiveMotion.fastSpatial()) { it / 4 } +
+                                    fadeOut(M3ExpressiveMotion.fastEffects()))
                         }
                     },
                     modifier = Modifier
@@ -480,7 +487,7 @@ private fun SettingsDashboardList(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
+                .height(52.dp),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
@@ -525,91 +532,86 @@ private fun SettingsDashboardList(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
-        filtered.forEach { dest ->
-            val isSelected = dest == selected
-            val dynamicSubtitle = when (dest) {
-                SettingsDestination.THEME ->
-                    "${settings.launcherStyle.label} • ${settings.iconShape.label}"
-                SettingsDestination.FOLDABLE ->
-                    "${settings.homeLayout.label} • ${settings.transitionStyle.label}"
-                SettingsDestination.HOME_SCREEN ->
-                    if (isFoldableDevice) {
-                        "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} cols cover"
-                    } else {
-                        "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} columns"
-                    }
-                SettingsDestination.DOCK ->
-                    if (settings.showDock) {
+        val badgeShapes = remember {
+            listOf(
+                M3ExpressivePolygons.Cookie9Sided,
+                M3ExpressivePolygons.Clover4Leaf,
+                M3ExpressivePolygons.SoftBurst,
+                M3ExpressivePolygons.Sunny,
+                M3ExpressivePolygons.Gem,
+                M3ExpressivePolygons.Cookie12Sided,
+            )
+        }
+        ExpressiveSegmentedColumn {
+            filtered.forEachIndexed { idx, dest ->
+                val isSelected = dest == selected
+                val dynamicSubtitle = when (dest) {
+                    SettingsDestination.THEME ->
+                        "${settings.launcherStyle.label} • ${settings.iconShape.label}"
+                    SettingsDestination.FOLDABLE ->
+                        "${settings.homeLayout.label} • ${settings.transitionStyle.label}"
+                    SettingsDestination.HOME_SCREEN ->
                         if (isFoldableDevice) {
-                            "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots"
+                            "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} cols cover"
                         } else {
-                            "${settings.coverDockSlots} dock slots"
+                            "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} columns"
                         }
-                    } else {
-                        "Hidden"
-                    }
-                SettingsDestination.TASKBAR ->
-                    if (settings.taskbarEnabled) {
-                        "${settings.taskbarDisplayMode.label} • ${settings.taskbarRecentCount} recents"
-                    } else {
-                        "Off • Floating recents & app drawer"
-                    }
-                SettingsDestination.APP_DRAWER ->
-                    if (isFoldableDevice) {
-                        "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
-                    } else {
-                        "${settings.hiddenPackages.size} hidden"
-                    }
-                SettingsDestination.GESTURES ->
-                    if (isFoldableDevice) dest.subtitle else "Swipe up/down, double tap, home button & sensitivity"
-                else -> dest.subtitle
-            }
-            val displayTitle = if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
-                "Gestures"
-            } else {
-                dest.title
-            }
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.secondaryContainer
+                    SettingsDestination.DOCK ->
+                        if (settings.showDock) {
+                            if (isFoldableDevice) {
+                                "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots"
+                            } else {
+                                "${settings.coverDockSlots} dock slots"
+                            }
+                        } else {
+                            "Hidden"
+                        }
+                    SettingsDestination.TASKBAR ->
+                        if (settings.taskbarEnabled) {
+                            "${settings.taskbarDisplayMode.label} • ${settings.taskbarRecentCount} recents"
+                        } else {
+                            "Off • Floating recents & app drawer"
+                        }
+                    SettingsDestination.APP_DRAWER ->
+                        if (isFoldableDevice) {
+                            "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
+                        } else {
+                            "${settings.hiddenPackages.size} hidden"
+                        }
+                    SettingsDestination.GESTURES ->
+                        if (isFoldableDevice) dest.subtitle else "Swipe up/down, double tap, home button & sensitivity"
+                    else -> dest.subtitle
+                }
+                val displayTitle = if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
+                    "Gestures"
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelect(dest) },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    dest.title
+                }
+                val badgeShape = badgeShapes[dest.ordinal % badgeShapes.size]
+                ExpressiveSegmentedRow(
+                    index = idx,
+                    count = filtered.size,
+                    selected = isSelected,
+                    onClick = { onSelect(dest) },
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.primaryContainer,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = dest.icon,
-                            contentDescription = null,
-                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    ExpressiveHeroBadge(
+                        icon = dest.icon,
+                        size = 44.dp,
+                        iconSize = 21.dp,
+                        shape = badgeShape,
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = displayTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = dynamicSubtitle,
@@ -864,13 +866,12 @@ private fun ThemeDesignSettingsContent(
 
         HorizontalDivider()
         Text("Color mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        DarkThemeOption.entries.forEach { option ->
-            RadioOptionRow(
-                label = option.label,
-                selected = settings.darkTheme == option,
-                onClick = { onUpdate { it.copy(darkTheme = option) } },
-            )
-        }
+        ExpressiveConnectedButtonGroup(
+            items = DarkThemeOption.entries.map { ExpressiveButtonGroupItem(it, it.label) },
+            selectedValue = settings.darkTheme,
+            onSelect = { option -> onUpdate { it.copy(darkTheme = option) } },
+            height = 46.dp,
+        )
 
         SwitchPreferenceRow(
             title = "Material You dynamic colors",
@@ -905,16 +906,19 @@ private fun ThemeDesignSettingsContent(
                 } else {
                     Color(option.seedColorArgb)
                 }
+                val swatchShape = if (isSelected) M3ExpressivePolygons.Cookie9Sided else CircleShape
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
+                        .size(if (isSelected) 48.dp else 44.dp)
+                        .clip(swatchShape)
                         .background(swatchColor)
-                        .border(
-                            width = if (isSelected) 3.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
-                            shape = CircleShape,
+                        .then(
+                            if (!isSelected) {
+                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, swatchShape)
+                            } else {
+                                Modifier
+                            },
                         )
                         .clickable {
                             onUpdate { cur ->
@@ -2054,20 +2058,37 @@ internal fun SwitchPreferenceRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
+    val bg by animateColorAsState(
+        targetValue = if (checked) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = M3ExpressiveMotion.fastEffects(),
+        label = "SwitchPrefBg",
+    )
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        shape = shape,
+        color = bg,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(shape)
+            .clickable { onCheckedChange(!checked) },
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -2077,21 +2098,41 @@ internal fun RadioOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val corner by animateDpAsState(
+        targetValue = if (selected) 24.dp else 14.dp,
+        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        label = "RadioRowCorner",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = M3ExpressiveMotion.fastEffects(),
+        label = "RadioRowBg",
+    )
+    val shape = RoundedCornerShape(corner)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-        else MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape,
+        color = bg,
+        contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
             .clickable(onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             RadioButton(selected = selected, onClick = onClick)
             Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            )
         }
     }
 }
@@ -2400,6 +2441,20 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
             subtitle = "For the Liquid Glass, Material 3 Expressive and Material You Lite UI",
             urlLabel = "kotlalipopus/expressive-launcher",
             onClick = { openExternalUrl(CREDIT_EXPRESSIVE_URL) },
+        )
+
+        AboutCreditCard(
+            title = "Canine Labs — M3 Expressive Design",
+            subtitle = "Material 3 Expressive typography, shape contrast, sizing & motion guidelines",
+            urlLabel = "canine-labs/m3-expressive-design-md",
+            onClick = { openExternalUrl("https://github.com/canine-labs/m3-expressive-design-md") },
+        )
+
+        AboutCreditCard(
+            title = "Eden Kollçinaku — ExpressiveUI",
+            subtitle = "Material 3 Expressive spring physics, segmented menus, switches, sliders, toolbars & connected button groups",
+            urlLabel = "edenkollcinaku/ExpressiveUI",
+            onClick = { openExternalUrl("https://github.com/edenkollcinaku/ExpressiveUI") },
         )
     }
 }
@@ -2780,28 +2835,17 @@ private fun TaskbarSettingsContent(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(4 to "4s", 6 to "6s", 10 to "10s", 0 to "Manual").forEach { (secs, label) ->
-                        val active = settings.taskbarAutoHideSeconds == secs
-                        Surface(
-                            shape = CircleShape,
-                            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onUpdate { it.copy(taskbarAutoHideSeconds = secs) } },
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
+                ExpressiveConnectedButtonGroup(
+                    items = listOf(
+                        ExpressiveButtonGroupItem(4, "4s"),
+                        ExpressiveButtonGroupItem(6, "6s"),
+                        ExpressiveButtonGroupItem(10, "10s"),
+                        ExpressiveButtonGroupItem(0, "Manual"),
+                    ),
+                    selectedValue = settings.taskbarAutoHideSeconds,
+                    onSelect = { secs -> onUpdate { it.copy(taskbarAutoHideSeconds = secs) } },
+                    height = 42.dp,
+                )
             }
         }
 

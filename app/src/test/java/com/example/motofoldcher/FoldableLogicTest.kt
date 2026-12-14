@@ -2,9 +2,11 @@ package com.rafyvitto.MotoFoldcher
 
 import android.view.Surface
 import androidx.window.layout.FoldingFeature
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveShapeMath
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightVector
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetContentBounds
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
@@ -1537,5 +1539,47 @@ class FoldableLogicTest {
         // 3. Empty / unrendered widget returns hasContent = false
         val emptyBounds = WidgetBoundsMath.extractContentBounds(ByteArray(w * h), w, h)
         assertFalse(emptyBounds.hasContent)
+    }
+
+    @Test
+    fun m3ExpressiveMotionAndShapeMath_followOfficialSpecTokens() {
+        // Canonical 6-spring MotionScheme.expressive() constants (ExpressiveMotion.swift & DESIGN.md)
+        assertEquals(0.8f, M3ExpressiveMotion.DEFAULT_SPATIAL_DAMPING, 0.001f)
+        assertEquals(380f, M3ExpressiveMotion.DEFAULT_SPATIAL_STIFFNESS, 0.01f)
+        assertEquals(0.6f, M3ExpressiveMotion.FAST_SPATIAL_DAMPING, 0.001f)
+        assertEquals(800f, M3ExpressiveMotion.FAST_SPATIAL_STIFFNESS, 0.01f)
+        assertEquals(0.8f, M3ExpressiveMotion.SLOW_SPATIAL_DAMPING, 0.001f)
+        assertEquals(200f, M3ExpressiveMotion.SLOW_SPATIAL_STIFFNESS, 0.01f)
+        assertEquals(1.0f, M3ExpressiveMotion.DEFAULT_EFFECTS_DAMPING, 0.001f)
+        assertEquals(1600f, M3ExpressiveMotion.DEFAULT_EFFECTS_STIFFNESS, 0.01f)
+        assertEquals(1.0f, M3ExpressiveMotion.FAST_EFFECTS_DAMPING, 0.001f)
+        assertEquals(3800f, M3ExpressiveMotion.FAST_EFFECTS_STIFFNESS, 0.01f)
+        assertEquals(1.0f, M3ExpressiveMotion.SLOW_EFFECTS_DAMPING, 0.001f)
+        assertEquals(800f, M3ExpressiveMotion.SLOW_EFFECTS_STIFFNESS, 0.01f)
+
+        // Segmented menu shape math (ExpressiveMenuShapes.swift)
+        val firstMenu = ExpressiveShapeMath.menuItemCorners(index = 0, count = 3, isSelected = false)
+        assertEquals(12f, firstMenu.topDp, 0.01f)
+        assertEquals(4f, firstMenu.bottomDp, 0.01f)
+        val midMenu = ExpressiveShapeMath.menuItemCorners(index = 1, count = 3, isSelected = false)
+        assertEquals(4f, midMenu.topDp, 0.01f)
+        assertEquals(4f, midMenu.bottomDp, 0.01f)
+        val lastMenu = ExpressiveShapeMath.menuItemCorners(index = 2, count = 3, isSelected = false)
+        assertEquals(4f, lastMenu.topDp, 0.01f)
+        assertEquals(12f, lastMenu.bottomDp, 0.01f)
+        val selectedMid = ExpressiveShapeMath.menuItemCorners(index = 1, count = 3, isSelected = true)
+        assertEquals(12f, selectedMid.topDp, 0.01f)
+        assertEquals(12f, selectedMid.bottomDp, 0.01f)
+
+        // Connected Button Group corners (ExpressiveConnectedButtonGroup.swift & DESIGN.md)
+        val restingMid = ExpressiveShapeMath.connectedButtonCorners(1, 3, heightDp = 44f, checked = false, pressed = false)
+        assertEquals(8f, restingMid.startDp, 0.01f)
+        assertEquals(8f, restingMid.endDp, 0.01f)
+        val pressedMid = ExpressiveShapeMath.connectedButtonCorners(1, 3, heightDp = 44f, checked = false, pressed = true)
+        assertEquals(4f, pressedMid.startDp, 0.01f)
+        assertEquals(4f, pressedMid.endDp, 0.01f)
+        val checkedMid = ExpressiveShapeMath.connectedButtonCorners(1, 3, heightDp = 44f, checked = true, pressed = false)
+        assertEquals(22f, checkedMid.startDp, 0.01f)
+        assertEquals(22f, checkedMid.endDp, 0.01f)
     }
 }

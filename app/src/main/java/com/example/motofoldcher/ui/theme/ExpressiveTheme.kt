@@ -580,10 +580,10 @@ fun IconShapeOption.toExpressiveShape(): Shape = when (this) {
     IconShapeOption.CIRCLE -> CircleShape
     IconShapeOption.SQUIRCLE -> RoundedCornerShape(percent = 34)
     IconShapeOption.ROUNDED_SQUARE -> RoundedCornerShape(percent = 22)
-    IconShapeOption.CLOVER -> CloverShape
-    IconShapeOption.COOKIE -> CookieShape
+    IconShapeOption.CLOVER -> M3ExpressivePolygons.Clover4Leaf
+    IconShapeOption.COOKIE -> M3ExpressivePolygons.Cookie9Sided
     IconShapeOption.PILL -> RoundedCornerShape(percent = 45)
-    IconShapeOption.GEM -> GemShape
+    IconShapeOption.GEM -> M3ExpressivePolygons.Gem
 }
 
 /**

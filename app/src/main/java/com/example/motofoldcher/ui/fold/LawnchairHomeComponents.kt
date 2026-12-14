@@ -194,9 +194,13 @@ import com.rafyvitto.MotoFoldcher.fold.launchAppShortcut
 import com.rafyvitto.MotoFoldcher.fold.rememberAppShortcuts
 import com.rafyvitto.MotoFoldcher.fold.rememberHasAppWidgets
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveFloatingToolbar
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveShapeMath
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveToolbarActionButton
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.PopupWindowBlurEffect
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
@@ -206,6 +210,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
+import com.rafyvitto.MotoFoldcher.ui.theme.toRoundedShape
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -745,81 +750,36 @@ fun LawnchairOverviewActions(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInVertically { it / 2 },
-        exit = fadeOut() + slideOutVertically { it / 2 },
+        enter = fadeIn(M3ExpressiveMotion.defaultEffects()) +
+            slideInVertically(M3ExpressiveMotion.defaultSpatial()) { it / 2 } +
+            scaleIn(initialScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial()),
+        exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+            slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 2 },
         modifier = modifier,
     ) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            OverviewActionPill(
-                icon = Icons.Outlined.Palette,
-                label = "Wallpaper & style",
-                settings = settings,
-                onClick = onOpenWallpaper,
-                modifier = Modifier.weight(1f),
-            )
-            OverviewActionPill(
-                icon = Icons.Outlined.Widgets,
-                label = "Widgets",
-                settings = settings,
-                onClick = onOpenWidgets,
-                modifier = Modifier.weight(1f),
-            )
-            OverviewActionPill(
-                icon = Icons.Outlined.Settings,
-                label = "Settings",
-                settings = settings,
-                onClick = onOpenSettings,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun OverviewActionPill(
-    icon: ImageVector,
-    label: String,
-    settings: LauncherSettings,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val spec = LocalThemeSpec.current
-    val accent = rememberAccentColors()
-    val shape = RoundedCornerShape(spec.cardRadius)
-
-    ThemedPanel(
-        shape = shape,
-        settings = settings,
-        expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier
-            .clip(shape)
-            .clickable(onClick = onClick),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                modifier = Modifier.size(22.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
+            ExpressiveFloatingToolbar(vibrant = true) {
+                ExpressiveToolbarActionButton(
+                    icon = Icons.Outlined.Palette,
+                    label = "Style",
+                    onClick = onOpenWallpaper,
+                )
+                ExpressiveToolbarActionButton(
+                    icon = Icons.Outlined.Widgets,
+                    label = "Widgets",
+                    onClick = onOpenWidgets,
+                )
+                ExpressiveToolbarActionButton(
+                    icon = Icons.Outlined.Settings,
+                    label = "Settings",
+                    onClick = onOpenSettings,
+                )
+            }
         }
     }
 }
@@ -883,24 +843,29 @@ fun LawnchairHomeOptionsPopup(
             val clampedX = (lastAnchor.x.roundToInt() - popupWidthPx / 2).coerceIn(marginX, maxX)
             val clampedY = (lastAnchor.y.roundToInt() - popupHeightPx / 2).coerceIn(marginTop, maxY)
 
-            val shape = RoundedCornerShape(spec.uniformCorner ?: spec.cardRadius)
+            val shape = RoundedCornerShape(spec.uniformCorner ?: ExpressiveShapeMath.MENU_GROUP_OUTER_DP.dp)
             val popupEnter = when (settings.popupMenuAnimation) {
-                PopupMenuAnimation.SPRING_POP -> fadeIn(tween(150)) + scaleIn(
+                PopupMenuAnimation.SPRING_POP -> fadeIn(M3ExpressiveMotion.fastEffects()) + scaleIn(
                     initialScale = 0.84f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+                    animationSpec = M3ExpressiveMotion.fastSpatial(),
                 )
-                PopupMenuAnimation.GLIDE_REVEAL -> fadeIn(tween(160)) + slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+                PopupMenuAnimation.GLIDE_REVEAL -> fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(
+                    animationSpec = M3ExpressiveMotion.defaultSpatial(),
                     initialOffsetY = { it / 5 },
-                ) + scaleIn(initialScale = 0.94f, animationSpec = tween(160))
-                PopupMenuAnimation.FADE -> fadeIn(tween(190))
-                PopupMenuAnimation.INSTANT -> fadeIn(tween(40))
+                ) + scaleIn(initialScale = 0.94f, animationSpec = M3ExpressiveMotion.defaultSpatial())
+                PopupMenuAnimation.FADE -> fadeIn(M3ExpressiveMotion.defaultEffects())
+                PopupMenuAnimation.INSTANT -> fadeIn(M3ExpressiveMotion.fastEffects())
             }
             val popupExit = when (settings.popupMenuAnimation) {
-                PopupMenuAnimation.SPRING_POP -> fadeOut(tween(115)) + scaleOut(targetScale = 0.90f, animationSpec = tween(115))
-                PopupMenuAnimation.GLIDE_REVEAL -> fadeOut(tween(120)) + slideOutVertically(tween(120)) { it / 6 }
-                PopupMenuAnimation.FADE -> fadeOut(tween(140))
-                PopupMenuAnimation.INSTANT -> fadeOut(tween(40))
+                PopupMenuAnimation.SPRING_POP -> fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(
+                    targetScale = 0.90f,
+                    animationSpec = M3ExpressiveMotion.fastSpatial(),
+                )
+                PopupMenuAnimation.GLIDE_REVEAL -> fadeOut(M3ExpressiveMotion.fastEffects()) + slideOutVertically(
+                    animationSpec = M3ExpressiveMotion.fastSpatial(),
+                ) { it / 6 }
+                PopupMenuAnimation.FADE -> fadeOut(M3ExpressiveMotion.fastEffects())
+                PopupMenuAnimation.INSTANT -> fadeOut(M3ExpressiveMotion.fastEffects())
             }
             AnimatedVisibility(
                 visible = visible,
@@ -947,50 +912,37 @@ fun LawnchairHomeOptionsPopup(
                             },
                         ),
                 ) {
+                    val popupItems = buildList {
+                        if (settings.popupShowWallpaper) add(Triple(Icons.Outlined.Palette, "Wallpaper & style", onOpenWallpaper))
+                        if (settings.popupShowWidgets) add(Triple(Icons.Outlined.Widgets, "Widgets", onOpenWidgets))
+                        if (settings.popupShowAppDrawer) add(Triple(Icons.Outlined.Apps, "App drawer", onOpenAppDrawer))
+                        if (isFoldableDevice && settings.popupShowFoldableSettings) {
+                            add(Triple(Icons.Outlined.DevicesFold, "Foldable settings", onOpenFoldableSettings))
+                        }
+                        if (settings.popupShowLockLayout) {
+                            add(
+                                Triple(
+                                    if (settings.lockDesktop) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                    if (settings.lockDesktop) "Unlock layout" else "Lock layout",
+                                    onToggleLockLayout,
+                                ),
+                            )
+                        }
+                        if (settings.popupShowHomeSettings || !anyVisible) {
+                            add(Triple(Icons.Outlined.Settings, "Home settings", onOpenSettings))
+                        }
+                    }
                     Column(
                         modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (settings.popupShowWallpaper) {
+                        popupItems.forEachIndexed { idx, (icon, label, action) ->
                             LawnchairOptionPopupRow(
-                                icon = Icons.Outlined.Palette,
-                                label = "Wallpaper & style",
-                                onClick = onOpenWallpaper,
-                            )
-                        }
-                        if (settings.popupShowWidgets) {
-                            LawnchairOptionPopupRow(
-                                icon = Icons.Outlined.Widgets,
-                                label = "Widgets",
-                                onClick = onOpenWidgets,
-                            )
-                        }
-                        if (settings.popupShowAppDrawer) {
-                            LawnchairOptionPopupRow(
-                                icon = Icons.Outlined.Apps,
-                                label = "App drawer",
-                                onClick = onOpenAppDrawer,
-                            )
-                        }
-                        if (isFoldableDevice && settings.popupShowFoldableSettings) {
-                            LawnchairOptionPopupRow(
-                                icon = Icons.Outlined.DevicesFold,
-                                label = "Foldable settings",
-                                onClick = onOpenFoldableSettings,
-                            )
-                        }
-                        if (settings.popupShowLockLayout) {
-                            LawnchairOptionPopupRow(
-                                icon = if (settings.lockDesktop) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                                label = if (settings.lockDesktop) "Unlock layout" else "Lock layout",
-                                onClick = onToggleLockLayout,
-                            )
-                        }
-                        if (settings.popupShowHomeSettings || !anyVisible) {
-                            LawnchairOptionPopupRow(
-                                icon = Icons.Outlined.Settings,
-                                label = "Home settings",
-                                onClick = onOpenSettings,
+                                icon = icon,
+                                label = label,
+                                index = idx,
+                                count = popupItems.size,
+                                onClick = action,
                             )
                         }
                     }
@@ -1004,15 +956,29 @@ fun LawnchairHomeOptionsPopup(
 private fun LawnchairOptionPopupRow(
     icon: ImageVector,
     label: String,
+    index: Int,
+    count: Int,
     onClick: () -> Unit,
 ) {
     val spec = LocalThemeSpec.current
-    val rowCorner = spec.uniformCorner?.let { (it - 4.dp).coerceAtLeast(10.dp) } ?: 18.dp
+    val haptics = LocalHapticFeedback.current
+    val rowShape = ExpressiveShapeMath.menuItemCorners(index, count, isSelected = false).toRoundedShape()
+    val containerColor = if (spec.isTranslucent) {
+        LocalContentColor.current.copy(alpha = 0.08f)
+    } else if (spec.accentChrome) {
+        LocalContentColor.current.copy(alpha = 0.10f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(rowCorner))
-            .clickable(onClick = onClick)
+            .clip(rowShape)
+            .background(containerColor)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1025,8 +991,8 @@ private fun LawnchairOptionPopupRow(
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = if (spec.boldHeadlines) FontWeight.SemiBold else FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -4403,36 +4369,33 @@ fun HomeFolderPopupOverlay(
     }
 
     val scrimEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
-        else -> fadeIn(tween(170))
+        FolderOpenAnimation.INSTANT -> fadeIn(M3ExpressiveMotion.fastEffects())
+        else -> fadeIn(M3ExpressiveMotion.defaultEffects())
     }
-    val scrimExit = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
-        else -> fadeOut(tween(140))
-    }
+    val scrimExit = fadeOut(M3ExpressiveMotion.fastEffects())
     val cardEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(160)) + scaleIn(
+        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(
             initialScale = 0.62f,
             transformOrigin = morphOrigin,
-            animationSpec = spring(dampingRatio = 0.76f, stiffness = 440f),
+            animationSpec = M3ExpressiveMotion.defaultSpatial(),
         )
-        FolderOpenAnimation.MORPH_EXPAND -> fadeIn(tween(150)) + scaleIn(
+        FolderOpenAnimation.MORPH_EXPAND -> fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(
             initialScale = 0.36f,
             transformOrigin = morphOrigin,
-            animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f),
+            animationSpec = M3ExpressiveMotion.fastSpatial(),
         )
-        FolderOpenAnimation.SLIDE_UP -> fadeIn(tween(170)) + slideInVertically(
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f),
+        FolderOpenAnimation.SLIDE_UP -> fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(
+            animationSpec = M3ExpressiveMotion.defaultSpatial(),
             initialOffsetY = { it / 4 },
-        ) + scaleIn(initialScale = 0.90f, transformOrigin = morphOrigin, animationSpec = tween(170))
-        FolderOpenAnimation.FADE -> fadeIn(tween(210))
-        FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
+        ) + scaleIn(initialScale = 0.90f, transformOrigin = morphOrigin, animationSpec = M3ExpressiveMotion.defaultSpatial())
+        FolderOpenAnimation.FADE -> fadeIn(M3ExpressiveMotion.defaultEffects())
+        FolderOpenAnimation.INSTANT -> fadeIn(M3ExpressiveMotion.fastEffects())
     }
     val cardExit = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(130)) + scaleOut(
+        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(
             targetScale = 0.72f,
             transformOrigin = morphOrigin,
-            animationSpec = tween(130),
+            animationSpec = M3ExpressiveMotion.fastSpatial(),
         )
         FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(120)) + scaleOut(
             targetScale = 0.50f,
@@ -4898,27 +4861,25 @@ fun ThemedContextMenu(
         val scale by animateFloatAsState(
             targetValue = if (entered) 1f else startScale,
             animationSpec = when (animMode) {
-                PopupMenuAnimation.SPRING_POP -> spring(dampingRatio = 0.72f, stiffness = 520f)
-                PopupMenuAnimation.GLIDE_REVEAL -> spring(dampingRatio = 0.84f, stiffness = 480f)
-                PopupMenuAnimation.FADE -> tween(170)
-                PopupMenuAnimation.INSTANT -> tween(35)
+                PopupMenuAnimation.SPRING_POP -> M3ExpressiveMotion.fastSpatial()
+                PopupMenuAnimation.GLIDE_REVEAL -> M3ExpressiveMotion.defaultSpatial()
+                PopupMenuAnimation.FADE -> M3ExpressiveMotion.defaultEffects()
+                PopupMenuAnimation.INSTANT -> M3ExpressiveMotion.fastEffects()
             },
             label = "ContextMenuScale",
         )
         val translateY by animateFloatAsState(
             targetValue = if (entered) 0f else startOffsetYPx,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+            animationSpec = M3ExpressiveMotion.defaultSpatial(),
             label = "ContextMenuTranslateY",
         )
         val alpha by animateFloatAsState(
             targetValue = if (entered) 1f else 0f,
-            animationSpec = tween(
-                when (animMode) {
-                    PopupMenuAnimation.INSTANT -> 35
-                    PopupMenuAnimation.FADE -> 190
-                    else -> 135
-                },
-            ),
+            animationSpec = when (animMode) {
+                PopupMenuAnimation.INSTANT -> M3ExpressiveMotion.fastEffects()
+                PopupMenuAnimation.FADE -> M3ExpressiveMotion.defaultEffects()
+                else -> M3ExpressiveMotion.fastEffects()
+            },
             label = "ContextMenuAlpha",
         )
 
@@ -4996,7 +4957,8 @@ internal fun ThemedContextMenuRow(
     isDestructive: Boolean = false,
 ) {
     val spec = LocalThemeSpec.current
-    val rowCorner = spec.uniformCorner?.let { (it - 4.dp).coerceAtLeast(10.dp) } ?: 16.dp
+    val haptics = LocalHapticFeedback.current
+    val rowCorner = spec.uniformCorner?.let { (it - 4.dp).coerceAtLeast(10.dp) } ?: ExpressiveShapeMath.MENU_ITEM_OUTER_DP.dp
     val contentColor = LocalContentColor.current
     val isDarkPanel = contentColor.luminance() > 0.5f
     val accentTint = when {
@@ -5008,12 +4970,22 @@ internal fun ThemedContextMenuRow(
         isDestructive -> if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
         else -> contentColor
     }
+    val rowSurface = when {
+        isDestructive -> MaterialTheme.colorScheme.errorContainer.copy(alpha = if (spec.isTranslucent) 0.24f else 0.35f)
+        spec.isTranslucent -> contentColor.copy(alpha = 0.08f)
+        spec.accentChrome -> contentColor.copy(alpha = 0.09f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(rowCorner))
-            .clickable(onClick = onClick)
+            .background(rowSurface)
+            .clickable {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

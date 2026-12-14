@@ -2,6 +2,25 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.5.0] - 2026-12-14
+
+Full **Material 3 Expressive** UI, component, shape, typography, and motion transformation built on official Material 3 `1.5.0` (`MaterialExpressiveTheme` + `MotionScheme.expressive()`) and `androidx.graphics:graphics-shapes:1.1.0`, following [`canine-labs/m3-expressive-design-md`](https://github.com/canine-labs/m3-expressive-design-md/blob/main/DESIGN.md) and [`edenkollcinaku/ExpressiveUI`](https://github.com/edenkollcinaku/ExpressiveUI).
+
+### New Features & UI Overhaul
+- **Official Material 3 `1.5.0` Expressive Theme & 6-Spring Physics (`M3ExpressiveMotion.kt`)**:
+  - Upgraded to Compose BOM `2026.06.00`, `androidx.compose.material3:material3:1.5.0`, and `androidx.graphics:graphics-shapes:1.1.0`.
+  - Wrapped both `MainActivity` and `TaskbarOverlayHost` in `ExpressiveLauncherTheme` (`MaterialExpressiveTheme` + `MotionScheme.expressive()` + emphasized editorial typography + M3E shape tokens).
+  - Replaced legacy `tween()` transitions across Settings, Home Popups, Context Menus, Folders, Widget Picker, Welcome Onboarding, and the Floating Taskbar with canonical M3E **Spatial** (`default 0.8/380`, `fast 0.6/800`, `slow 0.8/200`) and **Effects** (`default 1.0/1600`, `fast 1.0/3800`, `slow 1.0/800`) springs.
+- **Material 3 Expressive Component Library (`M3ExpressiveComponents.kt`)**:
+  - **`ExpressiveButton`**: XS–XL (`32dp`–`64dp`) sizing scale with `48dp` minimum interactive touch targets, full-pill → rounded-square press morph on `fastSpatial`, color on `fastEffects`, and haptics.
+  - **`ExpressiveConnectedButtonGroup`**: `2dp` inner gap, full-pill outer ends, `8dp → 4dp` pressed inner morph, full-pill selected morph, and subtle press width expansion "bump" — applied to Color Mode, Taskbar Auto-Hide Delay, and Folder Window Layout.
+  - **`ExpressiveSwitch` & `ExpressiveSlider`**: authentic `52×32dp` morphing `16→24→28dp` thumb switches with Check/Close glyphs and thick `16dp` pill-track sliders with `6dp` handle gaps, vertical pill handles, stop dots, and haptic ticks across all Settings & Foldable Settings screens.
+  - **`ExpressiveFloatingToolbar`**: vibrant `64dp` full-pill floating toolbar with level-3 elevation and morphing `48dp` buttons for Home overview actions.
+  - **`ExpressiveSegmentedColumn` / `ExpressiveSegmentedRow` & `ExpressiveMenuShapes`**: Android 16 / M3E grouped settings cards (`24dp` outer / `6dp` inner / `2dp` gaps) and segmented popup/context menu rows (`12dp` outer / `4dp` inner / `2dp` gaps).
+  - **Genuine `RoundedPolygon` Contrasting Shapes (`M3ExpressivePolygons`) & `ExpressiveLoadingIndicator`**: `Cookie9Sided`, `Cookie12Sided`, `Clover4Leaf`, `SoftBurst`, `Sunny`, and `Gem` silhouettes for Settings hero badges, active accent swatches, icon shapes, and the App Drawer A–Z scroller bubble, plus Material 3 `1.5.0`'s morphing polygon `ContainedLoadingIndicator` in Backup/Restore and Widget Picker.
+- Added credits in **Settings → About** and `README.md` for `canine-labs/m3-expressive-design-md` and `edenkollcinaku/ExpressiveUI`.
+- Verified with **34 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.4.2] - 2026-12-14
 
 Refines home screen widget backdrops so compact non-square widgets (such as Google Clock and Google Weather) and full card widgets (such as Calendar, NPR, and Watchlist) all render inside razor-sharp, tightly fitted analytical Liquid Glass & Material 3 Frosted frames.

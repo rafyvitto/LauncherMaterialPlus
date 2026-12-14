@@ -116,8 +116,10 @@ import com.rafyvitto.MotoFoldcher.fold.detectFoldableHardware
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.FastAppIconTile
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLauncherTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
-import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
+import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
@@ -750,10 +752,11 @@ private fun TaskbarThemedRoot(
         )
     }
 
-    MaterialTheme(colorScheme = colorScheme) {
-        ProvideExpressiveTheme(settings = settings) {
-            content(settings)
-        }
+    ExpressiveLauncherTheme(
+        colorScheme = colorScheme,
+        settings = settings,
+    ) {
+        content(settings)
     }
 }
 
@@ -865,15 +868,15 @@ private fun PersistentTaskbarPillHost(
         targetState = isExpanded,
         transitionSpec = {
             if (targetState) {
-                (slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 2 } +
-                    fadeIn(tween(180)) +
-                    scaleIn(initialScale = 0.92f, animationSpec = tween(220))) togetherWith
-                    fadeOut(tween(120))
+                (slideInVertically(M3ExpressiveMotion.defaultSpatial()) { it / 2 } +
+                    fadeIn(M3ExpressiveMotion.fastEffects()) +
+                    scaleIn(initialScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial())) togetherWith
+                    fadeOut(M3ExpressiveMotion.fastEffects())
             } else {
-                fadeIn(tween(150)) togetherWith
-                    (slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 } +
-                        fadeOut(tween(150)) +
-                        scaleOut(targetScale = 0.92f, animationSpec = tween(180)))
+                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith
+                    (slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 2 } +
+                        fadeOut(M3ExpressiveMotion.fastEffects()) +
+                        scaleOut(targetScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial()))
             }
         },
         label = "PersistentTaskbarExpandTransition",

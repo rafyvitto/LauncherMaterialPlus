@@ -6,7 +6,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.4.2`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.4.2.apk`](releases/MotoFoldcher-v1.4.2.apk).
+- **Latest Release (`v1.5.0`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.5.0.apk`](releases/MotoFoldcher-v1.5.0.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -15,7 +15,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 - **Built 100% in Jetpack Compose** with O(1) asynchronous LRU icon caching (`AppIconCache`), live newly-installed app updates via `LauncherApps.Callback`, DataStore preferences (`launcherDataStore`), and 60–120 FPS Draw-phase animations.
 - **First-Class Foldable & Adaptive Support**: dual-pane book spreads, synchronized unfold animations, and split-screen App Pairs for book-style foldables (Galaxy Z Fold, Pixel Fold, etc.), tall single-pane conformance for clamshell foldables (Galaxy Z Flip 5+), and automatic hiding of foldable-only menus on standard non-foldable phones.
-- **Four Unified Design Systems**: switch seamlessly between **Liquid Glass** (QWEA0 API 33+ AGSL SDF optical refraction, prismatic chromatic dispersion, 60 fps gravity-sensor tilt-reactive specular rims & Haze 2 `hazeGlass`), **Material 3 Frosted** (Haze 2 `hazeBlur` tonal frosted acrylic, Android 12+ cross-window wallpaper blur & Reduce Transparency fallback), **Material 3 Expressive** (bold headlines, spring physics & tonal accent chrome), and **Material You Lite** (zero-blur crisp `16dp` corners)—synchronized cleanly across Home, Dock, Google Search Bar, App Drawer, Settings, Folder tiles & popups, Widget card backdrops, Context menus, Floating Taskbar, and Edit dialogs.
+- **Four Unified Design Systems & Full Material 3 `1.5.0` Expressive UI**: powered by `MaterialExpressiveTheme`, `MotionScheme.expressive()` canonical 6-spring Spatial/Effects physics, `RoundedPolygon` contrasting shapes (`Cookie9Sided`, `Clover4Leaf`, `SoftBurst`, `Sunny`, `Gem`), `ExpressiveSwitch`, `ExpressiveSlider`, `ExpressiveConnectedButtonGroup`, `ExpressiveFloatingToolbar`, segmented Settings cards & menus, and morphing `ContainedLoadingIndicator` — paired seamlessly with **Liquid Glass** (QWEA0 API 33+ AGSL SDF optical refraction & tilt-reactive specular rims), **Material 3 Frosted** (Haze 2 `hazeBlur` & Android 12+ wallpaper blur), **Material 3 Expressive**, and **Material You Lite**.
 - **Interactive Grid-Snapped Home & Lawnchair 16-dev Experience**: GPU spring-loaded drag zoom-out with adjacent page peeks, dual **`× Remove`** / **`⚙ Widget settings`** top drop pills, 3-tier app long-press menus with real Android App Shortcuts + app-filtered Widgets + Open in Store, collision-aware non-crushing widget resizing with crisp white circular handles, anchored in-place 3×3 folder morphing with bottom title & pill page dots, and customizable swipe/folder/popup/app opening animations.
 - **One UI-Style Persistent Taskbar (Experimental)**: floating row of pinned Dock apps, live Recent apps, and a hardware-blurred in-app App Drawer overlay that stays accessible across apps (including Phone Settings via optional privacy-minimal Accessibility overlay), automatically docks alongside 3-button navigation on unfolded screens, hides reliably on outer/inner lock screens and Home (with an opt-in **"Show on inner home screen"** setting), and stays off on the outer screen unless enabled.
 - **Full `.lawnchair` Backup & Restore**: create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
@@ -29,6 +29,8 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 - **[QWEA0 — Liquid-Glass-Android](https://github.com/QWEA0/Liquid-Glass-Android)** — API 33+ AGSL rounded-rectangle SDF optical refraction, chromatic dispersion, and gravity-sensor specular light architecture (`QWEA0/Liquid-Glass-Android`)
 - **[marodriguezd — material-3-frosted](https://github.com/marodriguezd/material-3-frosted)** — Material 3 Frosted Haze 2 backdrop blur guidelines, accessibility fallbacks, and Android 12+ `WindowBlurEffect` patterns (`marodriguezd/material-3-frosted`)
 - **[Chris Banes — Haze 2](https://github.com/chrisbanes/haze)** — Real-time Jetpack Compose backdrop blur (`hazeBlur`) and refractive glass (`hazeGlass`) rendering library (`chrisbanes/haze`)
+- **[Canine Labs — M3 Expressive Design](https://github.com/canine-labs/m3-expressive-design-md)** — Material 3 Expressive typography, contrasting shapes, XS–XL sizing, and motion guidelines (`canine-labs/m3-expressive-design-md`)
+- **[Eden Kollçinaku — ExpressiveUI](https://github.com/edenkollcinaku/ExpressiveUI)** — Canonical Material 3 Expressive 6-spring physics, segmented menu shapes, connected button groups, switches, sliders, and floating toolbar geometry (`edenkollcinaku/ExpressiveUI`)
 
 ---
 
