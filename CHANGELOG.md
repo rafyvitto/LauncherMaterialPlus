@@ -2,6 +2,25 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.4.0] - 2026-12-13
+
+Brings real hardware-accelerated **Liquid Glass** (ported from `QWEA0/Liquid-Glass-Android`) and **Material 3 Frosted** (ported from `marodriguezd/material-3-frosted` with Haze 2 + Android 12+ cross-window wallpaper blur) to the main release, along with full design-system synchronization across the Dock, Google Search Bar, App Drawer, Folders, Widget Cards, and Popup Menus.
+
+### New Features
+- **QWEA0 Liquid Glass Engine (`LiquidGlassEngine.kt`)**:
+  - Real API 33+ AGSL `RuntimeShader` rounded-rectangle SDF optical lens rim with numerical gradient normals, inverse-power bezel thickness falloff, dual symmetric specular corner lobes (incident + internal back-wall reflection), sweeping liquid caustic gloss, and prismatic RGB chromatic dispersion fringe (with graceful fallback on Android 10–12).
+  - Lifecycle-aware **60 fps Tilt-Reactive Gravity Sensor Lighting** (`rememberLiquidLightDirection`) with display-rotation remapping, handheld viewing-angle amplification, and draw-phase `ShaderBrush` updates (zero Compose recomposition overhead; sensors pause automatically when the launcher isn't resumed).
+  - Real-time **Haze 2 `hazeGlass`** optical refraction and chromatic aberration over Home icons/widgets and scrolling App Drawer apps.
+- **Material 3 Frosted Engine (`Material3FrostedEngine.kt`)**:
+  - Real-time **Haze 2 `hazeBlur`** (`dev.chrisbanes.haze:*:2.0.1`) with live Material 3 tonal tinting, subtle acrylic frosted grain, and translucent wallpaper-safe backdrop layering on the App Drawer sheet, floating transparent App Drawer search pill, Home Options Popup, Open Folder windows, and Widget Picker.
+  - Platform Android 12+ **Cross-Window Wallpaper Blur** (`LauncherWindowBlurEffect` & `PopupWindowBlurEffect` using `FLAG_BLUR_BEHIND` with AOSP-capped quantized blur-behind radius) that smoothly blurs the live wallpaper as you swipe up the App Drawer or open folders and popups.
+  - Dedicated **Reduce transparency** accessibility toggle with automatic high-contrast opaque Material 3 fallback, decoupled from OEM `WindowManager.isCrossWindowBlurEnabled` so in-app Liquid Glass & Frosted always render reliably on Samsung One UI.
+- **Per-Surface & Global Design System Controls**:
+  - Added **Liquid Glass** and **Material 3 Frosted** directly to **Dock Settings → Dock background style & color**, **App Drawer Settings**, and **Home & Search Bar Settings → Google Search widget look** (with official 4-color Google G, mic & Lens icons on the Liquid Glass search pill).
+  - Switching **Launcher Design System** (`withLauncherStyle`) now immediately synchronizes the Dock, Google Search Bar, App Drawer, Folders, Widget Cards, and all Popup Menus (including the App Drawer overflow menu), while still allowing per-component customization afterwards.
+  - Added **Optical blur depth**, **Refraction & chromatic dispersion**, **Tilt-reactive specular light**, and **Reduce transparency** controls under **Settings → Theme & Icon Pack** with full DataStore and `.lawnchair` backup persistence.
+- Verified with **31 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.3.2] - 2026-12-13
 
 Polishes bottom-edge App Drawer fling responsiveness, balances unfolded inner screen Dock & Search Bar pill dimensions, and fixes Widget Picker sheet width & stretched preview thumbnails on foldables.
