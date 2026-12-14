@@ -161,12 +161,16 @@ fun EditAppIconDialog(
             settings = settings,
             expressiveColor = if (spec.accentChrome) accent.sheet else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = if (spec.accentChrome) accent.onSheet else MaterialTheme.colorScheme.onSurface,
-            alphaOverride = if (spec.glass) (settings.glassOpacity + 0.50f).coerceIn(0.72f, 0.94f) else 0.98f,
+            alphaOverride = when {
+                spec.frosted -> (settings.glassOpacity + 0.24f).coerceIn(0.48f, 0.78f)
+                spec.glass -> (settings.glassOpacity + 0.50f).coerceIn(0.72f, 0.94f)
+                else -> 0.98f
+            },
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 620.dp)
                 .then(
-                    if (!spec.glass) {
+                    if (!spec.isTranslucent) {
                         Modifier.border(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.lite) 0.55f else 0.35f),
@@ -464,12 +468,16 @@ fun EditFolderDialog(
             settings = settings,
             expressiveColor = if (spec.accentChrome) accent.sheet else MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = if (spec.accentChrome) accent.onSheet else MaterialTheme.colorScheme.onSurface,
-            alphaOverride = if (spec.glass) (settings.glassOpacity + 0.50f).coerceIn(0.72f, 0.94f) else 0.98f,
+            alphaOverride = when {
+                spec.frosted -> (settings.glassOpacity + 0.24f).coerceIn(0.48f, 0.78f)
+                spec.glass -> (settings.glassOpacity + 0.50f).coerceIn(0.72f, 0.94f)
+                else -> 0.98f
+            },
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .heightIn(max = 640.dp)
                 .then(
-                    if (!spec.glass) {
+                    if (!spec.isTranslucent) {
                         Modifier.border(
                             width = 1.dp,
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.lite) 0.55f else 0.35f),

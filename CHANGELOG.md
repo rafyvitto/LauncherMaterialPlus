@@ -2,6 +2,106 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.3.2] - 2026-12-13
+
+Polishes bottom-edge App Drawer fling responsiveness, balances unfolded inner screen Dock & Search Bar pill dimensions, and fixes Widget Picker sheet width & stretched preview thumbnails on foldables.
+
+### Bug Fixes & Polish
+- **Fixed Bottom-of-Screen App Drawer Fling**: Evaluated fast single/two-frame upward flings before exiting on pointer release and preserved initial upward velocity (`overallVelY`) into interactive 1:1 finger tracking, so quick flicks starting at the bottom of the screen (across the Dock or Search Bar) reliably swing open the App Drawer.
+- **Balanced Unfolded Inner Screen Dock & Google Search Bar**: Centered both the inner Dock (`60dp` sleek capsule height, `max 500dp` width, `43dp` max icon framing) and the inner Google Search Bar (`46dp` height, `max 500dp` width) so they align 1:1 horizontally without stretching edge-to-edge or bloating vertically.
+- **Fixed Inner Screen Widget Picker Width & Stretched Previews**: Constrained the unfolded Widget Picker sheet to a clean centered `78%` (`max 500dp`) width and replaced hardcoded `320×160` preview rasterization with dynamic intrinsic aspect-ratio scaling (`ContentScale.Fit`) so every square, tall, and wide widget preview renders crisp and unstretched.
+- Verified with **30 passing unit tests** (`FoldableLogicTest`).
+
+## [v1.3.1] - 2026-12-13
+
+Refines the App Drawer into a sleek rounded frosted top sheet with a transparent floating search bar, adds 1:1 finger-following swipe-up/swipe-down drawer tracking, fixes the App Drawer background opacity slider, and adds configurable spacing between homescreen widgets.
+
+### New Features & UI Improvements
+- **Frosted App Drawer Top Sheet & Transparent Floating Search Bar**:
+  - Applied the same milky **Frosted Glass** widget card backdrop (`frostedVeil`) to the App Drawer, starting cleanly below the status bar with `28dp` rounded top corners and a centered sleek drag handle pill.
+  - Floated the semi-transparent capsule search bar directly over the full-height scrolling app grid (with Suggested Apps inside the scroll flow) so app icons glide smoothly underneath and remain clearly visible while scrolling.
+- **Interactive 1:1 Finger-Following Swipe-Up & Swipe-Down App Drawer**:
+  - Replaced snap-only drawer opening with continuous GPU-driven `drawerProgress` tracking—swipe up from Home and hold the drawer at any height under your finger (or pull down from the drawer handle / top overscroll), with smooth spring velocity + position snapping and synchronized Home depth zoom.
+- **Configurable Space Between Homescreen Widgets**:
+  - Added a **"Space between widgets"** slider (`0–28 dp`, default `10 dp`) alongside expanded **"Widget outer padding"** (`0–20 dp`) under **Settings → Home & Search Bar → Widgets**, ensuring stacked and side-by-side widgets always keep crisp breathing room and synced resize collision bounds.
+
+### Bug Fixes
+- **Fixed App Drawer Background Opacity Slider**: Wired `drawerBackgroundAlpha` (`5%–100%`) directly across all non-transparent drawer styles (**Frosted Glass**, **Liquid Glass**, **Match Theme**, **Solid**, and custom tints) in both the main App Drawer and the Floating Taskbar's in-app App Drawer, with automatic high-contrast text at low opacity.
+- Verified with **30 passing unit tests** (`FoldableLogicTest`).
+
+## [v1.3.0] - 2026-12-13
+
+Adds the new **Frosted Glass** launcher design system, fixes **Independent** foldable outer/inner screen isolation, hardens **Floating Taskbar** lock screen & inner Home screen visibility, and resolves widget live updates and resizing issues.
+
+### New Features
+- **Frosted Glass Design System (`LauncherStyle.FROSTED_GLASS`)**:
+  - Soft milky frosted acrylic translucency with a smooth diffused vertical sheen and subtle hairline edge (distinct from Liquid Glass's bright corner specular rims), complete with dedicated **Frost opacity** and **Frost sheen** sliders in **Theme & Icon Pack** settings and Welcome setup.
+  - Applied cohesively across the **Dock**, **Google Search Bar**, **Home Folder tiles**, **Opened Folder windows**, **Widget card backdrops**, **App Drawer**, **Floating Taskbar**, **Context Menus**, **Home Options Popup**, and **Edit Icon / Folder dialogs**.
+- **Sleek Compact Outer Screen Dock & Matching Google Search Bar**:
+  - Redesigned the outer cover screen Dock as a compact `56dp` floating capsule pill (`28dp` corner radius, `10dp` side inset, compact `40dp` icon framing) aligned 1:1 horizontally with a slim `46dp` outer Google Search Bar.
+- **New Taskbar Toggle — "Show on inner home screen"**:
+  - Added an opt-in toggle (default **OFF**) in **Settings → Taskbar (Experimental)** so the Floating Taskbar automatically detects and hides on the unfolded inner Home screen unless explicitly enabled by the user.
+
+### Foldable & Independent Layout Fixes
+- **True Outer/Inner Screen Isolation in `Independent` Mode**:
+  - Added `isUnfolded` ownership for pinned widgets (`PinnedWidgetEntry`) and home folders (`HomeFolderEntry`), separate `unfoldedDockPackages`, automatic one-time snapshot migration when enabling `Independent`, and backup serialization support.
+  - Added live `DisplayManager` physical-panel aspect-ratio classification in `FoldPosture` so custom Developer Options Minimum Width DPI on the outer screen or Samsung Screen Zoom on the inner screen never causes outer and inner edits to collide.
+  - Made `updateLauncherSettings` read the latest DataStore preferences atomically inside `launcherDataStore.edit` so concurrent writes never clobber foldable layout changes.
+- **Full Foldable Settings Audit**:
+  - Upgraded **Same as cover (`MIRROR`)** to a full swipeable `HorizontalPager` with transitions, edge-drag auto-flip, and page indicator dots.
+  - Exposed **Page order (`FoldPageOrder`)** in Foldable settings when `Independent` is selected, extended **Expand** pages for widgets/folders on higher pages, tracked `lastTouchedLargePage` across all unfolded modes for **After folding → Last panel**, and enabled **Follow hinge angle** on book foldables before unfolding completes.
+
+### Floating Taskbar & Widget Reliability Fixes
+- **Lock Screen & Inner Home Screen Hiding**:
+  - Fixed Android 13+ system broadcast registration (`RECEIVER_EXPORTED`) for `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` / `ACTION_USER_PRESENT` / `ACTION_DREAMING_*`, added `Display.STATE_ON` and SystemUI/AOD Keyguard window interception before package filtering, and tightened lock checks so the taskbar never appears on either outer or inner lock screens.
+  - Fixed `MainActivity` foreground tracking (`onStart`/`onResume`/`onNewIntent`/`onWindowFocusChanged`/`onStop` + `MainActivity` accessibility events) so transient overlays (notification shade, volume, edge panel) never falsely reveal the taskbar on the inner Home screen.
+- **Widget Live Updates & Non-Crushing Resizing**:
+  - Switched `LauncherAppWidgetHost` to Activity context with paired `onHostStart()`/`onHostStop()` listening, added `OPTION_APPWIDGET_HOST_CATEGORY`, forced Compose `AndroidView` measure/layout/invalidate passes on async `RemoteViews` updates, and refreshed widgets after configuration even on `RESULT_CANCELED` — fixing live updates and collection widgets such as Google News stuck on *"Loading..."*.
+  - Added sibling collision boundaries (`8dp` gap), anchored opposite-edge commits, dynamic cell-based `minCols`/`minRows`, and non-crushing `FreeWidgetLayer` placement so resizing widgets never sticks to or shrinks neighboring widgets and cleanly expands into empty rows/columns.
+- Verified with **30 passing unit tests** (`FoldableLogicTest`).
+
+## [v1.2.0] - 2026-12-13
+
+Brings signature **Lawnchair 16-dev** Home screen interactions, real Android App Shortcuts, spring-loaded drag workspace animations, and anchored folder morphing.
+
+### New Features & Lawnchair 16-dev Animations
+- **Pure GPU Spring-Loaded Drag Zoom-Out & Adjacent Page Peeks**:
+  - Dragging any icon, folder, or widget smoothly zooms the workspace out (`0.87f`) strictly in the GPU Draw phase (`graphicsLayer`, `clip = false`) with zero per-frame layout passes or widget squishing, revealing adjacent Home pages peeking cleanly on the left & right edges with a smooth fading frosted page card and horizontal rounded-rectangle row slot guides (`DragRowSlotGuides`).
+  - Gentle downward `translationY` shift while dragging keeps top widgets cleanly clear of the top action bar.
+- **Dual Outlined Top Drop Target Pills (`× Remove` & `⚙ Widget settings`)**:
+  - Upgraded the top drop target bar to Lawnchair 16-dev's dark frosted outlined pills — showing **`× Remove`** on the left and **`⚙ Widget settings`** on the right when dragging a configurable widget (releasing on `Widget settings` launches its widget configuration screen directly).
+- **Modular 3-Tier App Long-Press Menu with Real Android App Shortcuts**:
+  - **Tier 1 (Top Quick-Action Row)**: Compact horizontal pill icons for **App info**, **Uninstall**, **Customize** (edit icon & label), and **Open in store** (Play Store / Galaxy Store deep link).
+  - **Tier 2 (Contextual Actions)**: **Widgets** (opens the Widget Picker pre-filtered and auto-expanded directly to that app's widgets), **Pin / Unpin dock**, **Add / Remove Home**, and **Hide from drawer**.
+  - **Tier 3 (Real Android App Shortcuts)**: Dynamically loads up to 4 manifest & dynamic shortcuts via `LauncherApps.getShortcuts` (e.g., *New tab*, *Open dial pad*, *Open contacts*, *Open favorites*) with circular shortcut icons.
+- **Crisp Lawnchair 16-dev Widget Resize Frame**:
+  - Refined `WidgetResizeOverlay` with a crisp white rounded border, 4 solid white circular edge handles centered on the frame border, and a rounded-square **Edit pencil FAB** tucked inside the bottom-right corner.
+- **Anchored In-Place 3×3 Folder Expansion with Bottom Title & Pill Page Dots**:
+  - Folder popups now anchor their `TransformOrigin` directly to the tapped folder's screen bounds so they morph smoothly out of the icon into a clean 3×3 grid, with the clickable **Folder Title at the bottom-left** alongside **elongated pill page indicator dots** and subtle edit/delete actions on the bottom-right.
+
+### Bug Fixes & Polish
+- Fixed negative spring overshoot crash (`Padding must be non-negative`) on drop and eliminated half-width widget squishing by removing animated `HorizontalPager.contentPadding` relayouts.
+- Fixed folder & icon drag silhouette misalignment by normalizing root finger coordinates into unscaled local grid space and matching `LazyVerticalGrid`'s exact `Arrangement.Bottom` row anchoring and spacing.
+- Verified with **28 passing unit tests** (`FoldableLogicTest`).
+
+## [v1.1.0] - 2026-12-13
+
+Introduces the **One UI-style Persistent Taskbar (Experimental)** — a floating recents, dock, and in-app blurred App Drawer overlay that stays accessible across apps on foldables and large screens.
+
+### New Features
+- **One UI-Style Persistent Taskbar (Experimental)** (**Settings → Taskbar (Experimental)**)
+  - Displays a MotoFoldcher-themed floating bar (**Liquid Glass**, **Material 3 Expressive**, or **Material You Lite**) containing a **3×3 App Drawer shortcut**, optional **pinned Dock apps**, vertical divider, **live Recent Apps row** (2–6 apps, deduplicated against pinned dock apps), and a swipe-down / chevron minimize handle.
+  - **In-App Floating Blurred App Drawer**: Tapping the 3×3 App Drawer shortcut on the taskbar opens a hardware-blurred (`FLAG_BLUR_BEHIND`) searchable App Drawer directly over the running app, matching your icon pack, icon shape, custom icon labels, hidden apps, and drawer surface theme with automatic high-contrast label colors (pure white on dark/translucent drawers, dark ink on solid light drawers).
+  - **Accessibility Overlay Engine (`TYPE_ACCESSIBILITY_OVERLAY`) + Standard Overlay Fallback**: Optional privacy-minimal `TaskbarAccessibilityService` (`canRetrieveWindowContent="false"`) keeps the taskbar visible even inside **Phone Settings**, removes the foreground-service notification, and updates recent apps in `0ms` on app switches; falls back seamlessly to `PersistentTaskbarService` (`TYPE_APPLICATION_OVERLAY`) + `UsageStatsManager` if Accessibility is not enabled.
+  - **Automatic 3-Button vs. Gesture Navigation Adaptation**: Live `Settings.Secure("navigation_mode")` observer automatically docks the taskbar cleanly on the lower-left side of the bottom bar alongside Samsung's 3 navigation buttons on unfolded screens, and centers it above the gesture bar in Gesture navigation mode.
+  - **Display Modes & Customization**: Choose between **Always visible pill** and **Auto-hide handle** (tap or swipe up to reveal, configurable auto-hide timeout), toggle **Enable in the outer screen** (off by default so it stays strictly on the unfolded inner display unless opted in), toggle pinned dock icons, adjust recent apps count (`2–6`), and customize bottom vertical offset (`0–72dp`).
+
+### Stability & Hardening
+- **Physical Display & Outer-Screen Gating**: Uses `DisplayManager.DisplayListener` + live `Display.Mode` physical panel dimensions & aspect ratio so Galaxy Z Fold cover screens (`~0.41` aspect ratio) are never misclassified as unfolded even with custom Developer Options DPI, and ignores transient `0px` LTPO refresh-rate frames.
+- **Lock Screen Protection**: Monitors `KeyguardManager`, `PowerManager`, and `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` / `ACTION_USER_PRESENT` broadcasts so the taskbar hides immediately on screen-off / lock screen and never appears over Keyguard when folding/unfolding a locked device.
+- **Zero Random Hiding & Reliable Home Detection**: Excludes `com.android.settings.FallbackHome` from Home launcher detection, checks only the active external default launcher (ignoring transient Samsung Quickstep / Edge Panel / Toast / IME windows), debounces brief app-to-app focus transitions, uses `DisposeOnDetachedFromWindow` for overlay `ComposeView`s, and raises swipe-down collapse threshold to a deliberate `48dp`.
+- Verified with **28 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.0.1] - 2026-12-13
 
 Stability & polish release fixing random blank widgets and the lower-screen widget slide-in animation on back gesture.

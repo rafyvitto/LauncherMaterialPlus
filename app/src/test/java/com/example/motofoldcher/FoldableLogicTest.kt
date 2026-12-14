@@ -52,6 +52,7 @@ import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1028,5 +1029,208 @@ class FoldableLogicTest {
         )
         assertEquals(listOf("com.phone", "com.msg"), resolved.dockPackages)
         assertEquals(listOf("com.settings", "com.youtube", "com.spotify"), resolved.recentPackages)
+    }
+
+    @Test
+    fun independentLayout_isolatesCoverAndUnfoldedAppsFoldersAndWidgets() {
+        val coverWidget = PinnedWidgetEntry(
+            appWidgetId = 10,
+            providerComponent = "com.example/.CoverClock",
+            label = "Cover Clock",
+            pageIndex = 0,
+            isUnfolded = false,
+        )
+        val innerWidget = PinnedWidgetEntry(
+            appWidgetId = 20,
+            providerComponent = "com.example/.InnerCal",
+            label = "Inner Calendar",
+            pageIndex = 0,
+            isUnfolded = true,
+        )
+        val coverFolder = HomeFolderEntry(
+            id = "f_social",
+            title = "Social",
+            pageIndex = 0,
+            packages = listOf("com.a", "com.b"),
+            isUnfolded = false,
+        )
+        val base = LauncherSettings(
+            homeLayout = FoldHomeLayout.PAGES,
+            coverHomePages = listOf(listOf("com.cover1", "com.cover2")),
+            unfoldedHomePages = emptyList(),
+            homeFolders = listOf(coverFolder),
+            pinnedWidgets = listOf(coverWidget, innerWidget),
+        )
+
+        // Switching to INDEPENDENT snapshots unfolded pages and clones cover folders cleanly
+        val independent = base.withHomeLayout(FoldHomeLayout.INDEPENDENT)
+        assertEquals(FoldHomeLayout.INDEPENDENT, independent.homeLayout)
+        assertEquals(listOf(listOf("com.cover1", "com.cover2")), independent.unfoldedHomePages)
+        assertEquals(1, independent.foldersForScreen(isLargeScreen = false).size)
+        assertEquals(1, independent.foldersForScreen(isLargeScreen = true).size)
+        assertNotEquals(
+            independent.foldersForScreen(false).first().id,
+            independent.foldersForScreen(true).first().id,
+        )
+
+        // Modifying cover pages, folders, or widgets never leaks onto the unfolded screen
+        val mutatedCover = independent.copy(
+            coverHomePages = listOf(listOf("com.cover_only")),
+            homeFolders = independent.homeFolders.map {
+                if (!it.isUnfolded) it.copy(title = "Edited Cover") else it
+            },
+            pinnedWidgets = independent.pinnedWidgets + PinnedWidgetEntry(
+                appWidgetId = 11,
+                providerComponent = "com.example/.CoverWeather",
+                label = "Cover Weather",
+                pageIndex = 1,
+                isUnfolded = false,
+            ),
+        )
+        assertEquals(listOf(listOf("com.cover1", "com.cover2")), mutatedCover.unfoldedHomePages)
+        assertEquals("Edited Cover", mutatedCover.foldersForScreen(false).first().title)
+        assertEquals("Social", mutatedCover.foldersForScreen(true).first().title)
+        assertEquals(listOf(10, 11), mutatedCover.widgetsForScreen(false).map { it.appWidgetId })
+        assertEquals(listOf(20), mutatedCover.widgetsForScreen(true).map { it.appWidgetId })
+
+        // Switching back to a shared mode (PAGES / EXPAND / MIRROR) renders cover items on both screens
+        val sharedPages = mutatedCover.withHomeLayout(FoldHomeLayout.PAGES)
+        assertEquals(listOf(10, 11), sharedPages.widgetsForScreen(false).map { it.appWidgetId })
+        assertEquals(listOf(10, 11), sharedPages.widgetsForScreen(true).map { it.appWidgetId })
+        assertEquals(listOf("Edited Cover"), sharedPages.foldersForScreen(false).map { it.title })
+        assertEquals(listOf("Edited Cover"), sharedPages.foldersForScreen(true).map { it.title })
+
+        // Prefs & Backup round-trip isUnfolded for both widgets and folders (and legacy strings default to false)
+        assertEquals(innerWidget, PinnedWidgetEntry.decode(innerWidget.encode()))
+        assertFalse(PinnedWidgetEntry.decode("5|com.a/.W|Legacy|180|0|false|0|false|4|2|0.0|-1.0")!!.isUnfolded)
+        val innerFolder = independent.foldersForScreen(true).first()
+        assertEquals(innerFolder, HomeFolderEntry.decode(innerFolder.encode()))
+        assertFalse(HomeFolderEntry.decode("legacy_f|Legacy|0|com.a,com.b")!!.isUnfolded)
+
+        val restoredLayout = LauncherBackupManager.applyLayoutAndIconsJson(
+            LauncherSettings(),
+            LauncherBackupManager.encodeLayoutAndIconsJson(independent),
+        )
+        assertEquals(1, restoredLayout.homeFolders.count { !it.isUnfolded })
+        assertEquals(1, restoredLayout.homeFolders.count { it.isUnfolded })
+
+        val restoredWidgets = LauncherBackupManager.decodeWidgetsJson(
+            LauncherBackupManager.encodeWidgetsJson(listOf(coverWidget, innerWidget)),
+        )
+        assertFalse(restoredWidgets.first { it.appWidgetId == 10 }.isUnfolded)
+        assertTrue(restoredWidgets.first { it.appWidgetId == 20 }.isUnfolded)
+
+        // Independent mode also isolates cover vs unfolded dock slots
+        val withDock = independent.copy(
+            dockPackages = listOf("com.cover_dock", "", "", "", "", "", "", ""),
+            unfoldedDockPackages = listOf("com.inner_dock", "", "", "", "", "", "", ""),
+        )
+        assertEquals("com.cover_dock", withDock.dockSlotsForScreen(isLargeScreen = false).first())
+        assertEquals("com.inner_dock", withDock.dockSlotsForScreen(isLargeScreen = true).first())
+        assertEquals("com.cover_dock", withDock.withHomeLayout(FoldHomeLayout.PAGES).dockSlotsForScreen(isLargeScreen = true).first())
+    }
+
+    @Test
+    fun classifyFoldScreen_andTaskbarInnerHomeLockscreenRules_handleCustomDpiAndLockScreens() {
+        // Galaxy Z Fold 6 outer cover screen (968x2376) with custom Developer Options DPI (>= 600dp)
+        // MUST stay FOLDED_COVER (isLargeScreen = false) so Independent edits never write into unfolded state!
+        val coverCustomDpi = classifyFoldScreen(
+            screenWidthDp = 620,
+            screenHeightDp = 1520,
+            hasFoldableHardware = true,
+            foldingFeatureState = null,
+            foldingFeatureOrientation = null,
+            physicalWidthPx = 968,
+            physicalHeightPx = 2376,
+        )
+        assertFalse(coverCustomDpi.isLargeScreen)
+        assertEquals(Posture.FOLDED_COVER, coverCustomDpi.posture)
+
+        // Galaxy Z Fold 6 inner screen (1856x2160) with Samsung Screen Zoom (< 600dp width)
+        // MUST stay UNFOLDED_TABLET (isLargeScreen = true) so Independent & foldable layouts apply!
+        val innerZoomed = classifyFoldScreen(
+            screenWidthDp = 560,
+            screenHeightDp = 652,
+            hasFoldableHardware = true,
+            foldingFeatureState = FoldingFeature.State.FLAT,
+            foldingFeatureOrientation = FoldingFeature.Orientation.VERTICAL,
+            physicalWidthPx = 1856,
+            physicalHeightPx = 2160,
+        )
+        assertTrue(innerZoomed.isLargeScreen)
+        assertEquals(Posture.UNFOLDED_TABLET, innerZoomed.posture)
+
+        // Inner home screen hides taskbar by default
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = false,
+                isLargeScreen = true,
+                isKeyguardLocked = false,
+                showOnInnerHomeScreen = false,
+            ),
+        )
+        // Inner home screen shows taskbar ONLY when user enables "Show on inner home screen"
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = false,
+                isLargeScreen = true,
+                isKeyguardLocked = false,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+        // Outer home screen NEVER shows taskbar even if both toggles are enabled
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = true,
+                isLargeScreen = false,
+                isKeyguardLocked = false,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+        // Both outer and inner Lock Screens NEVER show taskbar regardless of toggles
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = true,
+                isLargeScreen = false,
+                isKeyguardLocked = true,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = true,
+                isLargeScreen = true,
+                isKeyguardLocked = true,
+                showOnInnerHomeScreen = true,
+            ),
+        )
+
+        // Frosted Glass launcher design, widget spacing, and low drawer opacity round-trip cleanly
+        LauncherStyle.entries.forEach { assertEquals(it, LauncherStyle.fromKey(it.key)) }
+        val frostedBackup = LauncherBackupManager.applySettingsJson(
+            LauncherSettings(),
+            LauncherBackupManager.encodeSettingsJson(
+                LauncherSettings(
+                    launcherStyle = LauncherStyle.FROSTED_GLASS,
+                    drawerBackgroundAlpha = 0.18f,
+                    widgetPaddingDp = 12f,
+                    widgetSpacingDp = 18f,
+                ),
+            ),
+        )
+        assertEquals(LauncherStyle.FROSTED_GLASS, frostedBackup.launcherStyle)
+        assertEquals(0.18f, frostedBackup.drawerBackgroundAlpha, 0.01f)
+        assertEquals(12f, frostedBackup.widgetPaddingDp, 0.01f)
+        assertEquals(18f, frostedBackup.widgetSpacingDp, 0.01f)
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -83,6 +85,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Splitscreen
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
@@ -95,6 +98,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -124,6 +128,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -154,6 +159,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.AppShortcutItem
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
@@ -183,10 +189,14 @@ import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.foldFixedHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldMovingHalfTransform
 import com.rafyvitto.MotoFoldcher.fold.foldWaveItemEffect
+import com.rafyvitto.MotoFoldcher.fold.launchAppShortcut
+import com.rafyvitto.MotoFoldcher.fold.rememberAppShortcuts
+import com.rafyvitto.MotoFoldcher.fold.rememberHasAppWidgets
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
@@ -209,6 +219,9 @@ private val WallpaperTextShadow = Shadow(
 private val GrayscaleColorFilter: ColorFilter = ColorFilter.colorMatrix(
     ColorMatrix().apply { setToSaturation(0f) },
 )
+
+/** CompositionLocal letting any Home/Dock/Drawer app long-press menu open Widget Picker filtered to that app. */
+val LocalOpenAppWidgets = compositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * Draws the optional top status-bar contrast gradient shadow and bottom wallpaper depth vignette
@@ -381,6 +394,8 @@ fun LawnchairQsbBar(
     onOpenSearch: () -> Unit,
     onLaunchAppPair: () -> Unit,
     modifier: Modifier = Modifier,
+    isCompactCover: Boolean = false,
+    isUnfoldedFullWidth: Boolean = false,
     onOpenSearchSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -391,10 +406,10 @@ fun LawnchairQsbBar(
 
     val barShape = when (settings.searchBarCornerStyle) {
         SearchBarCornerStyle.PILL -> CircleShape
-        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(20.dp)
+        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(if (isCompactCover) 24.dp else 20.dp)
         SearchBarCornerStyle.GLASS -> CircleShape
     }
-    val useGlassBar = !isClassicGoogle && (settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS || spec.glass)
+    val useGlassBar = !isClassicGoogle && (settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS || spec.isTranslucent)
     val fieldColor = when {
         isClassicGoogle -> if (isDarkSurface) Color(0xFF303134) else Color.White
         spec.accentChrome -> accent.field
@@ -412,9 +427,16 @@ fun LawnchairQsbBar(
         SearchBarProvider.APP_SEARCH -> "Search apps"
     }
 
+    // Match sleek pill width & height with the Dock on both outer cover and unfolded inner screens
     val barModifier = modifier
-        .fillMaxWidth()
-        .height(52.dp)
+        .then(
+            if (isUnfoldedFullWidth) {
+                Modifier.widthIn(max = 500.dp).fillMaxWidth()
+            } else {
+                Modifier.fillMaxWidth().padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
+            },
+        )
+        .height(46.dp)
         .clip(barShape)
         .combinedClickable(
             onClick = {
@@ -534,30 +556,39 @@ fun LawnchairQsbBar(
         }
     }
 
-    if (isClassicGoogle) {
-        Surface(
-            shape = barShape,
-            color = fieldColor,
-            contentColor = contentTint,
-            shadowElevation = 4.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (isDarkSurface) Color(0xFF5F6368).copy(alpha = 0.45f) else Color(0xFFDADCE0),
-            ),
-            modifier = barModifier,
-        ) {
-            rowContent()
-        }
-    } else {
-        ThemedPanel(
-            shape = barShape,
-            settings = settings,
-            expressiveColor = fieldColor,
-            contentColor = contentTint,
-            alphaOverride = if (useGlassBar) (settings.glassOpacity + 0.16f).coerceAtMost(0.86f) else 0.96f,
-            modifier = barModifier,
-        ) {
-            rowContent()
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isClassicGoogle) {
+            Surface(
+                shape = barShape,
+                color = fieldColor,
+                contentColor = contentTint,
+                shadowElevation = 4.dp,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isDarkSurface) Color(0xFF5F6368).copy(alpha = 0.45f) else Color(0xFFDADCE0),
+                ),
+                modifier = barModifier,
+            ) {
+                rowContent()
+            }
+        } else {
+            ThemedPanel(
+                shape = barShape,
+                settings = settings,
+                expressiveColor = fieldColor,
+                contentColor = contentTint,
+                alphaOverride = when {
+                    spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
+                    useGlassBar -> (settings.glassOpacity + 0.16f).coerceAtMost(0.86f)
+                    else -> 0.96f
+                },
+                modifier = barModifier,
+            ) {
+                rowContent()
+            }
         }
     }
 }
@@ -873,11 +904,15 @@ fun LawnchairHomeOptionsPopup(
                     settings = settings,
                     expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-                    alphaOverride = if (spec.glass) (settings.glassOpacity + 0.48f).coerceAtMost(0.95f) else 0.98f,
+                    alphaOverride = when {
+                        spec.frosted -> (settings.glassOpacity + 0.18f).coerceIn(0.42f, 0.72f)
+                        spec.glass -> (settings.glassOpacity + 0.48f).coerceAtMost(0.95f)
+                        else -> 0.98f
+                    },
                     modifier = Modifier
                         .width(244.dp)
                         .then(
-                            if (!spec.glass) {
+                            if (!spec.isTranslucent) {
                                 Modifier.border(
                                     width = 1.dp,
                                     color = if (spec.accentChrome) {
@@ -1031,17 +1066,53 @@ fun LawnchairWorkspace(
     val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
     val appByPkg = remember(allApps) { allApps.associateBy { it.packageName } }
 
+    val isDragging = dragState.isDraggingAnything
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
+    // Pure GPU Draw-phase zoom-out (never animates HorizontalPager.contentPadding, eliminating
+    // per-frame widget re-layout / half-width squishing when dropping an icon, folder, or widget!)
     val overviewScaleState = animateFloatAsState(
-        targetValue = if (isOverviewMode) 0.85f else 1f,
-        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.82f),
+        targetValue = when {
+            isOverviewMode -> 0.85f
+            isDragging -> 0.87f
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.84f),
         label = "OverviewScale",
     )
-    val widgetsByPage = remember(settings.pinnedWidgets) {
-        settings.pinnedWidgets.groupBy { it.pageIndex }
+    // Gentle downward shift while dragging so top "Remove / Widget settings" pills never overlap top widgets
+    val dragShiftYDp by animateDpAsState(
+        targetValue = if (isDragging) 20.dp else 0.dp,
+        animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 1f),
+        label = "DragShiftY",
+    )
+    // Smoothly fades frosted page card border/background in sync with GPU zoom-out/zoom-back
+    val dragCardAlpha by animateFloatAsState(
+        targetValue = if (isDragging || isOverviewMode) 1f else 0f,
+        animationSpec = tween(210),
+        label = "DragPageCardAlpha",
+    )
+    var workspaceLocalHeightPx by remember { mutableFloatStateOf(0f) }
+    val coverWidgets = remember(settings.pinnedWidgets, settings.homeLayout) {
+        settings.widgetsForScreen(isLargeScreen = false)
     }
-    val foldersByPage = remember(settings.homeFolders, settings.hiddenPackages, appByPkg) {
-        settings.homeFolders
+    val unfoldedWidgets = remember(settings.pinnedWidgets, settings.homeLayout) {
+        settings.widgetsForScreen(isLargeScreen = true)
+    }
+    val activeWidgets = if (screenState.isLargeScreen) unfoldedWidgets else coverWidgets
+
+    val coverFolders = remember(settings.homeFolders, settings.homeLayout) {
+        settings.foldersForScreen(isLargeScreen = false)
+    }
+    val unfoldedFolders = remember(settings.homeFolders, settings.homeLayout) {
+        settings.foldersForScreen(isLargeScreen = true)
+    }
+    val activeFolders = if (screenState.isLargeScreen) unfoldedFolders else coverFolders
+
+    val widgetsByPage = remember(activeWidgets) {
+        activeWidgets.groupBy { it.pageIndex }
+    }
+    val foldersByPage = remember(activeFolders, settings.hiddenPackages, appByPkg) {
+        activeFolders
             .mapNotNull { folder ->
                 val visiblePkgs = folder.packages.filter { !settings.hiddenPackages.contains(it) && appByPkg.containsKey(it) }
                 if (visiblePkgs.isEmpty()) null else folder.copy(packages = visiblePkgs)
@@ -1095,19 +1166,19 @@ fun LawnchairWorkspace(
         }
     }
 
-    // Build persisted multi-page lists (and extend for any widgets or folders placed on higher pages)
-    val coverPages = remember(allApps, settings.coverHomePages, settings.hiddenPackages, settings.pinnedWidgets, settings.homeFolders, appByPkg) {
+    // Build persisted multi-page lists (and extend for any screen-scoped widgets or folders on higher pages)
+    val coverPages = remember(allApps, settings.coverHomePages, settings.hiddenPackages, coverWidgets, coverFolders, appByPkg) {
         val mapped = settings.coverHomePages.map { page ->
             page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
         }.toMutableList()
-        if (mapped.isEmpty() && settings.homeFolders.isEmpty() && settings.pinnedWidgets.isEmpty()) {
+        if (mapped.isEmpty() && coverFolders.isEmpty() && coverWidgets.isEmpty()) {
             mapped.add(allApps.filterNot { settings.hiddenPackages.contains(it.packageName) }.take(12))
         } else if (mapped.isEmpty()) {
             mapped.add(emptyList())
         }
         val maxExtraPage = maxOf(
-            settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
-            settings.homeFolders.maxOfOrNull { it.pageIndex } ?: 0,
+            coverWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+            coverFolders.maxOfOrNull { it.pageIndex } ?: 0,
         )
         while (mapped.size <= maxExtraPage) {
             mapped.add(emptyList())
@@ -1115,15 +1186,15 @@ fun LawnchairWorkspace(
         mapped.toList()
     }
 
-    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, settings.pinnedWidgets, settings.homeFolders, appByPkg) {
+    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, unfoldedWidgets, unfoldedFolders, appByPkg) {
         if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
             val mapped = settings.unfoldedHomePages.map { page ->
                 page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
             }.toMutableList()
-            if (mapped.isEmpty()) mapped.addAll(coverPages)
+            if (mapped.isEmpty()) mapped.add(emptyList())
             val maxExtraPage = maxOf(
-                settings.pinnedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
-                settings.homeFolders.maxOfOrNull { it.pageIndex } ?: 0,
+                unfoldedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+                unfoldedFolders.maxOfOrNull { it.pageIndex } ?: 0,
             )
             while (mapped.size <= maxExtraPage) mapped.add(emptyList())
             mapped.toList()
@@ -1132,7 +1203,6 @@ fun LawnchairWorkspace(
         }
     }
 
-    val isDragging = dragState.isDraggingAnything
     val coverPageCountWithNew = coverPages.size + if (isDragging) 1 else 0
 
     var currentCoverPage by remember { mutableIntStateOf(0) }
@@ -1171,17 +1241,28 @@ fun LawnchairWorkspace(
     val overviewBorder = if (isOverviewMode) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null
     val overviewBg = if (isOverviewMode) Color.White.copy(alpha = 0.08f) else Color.Transparent
     val isDraggingWidget = dragState.draggingWidgetId != null || dragState.draggingPickerWidget != null
-    val workspaceHeightDp = dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
+    val workspaceHeightDp = if (workspaceLocalHeightPx > 80f) {
+        with(density) { workspaceLocalHeightPx.toDp().value }
+    } else {
+        dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
+    }
     val maxGridRows = 5
     val cellRowHeightDp = ((workspaceHeightDp - 24f) / maxGridRows).toInt().coerceIn(72, 118)
 
     val overviewFrameModifier = Modifier
-        .onGloballyPositioned { coords -> dragState.workspaceBounds = coords.boundsInRoot() }
+        .onGloballyPositioned { coords ->
+            dragState.workspaceBounds = coords.boundsInRoot()
+            if (coords.size.height > 0) {
+                workspaceLocalHeightPx = coords.size.height.toFloat()
+            }
+        }
         .nestedScroll(drawerPullConnection)
         .graphicsLayer {
             val s = overviewScaleState.value
             scaleX = s
             scaleY = s
+            translationY = dragShiftYDp.toPx()
+            clip = false
         }
         .let { if (isOverviewMode) it.clickable(onClick = onExitOverview) else it }
 
@@ -1194,25 +1275,33 @@ fun LawnchairWorkspace(
             )
 
             Column(modifier = Modifier.fillMaxSize()) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
-                    color = overviewBg,
-                    shape = frameShape,
-                    border = overviewBorder,
-                ) {
+                Box(modifier = Modifier.weight(1f)) {
                     HorizontalPager(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
+                        pageSpacing = 14.dp,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer { clip = false }
                             .homeEdgeBoundaryHaptics(
                                 pagerState = coverPagerState,
                                 enabled = !isDragging && resizingWidgetId == null,
                             ),
                     ) { pageIndex ->
+                        val pageCardShape = RoundedCornerShape(26.dp)
+                        Surface(
+                            shape = pageCardShape,
+                            color = Color.White.copy(alpha = 0.13f * dragCardAlpha),
+                            border = if (dragCardAlpha > 0.02f) {
+                                BorderStroke(1.dp, Color.White.copy(alpha = 0.28f * dragCardAlpha))
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .glassEdge(pageCardShape, enabled = dragCardAlpha > 0.15f && spec.glass),
+                        ) {
                         if (pageIndex >= coverPages.size) {
                             NewPageDropZone(
                                 isWidget = isDraggingWidget,
@@ -1246,6 +1335,9 @@ fun LawnchairWorkspace(
                                         isFoldAnimating = transition.isAnimating,
                                     ),
                             ) {
+                                if (isDraggingWidget && settings.showEditGridGuides) {
+                                    DragRowSlotGuides(rows = maxGridRows)
+                                }
                                 HomeIconGridPane(
                                     apps = coverPages[pageIndex],
                                     folders = pageFolders,
@@ -1311,6 +1403,7 @@ fun LawnchairWorkspace(
                                 )
                             }
                         }
+                        }
                     }
                 }
                 if (settings.showPageIndicator && coverPageCountWithNew > 1) {
@@ -1326,101 +1419,170 @@ fun LawnchairWorkspace(
         } else {
             when (settings.homeLayout) {
                 FoldHomeLayout.MIRROR -> {
-                    val activeIdx = currentCoverPage.coerceIn(0, coverPages.lastIndex)
-                    LaunchedEffect(activeIdx) {
-                        dragState.activeLeftPageIndex = activeIdx
-                        dragState.activeRightPageIndex = activeIdx
-                        dragState.isOnTrailingNewSpread = false
-                        onActivePageChanged(activeIdx)
+                    val mirrorPageCountWithNew = coverPages.size + if (isDragging) 1 else 0
+                    val mirrorPagerState = rememberPagerState(
+                        initialPage = currentCoverPage.coerceIn(0, (mirrorPageCountWithNew - 1).coerceAtLeast(0)),
+                        pageCount = { mirrorPageCountWithNew },
+                    )
+                    LaunchedEffect(mirrorPagerState.currentPage, coverPages.size) {
+                        val pageIdx = mirrorPagerState.currentPage
+                        if (pageIdx < coverPages.size) {
+                            currentCoverPage = pageIdx
+                            lastTouchedLargePage = pageIdx
+                        }
+                        dragState.activeLeftPageIndex = pageIdx
+                        dragState.activeRightPageIndex = pageIdx
+                        dragState.isOnTrailingNewSpread = pageIdx >= coverPages.size
+                        onActivePageChanged(pageIdx)
                     }
-                    val activeApps = coverPages.getOrElse(activeIdx) { emptyList() }
-                    val pageWidgets = widgetsByPage[activeIdx].orEmpty()
-                    val pageFolders = foldersByPage[activeIdx].orEmpty()
-                    var mirrorSize by remember(activeIdx) { mutableStateOf(IntSize.Zero) }
-                    val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
-                        pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
-                        color = overviewBg,
-                        shape = frameShape,
-                        border = overviewBorder,
-                    ) {
-                        Box(
+                    DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = mirrorPagerState)
+
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Surface(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .onSizeChanged { mirrorSize = it },
+                                .weight(1f)
+                                .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
+                            color = overviewBg,
+                            shape = frameShape,
+                            border = overviewBorder,
                         ) {
-                            HomeIconGridPane(
-                                apps = activeApps,
-                                folders = pageFolders,
-                                appByPkg = appByPkg,
-                                columns = settings.coverColumns,
-                                settings = settings,
-                                iconSizeDp = (settings.iconSizeDp * 1.15f).coerceAtMost(72f),
-                                transition = transition,
-                                dragState = dragState,
-                                jiggleAngleProvider = jiggleAngleProvider,
-                                showGridGuides = editingLayout && settings.showEditGridGuides,
-                                paneXStart = 0f,
-                                paneXWidth = 1f,
-                                isUnfoldedContext = true,
-                                pageIndex = activeIdx,
-                                paneIndex = 0,
-                                isSplitPane = false,
-                                isWidgetResizing = resizingWidgetId != null,
-                                bottomAlign = hasOnlyTopWidgets,
-                                onAppClick = onLaunchApp,
-                                onOpenFolder = onOpenFolder,
-                                onEditFolder = onEditFolder,
-                                onMoveFolderPage = onMoveFolderPage,
-                                onDeleteFolder = onDeleteFolder,
-                                onShowMenu = {},
-                                onEditAppIcon = onEditAppIcon,
-                                onToggleDockPin = onToggleDockPin,
-                                onToggleHomePin = onToggleHomePin,
-                                onHideApp = onHideApp,
-                                onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
-                                    onDropAppMove(pkg, target, activeIdx, fromDock, toDock, unfolded)
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                            FreeWidgetLayer(
-                                widgets = pageWidgets,
-                                paneSize = mirrorSize,
-                                maxCols = settings.coverColumns,
-                                maxGridRows = maxGridRows,
-                                cellRowHeightDp = cellRowHeightDp,
-                                isUnfoldedSplit = false,
-                                pageIndex = activeIdx,
-                                paneIndex = 0,
-                                isOverviewMode = isOverviewMode,
-                                settings = settings,
-                                dragState = dragState,
-                                widgetController = widgetController,
-                                resizingWidgetId = resizingWidgetId,
-                                widgetConfigVersion = widgetConfigVersion,
-                                onEnterOverview = onEnterOverview,
-                                onDropWidget = { id, _, ox, oy -> onDropWidget(id, activeIdx, 0, ox, oy) },
-                                onMoveWidgetOrder = onMoveWidgetOrder,
-                                onMoveWidgetPage = onMoveWidgetPage,
-                                onSwapWidgetPane = onSwapWidgetPane,
-                                onResizeWidget = onResizeWidget,
-                                onRemoveWidget = onRemoveWidget,
-                                onConfigureWidget = onConfigureWidget,
-                                onStartResizeWidget = onStartResizeWidget,
-                                onFinishResizeWidget = onFinishResizeWidget,
-                                onResizeWidgetGrid = onResizeWidgetGrid,
+                            HorizontalPager(
+                                state = mirrorPagerState,
+                                userScrollEnabled = !isDragging && resizingWidgetId == null,
+                                beyondViewportPageCount = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .homeEdgeBoundaryHaptics(
+                                        pagerState = mirrorPagerState,
+                                        enabled = !isDragging && resizingWidgetId == null,
+                                    ),
+                            ) { pageIdx ->
+                                if (pageIdx >= coverPages.size) {
+                                    NewPageDropZone(
+                                        isWidget = isDraggingWidget,
+                                        isFolder = dragState.draggingFolderId != null,
+                                    )
+                                } else {
+                                    val activeApps = coverPages.getOrElse(pageIdx) { emptyList() }
+                                    val pageWidgets = widgetsByPage[pageIdx].orEmpty()
+                                    val pageFolders = foldersByPage[pageIdx].orEmpty()
+                                    var mirrorSize by remember(pageIdx) { mutableStateOf(IntSize.Zero) }
+                                    val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
+                                        pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clipToBounds()
+                                            .onSizeChanged { mirrorSize = it }
+                                            .homePageTransition(
+                                                pagerState = mirrorPagerState,
+                                                pageIndex = pageIdx,
+                                                animation = settings.homeSwipeAnimation,
+                                                isFoldAnimating = transition.isAnimating,
+                                            ),
+                                    ) {
+                                        if (isDraggingWidget && settings.showEditGridGuides) {
+                                            DragRowSlotGuides(rows = maxGridRows)
+                                        }
+                                        HomeIconGridPane(
+                                            apps = activeApps,
+                                            folders = pageFolders,
+                                            appByPkg = appByPkg,
+                                            columns = settings.coverColumns,
+                                            settings = settings,
+                                            iconSizeDp = (settings.iconSizeDp * 1.15f).coerceAtMost(72f),
+                                            transition = transition,
+                                            dragState = dragState,
+                                            jiggleAngleProvider = jiggleAngleProvider,
+                                            showGridGuides = editingLayout && settings.showEditGridGuides,
+                                            paneXStart = 0f,
+                                            paneXWidth = 1f,
+                                            isUnfoldedContext = true,
+                                            pageIndex = pageIdx,
+                                            paneIndex = 0,
+                                            isSplitPane = false,
+                                            isWidgetResizing = resizingWidgetId != null,
+                                            bottomAlign = hasOnlyTopWidgets,
+                                            onAppClick = { pkg ->
+                                                lastTouchedLargePage = pageIdx
+                                                onLaunchApp(pkg)
+                                            },
+                                            onOpenFolder = { folder ->
+                                                lastTouchedLargePage = pageIdx
+                                                onOpenFolder(folder)
+                                            },
+                                            onEditFolder = onEditFolder,
+                                            onMoveFolderPage = onMoveFolderPage,
+                                            onDeleteFolder = onDeleteFolder,
+                                            onShowMenu = {},
+                                            onEditAppIcon = onEditAppIcon,
+                                            onToggleDockPin = onToggleDockPin,
+                                            onToggleHomePin = onToggleHomePin,
+                                            onHideApp = onHideApp,
+                                            onDropAppMove = { pkg, target, fromDock, toDock, unfolded ->
+                                                onDropAppMove(pkg, target, mirrorPagerState.currentPage, fromDock, toDock, unfolded)
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        FreeWidgetLayer(
+                                            widgets = pageWidgets,
+                                            paneSize = mirrorSize,
+                                            maxCols = settings.coverColumns,
+                                            maxGridRows = maxGridRows,
+                                            cellRowHeightDp = cellRowHeightDp,
+                                            isUnfoldedSplit = false,
+                                            pageIndex = pageIdx,
+                                            paneIndex = 0,
+                                            isOverviewMode = isOverviewMode,
+                                            settings = settings,
+                                            dragState = dragState,
+                                            widgetController = widgetController,
+                                            resizingWidgetId = resizingWidgetId,
+                                            widgetConfigVersion = widgetConfigVersion,
+                                            onEnterOverview = onEnterOverview,
+                                            onDropWidget = { id, _, ox, oy ->
+                                                onDropWidget(id, mirrorPagerState.currentPage, 0, ox, oy)
+                                            },
+                                            onMoveWidgetOrder = onMoveWidgetOrder,
+                                            onMoveWidgetPage = onMoveWidgetPage,
+                                            onSwapWidgetPane = onSwapWidgetPane,
+                                            onResizeWidget = onResizeWidget,
+                                            onRemoveWidget = onRemoveWidget,
+                                            onConfigureWidget = onConfigureWidget,
+                                            onStartResizeWidget = onStartResizeWidget,
+                                            onFinishResizeWidget = onFinishResizeWidget,
+                                            onResizeWidgetGrid = onResizeWidgetGrid,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (settings.showPageIndicator && mirrorPageCountWithNew > 1) {
+                            PageDotsRow(
+                                pageCount = mirrorPageCountWithNew,
+                                activeIndex = mirrorPagerState.currentPage,
+                                hasTrailingNewPage = isDragging,
                             )
                         }
                     }
+                    DragEdgeIndicators(
+                        isDragging = isDragging,
+                        currentPage = mirrorPagerState.currentPage,
+                        maxPage = mirrorPageCountWithNew - 1,
+                    )
                 }
 
                 FoldHomeLayout.EXPAND -> {
                     val totalCols = settings.unfoldedColumns * 2
-                    val expandedPages = remember(coverPages, totalCols) {
-                        coverPages.flatten().chunked(totalCols * 4).ifEmpty { listOf(emptyList()) }
+                    val expandedPages = remember(coverPages, totalCols, activeWidgets, activeFolders) {
+                        val list = coverPages.flatten().chunked(totalCols * 4).toMutableList()
+                        if (list.isEmpty()) list.add(emptyList())
+                        val maxExtraPage = maxOf(
+                            activeWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+                            activeFolders.maxOfOrNull { it.pageIndex } ?: 0,
+                        )
+                        while (list.size <= maxExtraPage) list.add(emptyList())
+                        list.toList()
                     }
                     val pageCountWithNew = expandedPages.size + if (isDragging) 1 else 0
                     val pagerState = rememberPagerState(pageCount = { pageCountWithNew })
@@ -1428,6 +1590,9 @@ fun LawnchairWorkspace(
                     val fixedIsLeft = !screenState.isMovingHalfLeftNow
 
                     LaunchedEffect(pagerState.currentPage, expandedPages.size) {
+                        if (pagerState.currentPage < expandedPages.size) {
+                            lastTouchedLargePage = pagerState.currentPage
+                        }
                         dragState.activeLeftPageIndex = pagerState.currentPage
                         dragState.activeRightPageIndex = pagerState.currentPage
                         dragState.isOnTrailingNewSpread = pagerState.currentPage >= expandedPages.size
@@ -1517,7 +1682,10 @@ fun LawnchairWorkspace(
                                                 lastTouchedLargePage = pageIdx
                                                 onLaunchApp(pkg)
                                             },
-                                            onOpenFolder = onOpenFolder,
+                                            onOpenFolder = { folder ->
+                                                lastTouchedLargePage = pageIdx
+                                                onOpenFolder(folder)
+                                            },
                                             onEditFolder = onEditFolder,
                                             onMoveFolderPage = onMoveFolderPage,
                                             onDeleteFolder = onDeleteFolder,
@@ -1612,6 +1780,7 @@ fun LawnchairWorkspace(
                             dragState.isOnTrailingNewSpread = false
                             dragState.activeLeftPageIndex = leftIdx
                             dragState.activeRightPageIndex = rightIdx
+                            lastTouchedLargePage = leftIdx
                             onActivePageChanged(curSpread * 2)
                         }
                     }
@@ -1671,6 +1840,7 @@ fun LawnchairWorkspace(
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(leftPageIdx) { emptyList() },
                                         paneFolders = foldersByPage[leftPageIdx].orEmpty(),
+                                        paneWidgets = widgetsByPage[leftPageIdx].orEmpty(),
                                         appByPkg = appByPkg,
                                         pageIndex = leftPageIdx,
                                         paneIndex = 0,
@@ -1707,7 +1877,10 @@ fun LawnchairWorkspace(
                                             lastTouchedLargePage = leftPageIdx
                                             onLaunchApp(pkg)
                                         },
-                                        onOpenFolder = onOpenFolder,
+                                        onOpenFolder = { folder ->
+                                            lastTouchedLargePage = leftPageIdx
+                                            onOpenFolder(folder)
+                                        },
                                         onEditFolder = onEditFolder,
                                         onMoveFolderPage = onMoveFolderPage,
                                         onDeleteFolder = onDeleteFolder,
@@ -1727,6 +1900,7 @@ fun LawnchairWorkspace(
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(rightPageIdx) { emptyList() },
                                         paneFolders = foldersByPage[rightPageIdx].orEmpty(),
+                                        paneWidgets = widgetsByPage[rightPageIdx].orEmpty(),
                                         appByPkg = appByPkg,
                                         pageIndex = rightPageIdx,
                                         paneIndex = 1,
@@ -1763,7 +1937,10 @@ fun LawnchairWorkspace(
                                             lastTouchedLargePage = rightPageIdx
                                             onLaunchApp(pkg)
                                         },
-                                        onOpenFolder = onOpenFolder,
+                                        onOpenFolder = { folder ->
+                                            lastTouchedLargePage = rightPageIdx
+                                            onOpenFolder(folder)
+                                        },
                                         onEditFolder = onEditFolder,
                                         onMoveFolderPage = onMoveFolderPage,
                                         onDeleteFolder = onDeleteFolder,
@@ -1869,9 +2046,10 @@ private fun FreeWidgetLayer(
     // Derive cell row height directly from this pane's actual laid-out height so stacked widgets fill the screen cleanly!
     val safeRowHeight = (paneHeightDp / safeMaxRows).toInt().coerceIn(52, 144)
     val maxCommittedHeightDp = (safeMaxRows * safeRowHeight).coerceIn(72, 720)
-    val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 16f)
+    val widgetPadDp = settings.widgetPaddingDp.coerceIn(0f, 20f)
+    val widgetSpacingDp = settings.widgetSpacingDp.coerceIn(0f, 28f)
     val widgetPadPx = with(density) { widgetPadDp.dp.toPx() }
-    val gapPx = with(density) { 6.dp.toPx() }
+    val gapPx = with(density) { widgetSpacingDp.dp.toPx() }
     val minWidgetHeightPx = with(density) { 76.dp.toPx() }
 
     data class PlacedWidget(
@@ -1892,6 +2070,7 @@ private fun FreeWidgetLayer(
         safeMaxRows,
         safeRowHeight,
         widgetPadDp,
+        widgetSpacingDp,
         resizingWidgetId,
         density.density,
     ) {
@@ -1912,7 +2091,7 @@ private fun FreeWidgetLayer(
             val widthFraction = (committedCols.toFloat() / safeMaxCols.toFloat()).coerceIn(0.25f, 1f)
             val widthPx = paneWidthPx * widthFraction
             val desiredHeightDp = (committedRows * safeRowHeight).coerceIn(72, maxCommittedHeightDp)
-            val desiredHeightPx = with(density) { desiredHeightDp.dp.toPx() } + widgetPadPx
+            val desiredHeightPx = with(density) { desiredHeightDp.dp.toPx() }
             val maxOffsetX = (paneWidthPx - widthPx).coerceAtLeast(0f)
             val maxOffsetY = (paneHeightPx - desiredHeightPx).coerceAtLeast(0f)
             val targetX = if (paneWidthPx > 0f) maxOffsetX * effectiveX else 0f
@@ -1922,13 +2101,14 @@ private fun FreeWidgetLayer(
 
         val result = ArrayList<PlacedWidget>(raw.size)
         for ((_, _, candidate) in raw) {
-            val isResizingThis = resizingWidgetId == candidate.entry.appWidgetId
             val cLeft = candidate.offsetXPx.toFloat()
             val cRight = cLeft + candidate.widthPx
             var y = candidate.offsetYPx.toFloat()
-            var h = candidate.heightPx
+            // Always preserve each widget's own committed height so resizing a widget above NEVER
+            // crushes or shrinks the widget below!
+            val h = candidate.heightPx.coerceAtMost(paneHeightPx.coerceAtLeast(minWidgetHeightPx))
 
-            // Resolve vertical overlap with any already-placed widget sharing horizontal columns
+            // Keep clean vertical spacing from already-placed widgets sharing horizontal columns
             if (paneHeightPx > 80f) {
                 var minAllowedY = 0f
                 for (prev in result) {
@@ -1946,19 +2126,14 @@ private fun FreeWidgetLayer(
                     y = minAllowedY
                 }
                 if (y + h > paneHeightPx) {
-                    val available = (paneHeightPx - y).coerceAtLeast(minWidgetHeightPx)
-                    h = available.coerceAtMost(h)
-                    if (y + h > paneHeightPx) {
-                        y = (paneHeightPx - h).coerceAtLeast(0f)
-                    }
+                    y = (paneHeightPx - h).coerceAtLeast(0f)
                 }
             }
-            val allowedHeightDp = with(density) { (h - widgetPadPx).coerceAtLeast(72f).toDp().value }.roundToInt()
             result.add(
                 candidate.copy(
                     offsetYPx = y.roundToInt().coerceAtLeast(0),
                     heightPx = h,
-                    maxAllowedHeightDp = allowedHeightDp.coerceIn(72, maxCommittedHeightDp),
+                    maxAllowedHeightDp = maxCommittedHeightDp,
                 ),
             )
         }
@@ -2036,7 +2211,10 @@ private fun FreeWidgetLayer(
                         widgetConfigVersion = widgetConfigVersion,
                         widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
                         widgetPaddingDp = settings.widgetPaddingDp,
+                        widgetSpacingDp = settings.widgetSpacingDp,
                         widgetShowBackground = settings.widgetShowBackground,
+                        widgetFrostAlpha = settings.glassOpacity,
+                        widgetFrostSheen = settings.glassHighlightStrength,
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
@@ -2051,6 +2229,18 @@ private fun FreeWidgetLayer(
             placedWidgets.firstOrNull { it.entry.appWidgetId == targetId }
         }
         if (resizingPlaced != null && paneWidthPx > 20f && paneHeightPx > 20f) {
+            val siblingRects = remember(placedWidgets, resizingPlaced.entry.appWidgetId) {
+                placedWidgets
+                    .filter { it.entry.appWidgetId != resizingPlaced.entry.appWidgetId }
+                    .map { sib ->
+                        Rect(
+                            left = sib.offsetXPx.toFloat(),
+                            top = sib.offsetYPx.toFloat(),
+                            right = sib.offsetXPx + sib.widthPx,
+                            bottom = sib.offsetYPx + sib.heightPx,
+                        )
+                    }
+            }
             WidgetResizeOverlay(
                 entry = resizingPlaced.entry,
                 controller = widgetController,
@@ -2065,10 +2255,12 @@ private fun FreeWidgetLayer(
                 cellRowHeightDp = safeRowHeight,
                 widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
                 widgetPaddingDp = settings.widgetPaddingDp,
+                widgetSpacingDp = settings.widgetSpacingDp,
                 allowMove = settings.allowMovableItems && !settings.lockDesktop,
                 allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
                 dragHapticsEnabled = settings.dragHapticsEnabled,
                 isUnfoldedSplit = isUnfoldedSplit,
+                siblingRects = siblingRects,
                 onConfigureWidget = onConfigureWidget,
                 onMovePage = { delta -> onMoveWidgetPage(resizingPlaced.entry.appWidgetId, delta) },
                 onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(resizingPlaced.entry.appWidgetId) },
@@ -2185,6 +2377,7 @@ private fun FreeWidgetLayer(
 private fun UnfoldedSplitPane(
     paneApps: List<AppInfo>,
     paneFolders: List<HomeFolderEntry>,
+    paneWidgets: List<PinnedWidgetEntry>,
     appByPkg: Map<String, AppInfo>,
     pageIndex: Int,
     paneIndex: Int,
@@ -2243,8 +2436,6 @@ private fun UnfoldedSplitPane(
         shape = frameShape,
         border = overviewBorder,
     ) {
-        // Strictly 1-to-1 ownership by pageIndex so a widget can never duplicate across panes!
-        val paneWidgets = settings.pinnedWidgets.filter { it.pageIndex == pageIndex }
         var contentSize by remember(pageIndex) { mutableStateOf(IntSize.Zero) }
         val hasOnlyTopWidgets = paneWidgets.isNotEmpty() &&
             paneWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
@@ -2603,8 +2794,42 @@ private fun PageDotsRow(
 }
 
 /**
- * Lawnchair 16-dev / Launcher3 top "Remove" drop target bar shown while dragging
- * an app from Home/Dock or an existing widget.
+ * Subtle Lawnchair 16-dev horizontal rounded-rectangle row guides shown inside the zoomed-out
+ * workspace card while dragging a widget so users see clear snap lanes.
+ */
+@Composable
+private fun DragRowSlotGuides(
+    rows: Int,
+    modifier: Modifier = Modifier,
+) {
+    val safeRows = rows.coerceIn(3, 6)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        repeat(safeRows) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(18.dp),
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * Lawnchair 16-dev / Launcher3 dual top action pills shown while dragging on Home:
+ * - Left pill: "× Remove" (for Home/Dock apps, folders, and widgets)
+ * - Right pill: "⚙ Widget settings" (shown automatically when dragging a configurable widget)
  */
 @Composable
 fun DeleteDropTargetBar(
@@ -2614,53 +2839,105 @@ fun DeleteDropTargetBar(
     val showRemove = (dragState.draggingPkg != null && !dragState.draggingFromDrawer) ||
         dragState.draggingFolderId != null ||
         dragState.draggingWidgetId != null
-    val hovered = dragState.hoveredOverRemove
+    val showWidgetSettings = dragState.draggingWidgetId != null && dragState.draggingWidgetConfigurable
+    val hoveredRemove = dragState.hoveredOverRemove
+    val hoveredSettings = dragState.hoveredOverWidgetSettings
 
     AnimatedVisibility(
         visible = showRemove,
-        enter = fadeIn() + slideInVertically { -it },
-        exit = fadeOut() + slideOutVertically { -it },
+        enter = fadeIn(tween(150)) + slideInVertically(spring(dampingRatio = 0.82f, stiffness = 460f)) { -it },
+        exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { -it },
         modifier = modifier,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = if (hovered) {
-                MaterialTheme.colorScheme.errorContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            },
-            border = BorderStroke(
-                width = if (hovered) 2.dp else 1.dp,
-                color = if (hovered) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                },
-            ),
-            tonalElevation = 6.dp,
-            shadowElevation = if (hovered) 10.dp else 4.dp,
-            modifier = Modifier
-                .onGloballyPositioned { coords ->
-                    dragState.removeTargetBounds = coords.boundsInRoot()
-                },
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Surface(
+                shape = CircleShape,
+                color = if (hoveredRemove) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    Color.Black.copy(alpha = 0.62f)
+                },
+                border = BorderStroke(
+                    width = if (hoveredRemove) 2.dp else 1.2.dp,
+                    color = if (hoveredRemove) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        Color.White.copy(alpha = 0.72f)
+                    },
+                ),
+                tonalElevation = 6.dp,
+                shadowElevation = if (hoveredRemove) 10.dp else 4.dp,
+                modifier = Modifier
+                    .onGloballyPositioned { coords ->
+                        dragState.removeTargetBounds = coords.boundsInRoot()
+                    },
             ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Remove",
-                    tint = if (hovered) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = if (hovered) "Release to remove" else "Remove",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (hovered) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Remove",
+                        tint = if (hoveredRemove) MaterialTheme.colorScheme.onErrorContainer else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = if (hoveredRemove) "Release to remove" else "Remove",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hoveredRemove) MaterialTheme.colorScheme.onErrorContainer else Color.White,
+                    )
+                }
+            }
+
+            if (showWidgetSettings) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (hoveredSettings) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Black.copy(alpha = 0.62f)
+                    },
+                    border = BorderStroke(
+                        width = if (hoveredSettings) 2.dp else 1.2.dp,
+                        color = if (hoveredSettings) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.White.copy(alpha = 0.72f)
+                        },
+                    ),
+                    tonalElevation = 6.dp,
+                    shadowElevation = if (hoveredSettings) 10.dp else 4.dp,
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            dragState.widgetSettingsTargetBounds = coords.boundsInRoot()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Widget settings",
+                            tint = if (hoveredSettings) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Widget settings",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (hoveredSettings) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
+                        )
+                    }
+                }
             }
         }
     }
@@ -2729,20 +3006,26 @@ fun LawnchairDock(
         Modifier
     }
 
-    val dockShape = RoundedCornerShape(spec.dockRadius)
+    val isCompactCover = !screenState.isLargeScreen
+    val isDarkDockSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dockShape = RoundedCornerShape(if (isCompactCover || spec.frosted) 28.dp else spec.dockRadius)
     val isDockDropHovered = isDraggingApp && dragState.hoveredOverDock
 
     val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
         settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE
     val showDockPanel = settings.dockSurfaceStyle != SurfaceStyleOption.TRANSPARENT &&
-        (settings.showDockBackground || hasCustomDockStyle)
+        (settings.showDockBackground || hasCustomDockStyle || spec.frosted)
 
-    val defaultDockBase = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer
+    val defaultDockBase = when {
+        spec.frosted -> if (isDarkDockSurface) Color(0xFF282E3A) else Color(0xFFF2F5FB)
+        spec.accentChrome -> accent.panel
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
     val dockBaseColor = resolveCustomSurfaceColor(settings.dockBackgroundColor, fallback = defaultDockBase)
     val dockResolvedColor = when (settings.dockSurfaceStyle) {
         SurfaceStyleOption.MATCH_THEME -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.25f, 1f))
         SurfaceStyleOption.SOLID -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.82f, 1f))
-        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.24f, 0.96f))
+        SurfaceStyleOption.FROSTED_GLASS -> dockBaseColor.copy(alpha = settings.dockBackgroundAlpha.coerceIn(0.32f, 0.86f))
         SurfaceStyleOption.TRANSPARENT -> Color.Transparent
     }
     val dockContentColor = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE) {
@@ -2755,15 +3038,32 @@ fun LawnchairDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 68.dp)
-                .padding(vertical = 6.dp, horizontal = 6.dp),
+                .then(
+                    if (isCompactCover) {
+                        Modifier
+                            .height(56.dp)
+                            .padding(vertical = 2.dp, horizontal = 10.dp)
+                    } else {
+                        Modifier
+                            .height(60.dp)
+                            .padding(vertical = 3.dp, horizontal = 14.dp)
+                    },
+                ),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val totalSlots = orderedSlots.size.coerceAtLeast(1)
-            val dockIconSizeDp = settings.iconSizeDp
-                .coerceAtMost(((screenState.screenWidthDp - 40f) / totalSlots) - 10f)
-                .coerceAtLeast(36f)
+            val dockIconSizeDp = if (isCompactCover) {
+                settings.iconSizeDp
+                    .coerceAtMost(40f)
+                    .coerceAtMost(((screenState.screenWidthDp - 76f) / totalSlots) - 8f)
+                    .coerceAtLeast(32f)
+            } else {
+                settings.iconSizeDp
+                    .coerceAtMost(43f)
+                    .coerceAtMost(((500f - 40f) / totalSlots) - 10f)
+                    .coerceAtLeast(34f)
+            }
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
 
             orderedSlots.forEachIndexed { visualIdx, (rank, pkg) ->
@@ -2775,7 +3075,7 @@ fun LawnchairDock(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = (settings.iconSizeDp + 10f).dp)
+                        .heightIn(min = if (isCompactCover) 48.dp else 50.dp)
                         .onGloballyPositioned { coords ->
                             val rect = coords.boundsInRoot()
                             dragState.dockSlotBounds[rank] = rect
@@ -2820,6 +3120,7 @@ fun LawnchairDock(
                             customIconPackPackage = settings.customIconPackPackage,
                             customLabel = settings.customAppLabels[app.packageName],
                             customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+                            compactPadding = true,
                             modifier = Modifier
                                 .foldWaveItemEffect(transition, normX)
                                 .graphicsLayer { alpha = if (isDragged) 0.22f else 1f }
@@ -2888,9 +3189,19 @@ fun LawnchairDock(
     }
 
     Box(
-        modifier = dockModifier
-            .fillMaxWidth()
-            .onGloballyPositioned { coords ->
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = dockModifier
+                .then(
+                    if (isCompactCover) {
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                    } else {
+                        Modifier.widthIn(max = 500.dp).fillMaxWidth()
+                    },
+                )
+                .onGloballyPositioned { coords ->
                 dragState.dockContainerBounds = coords.boundsInRoot()
             }
             .then(
@@ -2925,10 +3236,15 @@ fun LawnchairDock(
                         shape = dockShape,
                         color = dockResolvedColor,
                         contentColor = dockContentColor,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .glassEdge(dockShape, enabled = true, strength = 0.85f, rimAlpha = 0.28f),
+                            .clip(dockShape)
+                            .frostedVeil(
+                                shape = dockShape,
+                                enabled = true,
+                                dark = isDarkDockSurface,
+                                sheenStrength = settings.glassHighlightStrength,
+                            ),
                     ) {
                         content()
                     }
@@ -2950,10 +3266,11 @@ fun LawnchairDock(
                         settings = settings,
                         expressiveColor = dockBaseColor,
                         contentColor = dockContentColor,
-                        alphaOverride = if (settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE || settings.dockBackgroundAlpha < 0.99f) {
-                            settings.dockBackgroundAlpha
-                        } else {
-                            null
+                        alphaOverride = when {
+                            settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE -> settings.dockBackgroundAlpha
+                            spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
+                            settings.dockBackgroundAlpha < 0.99f -> settings.dockBackgroundAlpha
+                            else -> null
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -2964,6 +3281,7 @@ fun LawnchairDock(
             }
         } else {
             content()
+        }
         }
     }
 }
@@ -3211,6 +3529,7 @@ fun HomeIconGridPane(
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
     var gridBounds by remember { mutableStateOf<Rect?>(null) }
+    var gridLocalSize by remember { mutableStateOf(IntSize.Zero) }
 
     val isThisPaneDropTarget = pageIndex == dragState.resolveDropPage(
         isSplitPages = isSplitPane,
@@ -3227,6 +3546,9 @@ fun HomeIconGridPane(
     Box(
         modifier = modifier.onGloballyPositioned { coords ->
             gridBounds = coords.boundsInRoot()
+            if (coords.size.width > 0 && coords.size.height > 0) {
+                gridLocalSize = coords.size
+            }
         },
     ) {
         LazyVerticalGrid(
@@ -3409,32 +3731,70 @@ fun HomeIconGridPane(
         }
 
         // Live Finger-Following, Grid-Snapped Silhouette Preview for Folders & Icons
+        // Uses normalized root->local coordinates (100% immune to workspace zoom-out scale) and
+        // matches LazyVerticalGrid's exact Arrangement.Bottom / Top alignment and item spacing!
         val bounds = gridBounds
         val showMovingSilhouette = (isDraggingFolderHere || isDraggingIconHere) &&
             bounds != null && bounds.width > 16f && bounds.height > 16f &&
+            gridLocalSize.width > 16 && gridLocalSize.height > 16 &&
             !(isDraggingFolderHere && dragState.hoveredTargetFolderId != null) &&
             !(isDraggingIconHere && dragState.hoveredTargetPkg != null)
 
         if (showMovingSilhouette && bounds != null) {
             val safeCols = columns.coerceAtLeast(1)
-            val cellWidthPx = (bounds.width / safeCols).coerceAtLeast(1f)
-            val rowHeightPx = with(density) { (iconSizeDp + (if (settings.showLabels) 36f else 18f) + 14f).dp.toPx() }.coerceAtLeast(1f)
-            val maxRows = (bounds.height / rowHeightPx).toInt().coerceIn(1, 6)
+            val localW = gridLocalSize.width.toFloat()
+            val localH = gridLocalSize.height.toFloat()
+            val spacingXPx = with(density) { 6.dp.toPx() }
+            val spacingYPx = with(density) { 14.dp.toPx() }
+            val topPadPx = with(density) { 4.dp.toPx() }
+            val bottomPadPx = with(density) { 8.dp.toPx() }
 
-            val relX = (dragState.pointerInRoot.x - bounds.left).coerceIn(0f, bounds.width - 1f)
-            val relY = (dragState.pointerInRoot.y - bounds.top).coerceIn(0f, bounds.height - 1f)
-            val snapCol = (relX / cellWidthPx).toInt().coerceIn(0, safeCols - 1)
-            val snapRow = (relY / rowHeightPx).toInt().coerceIn(0, maxRows - 1)
+            val cellWidthPx = ((localW - spacingXPx * (safeCols - 1)) / safeCols).coerceAtLeast(1f)
+            val colStridePx = cellWidthPx + spacingXPx
+            // Exact tile height matching HomeFolderTile / FastAppIconTile (4dp top + iconSize + optional label + 4dp bottom)
+            val showTileLabel = settings.showLabels || isDraggingFolderHere
+            val tileHeightPx = with(density) {
+                (iconSizeDp + 8f + (if (showTileLabel) 24f else 0f)).dp.toPx()
+            }.coerceAtLeast(1f)
+            val rowStridePx = tileHeightPx + spacingYPx
+            val usableHeightPx = (localH - topPadPx - bottomPadPx).coerceAtLeast(tileHeightPx)
+            val maxRows = ((usableHeightPx + spacingYPx) / rowStridePx).toInt().coerceAtLeast(1)
 
-            val cellX = (snapCol * cellWidthPx).roundToInt()
-            val cellY = (snapRow * rowHeightPx).roundToInt()
-                .coerceIn(0, (bounds.height - rowHeightPx).coerceAtLeast(0f).roundToInt())
+            // Convert root pointer -> normalized [0..1] inside scaled bounds -> unscaled local pixels
+            val normX = ((dragState.pointerInRoot.x - bounds.left) / bounds.width.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
+            val normY = ((dragState.pointerInRoot.y - bounds.top) / bounds.height.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
+            val localX = normX * localW
+            val localY = normY * localH
 
-            val animatedCellOffset by animateIntOffsetAsState(
-                targetValue = IntOffset(cellX, cellY),
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 560f),
-                label = "GridCellSilhouetteSnap",
-            )
+            val snapCol = (localX / colStridePx).toInt().coerceIn(0, safeCols - 1)
+            val cellX = (snapCol * colStridePx).roundToInt()
+
+            val maxTopY = (localH - bottomPadPx - tileHeightPx).coerceAtLeast(topPadPx)
+            val snapRow: Int
+            val cellY: Int
+            if (bottomAlign) {
+                val distFromBottom = ((localH - bottomPadPx) - localY).coerceAtLeast(0f)
+                val rowFromBottom = (distFromBottom / rowStridePx).toInt().coerceIn(0, maxRows - 1)
+                snapRow = rowFromBottom
+                cellY = (maxTopY - rowFromBottom * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
+            } else {
+                val distFromTop = (localY - topPadPx).coerceAtLeast(0f)
+                val rowFromTop = (distFromTop / rowStridePx).toInt().coerceIn(0, maxRows - 1)
+                snapRow = rowFromTop
+                cellY = (topPadPx + rowFromTop * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
+            }
+
+            val targetCellOffset = IntOffset(cellX, cellY)
+            // Initialize directly at finger's snapped cell so silhouette never flies in from (0, 0)
+            val cellOffsetAnim = remember(isDraggingFolderHere, isDraggingIconHere, pageIndex) {
+                Animatable(targetCellOffset, IntOffset.VectorConverter)
+            }
+            LaunchedEffect(targetCellOffset) {
+                cellOffsetAnim.animateTo(
+                    targetValue = targetCellOffset,
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 620f),
+                )
+            }
 
             var lastCellKey by remember { mutableStateOf("") }
             val cellKey = "${snapCol}_${snapRow}_$pageIndex"
@@ -3447,14 +3807,14 @@ fun HomeIconGridPane(
 
             Box(
                 modifier = Modifier
-                    .offset { animatedCellOffset }
+                    .offset { cellOffsetAnim.value }
                     .width(with(density) { cellWidthPx.toDp() })
                     .zIndex(12f),
             ) {
                 DropSlotSilhouetteTile(
                     iconSizeDp = iconSizeDp,
                     iconShape = settings.iconShape,
-                    showLabel = settings.showLabels,
+                    showLabel = showTileLabel,
                     label = if (isDraggingFolderHere) {
                         dragState.draggingFolderTitle.ifBlank { "Folder" }
                     } else {
@@ -3768,13 +4128,23 @@ private fun HomeFolderTile(
     interactive: Boolean = true,
 ) {
     val spec = LocalThemeSpec.current
+    val isDarkFolder = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val previewApps = remember(folder.packages, appByPkg) {
         folder.packages.mapNotNull { appByPkg[it] }.take(4)
     }
     val shape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
-    val bgColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-        alpha = if (spec.glass) 0.56f else 0.84f,
-    )
+    val bgColor = when {
+        spec.frosted -> {
+            val frostPlate = if (isDarkFolder) {
+                lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
+            } else {
+                lerp(Color(0xFFF2F5FB), MaterialTheme.colorScheme.primary, 0.06f)
+            }
+            frostPlate.copy(alpha = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f))
+        }
+        spec.glass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
+    }
     val monoTint = if (settings.iconPackMode == IconPackOption.MATERIAL_YOU) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
@@ -3795,10 +4165,22 @@ private fun HomeFolderTile(
                 .clip(shape)
                 .background(bgColor)
                 .glassEdge(shape = shape, enabled = spec.glass, strength = 0.65f, rimAlpha = 0.22f)
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
+                .frostedVeil(
                     shape = shape,
+                    enabled = spec.frosted,
+                    dark = isDarkFolder,
+                    sheenStrength = settings.glassHighlightStrength,
+                )
+                .then(
+                    if (!spec.frosted) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
+                            shape = shape,
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
                 .padding(5.dp),
             contentAlignment = Alignment.Center,
@@ -3908,9 +4290,12 @@ fun HomeFolderPopupOverlay(
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit,
     visible: Boolean = true,
+    sourceBounds: Rect? = null,
 ) {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
+    val config = LocalConfiguration.current
+    val density = LocalDensity.current
     val folderApps = remember(folder.packages, appByPkg) {
         folder.packages.mapNotNull { appByPkg[it] }
     }
@@ -3925,35 +4310,59 @@ fun HomeFolderPopupOverlay(
     val isPaginated = settings.folderPopupMode == FolderPopupMode.PAGINATED
     val pagerState = rememberPagerState(pageCount = { pages.size })
 
+    // Anchor folder morph origin directly toward the tapped folder icon (Lawnchair 16-dev in-place expansion!)
+    val morphOrigin = remember(sourceBounds, config.screenWidthDp, config.screenHeightDp) {
+        if (sourceBounds == null) {
+            TransformOrigin.Center
+        } else {
+            val sw = with(density) { config.screenWidthDp.dp.toPx() }.coerceAtLeast(1f)
+            val sh = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
+            TransformOrigin(
+                pivotFractionX = (sourceBounds.center.x / sw).coerceIn(0.15f, 0.85f),
+                pivotFractionY = (sourceBounds.center.y / sh).coerceIn(0.15f, 0.85f),
+            )
+        }
+    }
+
     val scrimEnter = when (settings.folderOpenAnimation) {
         FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
-        else -> fadeIn(tween(180))
+        else -> fadeIn(tween(170))
     }
     val scrimExit = when (settings.folderOpenAnimation) {
         FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
-        else -> fadeOut(tween(150))
+        else -> fadeOut(tween(140))
     }
     val cardEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(170)) + scaleIn(
-            initialScale = 0.78f,
-            animationSpec = spring(dampingRatio = 0.74f, stiffness = 430f),
+        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(160)) + scaleIn(
+            initialScale = 0.62f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 440f),
         )
         FolderOpenAnimation.MORPH_EXPAND -> fadeIn(tween(150)) + scaleIn(
-            initialScale = 0.52f,
-            animationSpec = spring(dampingRatio = 0.68f, stiffness = 360f),
+            initialScale = 0.36f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f),
         )
         FolderOpenAnimation.SLIDE_UP -> fadeIn(tween(170)) + slideInVertically(
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 430f),
             initialOffsetY = { it / 4 },
-        ) + scaleIn(initialScale = 0.92f, animationSpec = tween(170))
-        FolderOpenAnimation.FADE -> fadeIn(tween(220))
+        ) + scaleIn(initialScale = 0.90f, transformOrigin = morphOrigin, animationSpec = tween(170))
+        FolderOpenAnimation.FADE -> fadeIn(tween(210))
         FolderOpenAnimation.INSTANT -> fadeIn(tween(40))
     }
     val cardExit = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(140)) + scaleOut(targetScale = 0.84f, animationSpec = tween(140))
-        FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(130)) + scaleOut(targetScale = 0.68f, animationSpec = tween(130))
+        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(130)) + scaleOut(
+            targetScale = 0.72f,
+            transformOrigin = morphOrigin,
+            animationSpec = tween(130),
+        )
+        FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(120)) + scaleOut(
+            targetScale = 0.50f,
+            transformOrigin = morphOrigin,
+            animationSpec = tween(120),
+        )
         FolderOpenAnimation.SLIDE_UP -> fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 5 }
-        FolderOpenAnimation.FADE -> fadeOut(tween(160))
+        FolderOpenAnimation.FADE -> fadeOut(tween(150))
         FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
     }
 
@@ -4032,12 +4441,16 @@ fun HomeFolderPopupOverlay(
                     settings = settings,
                     expressiveColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface,
-                    alphaOverride = if (spec.glass) (settings.glassOpacity + 0.45f).coerceAtMost(0.95f) else 0.98f,
+                    alphaOverride = when {
+                        spec.frosted -> (settings.glassOpacity + 0.16f).coerceIn(0.40f, 0.70f)
+                        spec.glass -> (settings.glassOpacity + 0.45f).coerceAtMost(0.95f)
+                        else -> 0.98f
+                    },
                     modifier = Modifier
                         .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
                         .heightIn(max = 500.dp)
                         .then(
-                            if (!spec.glass) {
+                            if (!spec.isTranslucent) {
                                 Modifier.border(
                                     width = 1.dp,
                                     color = if (spec.accentChrome) {
@@ -4063,60 +4476,9 @@ fun HomeFolderPopupOverlay(
                     val headerDeleteTint = if (isDarkPanel) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error
 
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = folder.title.ifBlank { "Folder" },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val subtitle = if (isPaginated && pages.size > 1) {
-                                    "${folderApps.size} apps • Page ${pagerState.currentPage + 1}/${pages.size}"
-                                } else {
-                                    "${folderApps.size} apps"
-                                }
-                                Text(
-                                    text = subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentColor.copy(alpha = 0.72f),
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (!settings.lockDesktop) {
-                                    IconButton(onClick = onEditFolder) {
-                                        Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit folder",
-                                            tint = headerActionTint,
-                                        )
-                                    }
-                                    IconButton(onClick = onDeleteFolder) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete folder",
-                                            tint = headerDeleteTint,
-                                        )
-                                    }
-                                }
-                                IconButton(onClick = onDismiss) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Close folder",
-                                        tint = contentColor,
-                                    )
-                                }
-                            }
-                        }
-
                         if (isPaginated) {
                             val rowPlaceholderHeight = (settings.iconSizeDp + 32f).dp
                             val visibleRows = if (pages.size > 1) {
@@ -4134,15 +4496,15 @@ fun HomeFolderPopupOverlay(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(bottom = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        .padding(bottom = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     for (rowIndex in 0 until visibleRows) {
                                         val start = rowIndex * cols
                                         if (start < pageApps.size) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                                 verticalAlignment = Alignment.Top,
                                             ) {
                                                 for (colIndex in 0 until cols) {
@@ -4162,41 +4524,15 @@ fun HomeFolderPopupOverlay(
                                     }
                                 }
                             }
-
-                            if (pages.size > 1) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 2.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    repeat(pages.size) { idx ->
-                                        val selected = idx == pagerState.currentPage
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(horizontal = 3.dp)
-                                                .height(6.dp)
-                                                .width(if (selected) 18.dp else 6.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (selected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        contentColor.copy(alpha = 0.35f)
-                                                    },
-                                                ),
-                                        )
-                                    }
-                                }
-                            }
                         } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols),
-                                contentPadding = PaddingValues(bottom = 14.dp),
+                                contentPadding = PaddingValues(bottom = 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false),
                             ) {
                                 items(
                                     items = folderApps,
@@ -4204,6 +4540,85 @@ fun HomeFolderPopupOverlay(
                                     contentType = { "folder_popup_app" },
                                 ) { app ->
                                     renderFolderTile(app)
+                                }
+                            }
+                        }
+
+                        // Lawnchair 16-dev bottom footer: clickable Folder Title on left + elongated pill page dots & subtle actions on right
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = folder.title.ifBlank { "Folder" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (spec.boldHeadlines) FontWeight.Bold else FontWeight.SemiBold,
+                                color = contentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (!settings.lockDesktop) Modifier.clickable(onClick = onEditFolder)
+                                        else Modifier,
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                if (isPaginated && pages.size > 1) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        repeat(pages.size) { idx ->
+                                            val selected = idx == pagerState.currentPage
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(6.dp)
+                                                    .width(if (selected) 18.dp else 6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (selected) {
+                                                            contentColor
+                                                        } else {
+                                                            contentColor.copy(alpha = 0.35f)
+                                                        },
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!settings.lockDesktop) {
+                                    IconButton(
+                                        onClick = onEditFolder,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit folder",
+                                            tint = headerActionTint,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onDeleteFolder,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Delete folder",
+                                            tint = headerDeleteTint,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4231,6 +4646,7 @@ fun FastAppIconTile(
     showGlassEdge: Boolean = false,
     customLabel: String? = null,
     customIconSpec: String = "",
+    compactPadding: Boolean = false,
 ) {
     val spec = LocalThemeSpec.current
     val displayLabel = customLabel?.takeIf { it.isNotBlank() } ?: app.label
@@ -4262,7 +4678,10 @@ fun FastAppIconTile(
                     else -> Modifier.clickable(onClick = onClick)
                 },
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(
+                horizontal = if (compactPadding) 2.dp else 4.dp,
+                vertical = if (compactPadding) 0.dp else 4.dp,
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -4420,7 +4839,12 @@ fun ThemedContextMenu(
             settings = settings,
             expressiveColor = panelColor,
             contentColor = panelContentColor,
-            alphaOverride = if (spec.glass) glassAlpha else if (spec.lite) 0.99f else 0.97f,
+            alphaOverride = when {
+                spec.frosted -> (settings.glassOpacity + 0.18f).coerceIn(0.42f, 0.72f)
+                spec.glass -> glassAlpha
+                spec.lite -> 0.99f
+                else -> 0.97f
+            },
             modifier = Modifier
                 .padding(6.dp)
                 .width(236.dp)
@@ -4537,7 +4961,8 @@ fun AppContextDropdown(
     alignment: Alignment = Alignment.TopStart,
 ) {
     val context = LocalContext.current
-    val isPinnedDock = settings.dockPackages.contains(app.packageName)
+    val openAppWidgets = LocalOpenAppWidgets.current
+    val isPinnedDock = settings.dockSlotsForScreen(isUnfoldedContext).contains(app.packageName)
     val isPinnedHome = if (isUnfoldedContext && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
         settings.unfoldedHomePackages.contains(app.packageName)
     } else {
@@ -4548,22 +4973,115 @@ fun AppContextDropdown(
     } else {
         "Home"
     }
-    val resolvedTitle = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label
+    val shortcuts = rememberAppShortcuts(packageName = app.packageName, enabled = expanded, maxCount = 4)
+    val hasWidgets = rememberHasAppWidgets(packageName = app.packageName, enabled = expanded)
 
     ThemedContextMenu(
         expanded = expanded,
         settings = settings,
         onDismiss = onDismiss,
-        headerTitle = resolvedTitle,
         alignment = alignment,
     ) {
-        if (onEditIcon != null && !settings.lockDesktop) {
-            ThemedContextMenuRow(
-                icon = Icons.Default.Edit,
-                label = "Edit icon",
+        val contentColor = LocalContentColor.current
+
+        // Lawnchair 16-dev Tier 1: Compact horizontal quick-action icon row
+        // [ App info | Uninstall | Customize | Open in store ]
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
                 onClick = {
                     onDismiss()
-                    onEditIcon()
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "App info",
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(
+                onClick = {
+                    onDismiss()
+                    val intent = Intent(Intent.ACTION_DELETE).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Uninstall",
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (onEditIcon != null && !settings.lockDesktop) {
+                IconButton(
+                    onClick = {
+                        onDismiss()
+                        onEditIcon()
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Customize",
+                        tint = contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = {
+                    onDismiss()
+                    val marketIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=${app.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val webFallback = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=${app.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(marketIntent) }.onFailure {
+                        runCatching { context.startActivity(webFallback) }
+                    }
+                },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ShoppingBag,
+                    contentDescription = "Open in store",
+                    tint = contentColor,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        HorizontalDivider(
+            color = contentColor.copy(alpha = 0.14f),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+
+        // Lawnchair 16-dev Tier 2: Contextual actions (Widgets, Dock, Home, Hide)
+        if (hasWidgets && openAppWidgets != null) {
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.Widgets,
+                label = "Widgets",
+                onClick = {
+                    onDismiss()
+                    openAppWidgets(app.packageName)
                 },
             )
         }
@@ -4577,7 +5095,7 @@ fun AppContextDropdown(
         )
         if (onToggleHomePin != null && !settings.lockDesktop) {
             ThemedContextMenuRow(
-                icon = Icons.Outlined.Home,
+                icon = if (isPinnedHome) Icons.Default.Close else Icons.Outlined.Home,
                 label = if (isPinnedHome) "Remove from $homePinTargetLabel" else "Add to $homePinTargetLabel",
                 onClick = {
                     onDismiss()
@@ -4595,28 +5113,71 @@ fun AppContextDropdown(
                 },
             )
         }
-        ThemedContextMenuRow(
-            icon = Icons.Outlined.Info,
-            label = "App info",
-            onClick = {
-                onDismiss()
-                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", app.packageName, null)
+
+        // Lawnchair 16-dev Tier 3: Real Android App Shortcuts (e.g. "New tab", "Open dial pad")
+        if (shortcuts.isNotEmpty()) {
+            HorizontalDivider(
+                color = contentColor.copy(alpha = 0.14f),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            )
+            shortcuts.forEach { shortcut ->
+                AppShortcutMenuRow(
+                    shortcut = shortcut,
+                    onClick = {
+                        onDismiss()
+                        launchAppShortcut(context, shortcut)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppShortcutMenuRow(
+    shortcut: AppShortcutItem,
+    onClick: () -> Unit,
+) {
+    val contentColor = LocalContentColor.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = contentColor.copy(alpha = 0.12f),
+            modifier = Modifier.size(28.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                if (shortcut.icon != null) {
+                    Image(
+                        bitmap = shortcut.icon,
+                        contentDescription = shortcut.label,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
-                context.startActivity(intent)
-            },
-        )
-        ThemedContextMenuRow(
-            icon = Icons.Outlined.DeleteOutline,
-            label = "Uninstall",
-            isDestructive = true,
-            onClick = {
-                onDismiss()
-                val intent = Intent(Intent.ACTION_DELETE).apply {
-                    data = Uri.fromParts("package", app.packageName, null)
-                }
-                context.startActivity(intent)
-            },
+            }
+        }
+        Text(
+            text = shortcut.label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.BlurLinear
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
@@ -713,6 +714,7 @@ private fun ThemeDesignSettingsContent(
             val selected = settings.launcherStyle == style
             val styleIcon = when (style) {
                 LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+                LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
                 LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
                 LauncherStyle.LITE -> Icons.Default.Bolt
             }
@@ -760,6 +762,21 @@ private fun ThemeDesignSettingsContent(
                 valueRange = 0.18f..0.75f,
             )
             Text("Specular corner highlight: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.glassHighlightStrength,
+                onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
+                valueRange = 0f..1.4f,
+            )
+        } else if (settings.launcherStyle == LauncherStyle.FROSTED_GLASS) {
+            HorizontalDivider()
+            Text("Frosted Glass options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Frost opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.glassOpacity,
+                onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
+                valueRange = 0.20f..0.78f,
+            )
+            Text("Frost sheen & edge softness: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassHighlightStrength,
                 onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
@@ -1517,7 +1534,23 @@ private fun HomeScreenSettingsContent(
             Slider(
                 value = settings.widgetPaddingDp,
                 onValueChange = { value -> onUpdate { it.copy(widgetPaddingDp = value) } },
-                valueRange = 0f..16f,
+                valueRange = 0f..20f,
+            )
+        }
+        Column {
+            Text(
+                text = "Space between widgets: ${settings.widgetSpacingDp.roundToInt()} dp",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = "Adds breathing room vertically and horizontally so adjacent widgets never sit edge-to-edge",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = settings.widgetSpacingDp,
+                onValueChange = { value -> onUpdate { it.copy(widgetSpacingDp = value) } },
+                valueRange = 0f..28f,
             )
         }
 
@@ -1657,7 +1690,7 @@ private fun AppDrawerSettingsContent(
             selectedStyle = settings.drawerSurfaceStyle,
             selectedTint = settings.drawerBackgroundColor,
             alpha = settings.drawerBackgroundAlpha,
-            alphaRange = 0.25f..1f,
+            alphaRange = 0.05f..1f,
             onSelectStyle = { style -> onUpdate { it.copy(drawerSurfaceStyle = style) } },
             onSelectTint = { tint -> onUpdate { it.copy(drawerBackgroundColor = tint) } },
             onAlphaChange = { value -> onUpdate { it.copy(drawerBackgroundAlpha = value) } },
@@ -2532,6 +2565,31 @@ private fun TaskbarSettingsContent(
                 checked = settings.taskbarEnableOnOuterScreen,
                 onCheckedChange = { checked -> onUpdate { it.copy(taskbarEnableOnOuterScreen = checked) } },
             )
+        }
+
+        if (isFoldableDevice) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Show on inner home screen",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Off by default — hides automatically on the unfolded inner Home screen unless enabled here",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.taskbarShowOnInnerHomeScreen,
+                    onCheckedChange = { checked -> onUpdate { it.copy(taskbarShowOnInnerHomeScreen = checked) } },
+                )
+            }
         }
 
         Row(

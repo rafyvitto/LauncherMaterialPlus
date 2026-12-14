@@ -1,12 +1,12 @@
 # MotoFoldcher
 
-A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, **expressive-launcher** visual design systems (**Liquid Glass**, **Material 3 Expressive**, and **Material You Lite**), and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
+A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, **expressive-launcher** visual design systems (**Liquid Glass**, **Frosted Glass**, **Material 3 Expressive**, and **Material You Lite**), and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
 
 ---
 
 ## Download
 
-- **Latest Release (`v1.0.1`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.0.1.apk`](releases/MotoFoldcher-v1.0.1.apk).
+- **Latest Release (`v1.3.2`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.3.2.apk`](releases/MotoFoldcher-v1.3.2.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -15,8 +15,9 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 - **Built 100% in Jetpack Compose** with O(1) asynchronous LRU icon caching (`AppIconCache`), live newly-installed app updates via `LauncherApps.Callback`, DataStore preferences (`launcherDataStore`), and 60–120 FPS Draw-phase animations.
 - **First-Class Foldable & Adaptive Support**: dual-pane book spreads, synchronized unfold animations, and split-screen App Pairs for book-style foldables (Galaxy Z Fold, Pixel Fold, etc.), tall single-pane conformance for clamshell foldables (Galaxy Z Flip 5+), and automatic hiding of foldable-only menus on standard non-foldable phones.
-- **Three Unified Design Systems**: switch seamlessly between **Liquid Glass** (frosted depth & specular corner rims), **Material 3 Expressive** (bold headlines, spring physics & tonal accent chrome), and **Material You Lite** (zero-blur crisp `16dp` corners)—applied consistently across Home, Dock, Drawer, Settings, Folder popups, Context menus, and Edit dialogs.
-- **Interactive Grid-Snapped Home & Lawnchair 16 Widgets**: live finger-following placement silhouettes for folders, icons, and widgets, full-pane unclipped 4-edge widget resizing, icon & folder editing, paginated folder windows, and customizable swipe/folder/popup/app opening animations.
+- **Four Unified Design Systems**: switch seamlessly between **Liquid Glass** (frosted depth & specular corner rims), **Frosted Glass** (milky frosted acrylic pills, diffused sheen & subtle hairline edges), **Material 3 Expressive** (bold headlines, spring physics & tonal accent chrome), and **Material You Lite** (zero-blur crisp `16dp` corners)—applied consistently across Home, Dock, Search Bar, Drawer, Settings, Folder tiles & popups, Widget card backdrops, Context menus, Floating Taskbar, and Edit dialogs.
+- **Interactive Grid-Snapped Home & Lawnchair 16-dev Experience**: GPU spring-loaded drag zoom-out with adjacent page peeks, dual **`× Remove`** / **`⚙ Widget settings`** top drop pills, 3-tier app long-press menus with real Android App Shortcuts + app-filtered Widgets + Open in Store, collision-aware non-crushing widget resizing with crisp white circular handles, anchored in-place 3×3 folder morphing with bottom title & pill page dots, and customizable swipe/folder/popup/app opening animations.
+- **One UI-Style Persistent Taskbar (Experimental)**: floating row of pinned Dock apps, live Recent apps, and a hardware-blurred in-app App Drawer overlay that stays accessible across apps (including Phone Settings via optional privacy-minimal Accessibility overlay), automatically docks alongside 3-button navigation on unfolded screens, hides reliably on outer/inner lock screens and Home (with an opt-in **"Show on inner home screen"** setting), and stays off on the outer screen unless enabled.
 - **Full `.lawnchair` Backup & Restore**: create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
 
 ---
@@ -185,7 +186,16 @@ Located in **Settings → App drawer**:
 
 ---
 
-### 8. Backup & Restore (`.lawnchair` Archives) & About
+### 8. Persistent Taskbar (Experimental)
+- **Settings → Taskbar (Experimental)**:
+  - **One UI-Style Floating Bar**: Shows a **3×3 App Drawer shortcut**, optional **pinned Dock apps**, vertical divider, and **2–6 live Recent apps** over running apps while automatically hiding on Home screens and the Lock Screen.
+  - **In-App Floating Blurred App Drawer**: Tapping the 3×3 button opens a searchable, hardware-blurred App Drawer directly over the current app, honoring your icon pack, shape, hidden apps, and drawer surface theme with high-contrast labels.
+  - **Accessibility Overlay & Fallback Engine**: Optional privacy-minimal `TaskbarAccessibilityService` (`canRetrieveWindowContent="false"`) keeps the taskbar visible even inside Phone Settings with zero persistent notification, with automatic fallback to `TYPE_APPLICATION_OVERLAY`.
+  - **Navigation & Foldable Awareness**: Automatically docks inline on the lower-left bar when 3-button navigation is active on unfolded screens, centers above the gesture pill in gesture mode, and stays strictly off the outer cover screen unless **Enable in the outer screen** is switched on.
+
+---
+
+### 9. Backup & Restore (`.lawnchair` Archives) & About
 - **Backup & Restore** (**Settings → Backup & restore**): Export and selectively restore `.lawnchair` ZIP archives (including official Lawnchair backups with SQLite/XML workspace icons & folders) covering **Settings**, **Home Layout, Folders & Custom Icons**, **Widgets**, and **Wallpaper**.
 - **About & Credits** (**Settings → About**): Displays developer GitHub profile avatar, direct repository link, version info, and upstream credits, navigated with smooth Material 3 Expressive & Shared-Axis X/Y settings transitions.
 
@@ -207,6 +217,11 @@ app/src/main/java/com/example/motofoldcher/
 │   ├── HingeAngleProvider.kt           # Live hinge angle listener (Window / Sensor fallback)
 │   ├── HomeLayoutEditor.kt             # Drag state, HotseatLogic & pure HomeReorderLogic (grid snapping, multi-page icons/folders/widgets)
 │   └── LauncherBackupManager.kt        # ZIP export/import serialization, Lawnchair SQLite/XML parser & wallpaper/widget restore
+├── taskbar/
+│   ├── PersistentTaskbarService.kt     # Fallback TYPE_APPLICATION_OVERLAY foreground service host
+│   ├── TaskbarAccessibilityService.kt  # Optional privacy-minimal TYPE_ACCESSIBILITY_OVERLAY host (works in Phone Settings)
+│   ├── TaskbarLogic.kt                 # Foreground tracker, Display.Mode posture classifier, nav-mode detector & recents resolver
+│   └── TaskbarOverlayHost.kt           # Shared Compose WindowManager host (floating taskbar pill + blurred App Drawer overlay)
 └── ui/
     ├── fold/
     │   ├── BackupRestoreScreen.kt      # Selective backup/restore UI
@@ -248,4 +263,4 @@ On Windows PowerShell:
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
 - Signed R8 Release APK output: `app/build/outputs/apk/release/app-release.apk` (requires local `release.properties` + `release.keystore`, excluded from git)
-- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **27 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips, multi-page drag reordering, widget grid snapping, custom icon maps, and all animation/theme enums.
+- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **28 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips, multi-page drag reordering, widget grid snapping, custom icon maps, and all animation/theme enums.

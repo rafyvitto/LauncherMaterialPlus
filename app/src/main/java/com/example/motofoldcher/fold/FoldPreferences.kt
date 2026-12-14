@@ -28,6 +28,11 @@ enum class LauncherStyle(
         label = "Liquid Glass",
         tagline = "Translucent depth, specular corner rims, and frosted blur",
     ),
+    FROSTED_GLASS(
+        key = "frosted_glass",
+        label = "Frosted Glass",
+        tagline = "Soft milky frosted acrylic pills, diffused sheen, and subtle hairline edges",
+    ),
     EXPRESSIVE(
         key = "expressive",
         label = "Material 3 Expressive",
@@ -508,9 +513,10 @@ data class PinnedWidgetEntry(
     val spanRows: Int = 2,
     val offsetXFraction: Float = 0f,
     val offsetYFraction: Float = -1f,
+    val isUnfolded: Boolean = false,
 ) {
     fun encode(): String =
-        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction"
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction|$isUnfolded"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -526,6 +532,7 @@ data class PinnedWidgetEntry(
             val rows = parts.getOrNull(9)?.toIntOrNull() ?: ((h + 40) / 88).coerceIn(1, 5)
             val offX = parts.getOrNull(10)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
             val offY = parts.getOrNull(11)?.toFloatOrNull()?.let { if (it < 0f) -1f else it.coerceIn(0f, 1f) } ?: -1f
+            val unfolded = parts.getOrNull(12)?.toBooleanStrictOrNull() ?: false
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
@@ -539,6 +546,7 @@ data class PinnedWidgetEntry(
                 spanRows = rows.coerceIn(1, 5),
                 offsetXFraction = offX,
                 offsetYFraction = offY,
+                isUnfolded = unfolded,
             )
         }
     }
@@ -551,12 +559,13 @@ data class HomeFolderEntry(
     val title: String,
     val pageIndex: Int = 0,
     val packages: List<String> = emptyList(),
+    val isUnfolded: Boolean = false,
 ) {
     fun encode(): String {
         val safeTitle = title.replace("|", " ").replace(";", " ").trim()
         val safeId = id.replace("|", "_").replace(";", "_")
         val pkgs = packages.filter { it.isNotBlank() }.distinct().joinToString(",")
-        return "$safeId|$safeTitle|$pageIndex|$pkgs"
+        return "$safeId|$safeTitle|$pageIndex|$pkgs|$isUnfolded"
     }
 
     companion object {
@@ -568,7 +577,14 @@ data class HomeFolderEntry(
             val page = parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
             val pkgs = parts[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             if (pkgs.isEmpty()) return null
-            return HomeFolderEntry(id = id, title = title, pageIndex = page, packages = pkgs)
+            val unfolded = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
+            return HomeFolderEntry(
+                id = id,
+                title = title,
+                pageIndex = page,
+                packages = pkgs,
+                isUnfolded = unfolded,
+            )
         }
     }
 }
@@ -580,6 +596,7 @@ object PrefKeys {
     val SHOW_LABELS = booleanPreferencesKey("show_labels")
     val DOCK_PACKAGES = stringSetPreferencesKey("dock_packages")
     val DOCK_ORDER = stringPreferencesKey("dock_order")
+    val UNFOLDED_DOCK_ORDER = stringPreferencesKey("unfolded_dock_order")
 
     // Foldable settings
     val FOLD_HOME_LAYOUT = stringPreferencesKey("fold_home_layout")
@@ -589,6 +606,7 @@ object PrefKeys {
     val FOLD_TRANSITION_STYLE = stringPreferencesKey("fold_transition_style")
     val FOLD_AFTER_FOLD = stringPreferencesKey("fold_after_fold")
     val FOLD_TRACK_HINGE = booleanPreferencesKey("fold_track_hinge")
+    val FOLD_INDEPENDENT_INITIALIZED = booleanPreferencesKey("fold_independent_initialized")
 
     val COVER_HOME_ORDER = stringPreferencesKey("cover_home_order")
     val UNFOLDED_HOME_ORDER = stringPreferencesKey("unfolded_home_order")
@@ -671,6 +689,7 @@ object PrefKeys {
 
     val WIDGET_CORNER_RADIUS_DP = floatPreferencesKey("lc_widget_corner_radius")
     val WIDGET_PADDING_DP = floatPreferencesKey("lc_widget_padding")
+    val WIDGET_SPACING_DP = floatPreferencesKey("lc_widget_spacing")
     val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
     val FOLDER_POPUP_MODE = stringPreferencesKey("lc_folder_popup_mode")
@@ -687,6 +706,7 @@ object PrefKeys {
     val TASKBAR_ENABLED = booleanPreferencesKey("exp_taskbar_enabled")
     val TASKBAR_DISPLAY_MODE = stringPreferencesKey("exp_taskbar_display_mode")
     val TASKBAR_ENABLE_OUTER_SCREEN = booleanPreferencesKey("exp_taskbar_enable_outer_screen")
+    val TASKBAR_SHOW_ON_INNER_HOME = booleanPreferencesKey("exp_taskbar_show_on_inner_home")
     val TASKBAR_SHOW_DOCK_APPS = booleanPreferencesKey("exp_taskbar_show_dock_apps")
     val TASKBAR_RECENT_COUNT = intPreferencesKey("exp_taskbar_recent_count")
     val TASKBAR_BOTTOM_OFFSET_DP = intPreferencesKey("exp_taskbar_bottom_offset_dp")
@@ -802,6 +822,7 @@ data class LauncherSettings(
     val iconSizeDp: Float = 54f,
     val showLabels: Boolean = false,
     val dockPackages: List<String> = emptyList(),
+    val unfoldedDockPackages: List<String> = emptyList(),
     val homeLayout: FoldHomeLayout = FoldHomeLayout.PAGES,
     val pageOrder: FoldPageOrder = FoldPageOrder.OPENING,
     val dockMode: FoldDockMode = FoldDockMode.MERGE,
@@ -809,6 +830,7 @@ data class LauncherSettings(
     val transitionStyle: FoldTransitionStyle = FoldTransitionStyle.WINDOW,
     val afterFold: FoldAfterFold = FoldAfterFold.LAST_PANEL,
     val trackHingeAngle: Boolean = true,
+    val independentInitialized: Boolean = false,
     val coverHomePages: List<List<String>> = emptyList(),
     val unfoldedHomePages: List<List<String>> = emptyList(),
     // Expressive Theme settings
@@ -882,7 +904,8 @@ data class LauncherSettings(
     val popupShowLockLayout: Boolean = false,
     val popupShowFoldableSettings: Boolean = false,
     val widgetCornerRadiusDp: Float = 22f,
-    val widgetPaddingDp: Float = 4f,
+    val widgetPaddingDp: Float = 6f,
+    val widgetSpacingDp: Float = 10f,
     val widgetShowBackground: Boolean = false,
     // Folder behavior, open animations & per-app icon/label customization
     val folderPopupMode: FolderPopupMode = FolderPopupMode.PAGINATED,
@@ -898,6 +921,7 @@ data class LauncherSettings(
     val taskbarEnabled: Boolean = false,
     val taskbarDisplayMode: TaskbarDisplayMode = TaskbarDisplayMode.ALWAYS_VISIBLE,
     val taskbarEnableOnOuterScreen: Boolean = false,
+    val taskbarShowOnInnerHomeScreen: Boolean = false,
     val taskbarShowDockApps: Boolean = true,
     val taskbarRecentCount: Int = 3,
     val taskbarBottomOffsetDp: Int = 8,
@@ -905,6 +929,86 @@ data class LauncherSettings(
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
     val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
+
+    /**
+     * Returns the fixed Hotseat dock slots owned by the requested display.
+     * In [FoldHomeLayout.INDEPENDENT], cover and unfolded screens maintain separate docks.
+     */
+    fun dockSlotsForScreen(isLargeScreen: Boolean): List<String> =
+        if (isLargeScreen && homeLayout == FoldHomeLayout.INDEPENDENT) {
+            unfoldedDockPackages.ifEmpty { dockPackages }
+        } else {
+            dockPackages
+        }
+
+    /**
+     * Returns the pinned widgets owned by the requested display.
+     * In [FoldHomeLayout.INDEPENDENT], cover (`!isUnfolded`) and unfolded (`isUnfolded`) screens
+     * have strictly isolated widget sets. In shared layouts, both screens render cover widgets.
+     */
+    fun widgetsForScreen(isLargeScreen: Boolean): List<PinnedWidgetEntry> {
+        val wantUnfolded = isLargeScreen && homeLayout == FoldHomeLayout.INDEPENDENT
+        return pinnedWidgets.filter { it.isUnfolded == wantUnfolded }
+    }
+
+    /**
+     * Returns the home folders owned by the requested display.
+     * In [FoldHomeLayout.INDEPENDENT], cover (`!isUnfolded`) and unfolded (`isUnfolded`) screens
+     * have strictly isolated folder sets. In shared layouts, both screens render cover folders.
+     */
+    fun foldersForScreen(isLargeScreen: Boolean): List<HomeFolderEntry> {
+        val wantUnfolded = isLargeScreen && homeLayout == FoldHomeLayout.INDEPENDENT
+        return homeFolders.filter { it.isUnfolded == wantUnfolded }
+    }
+
+    /**
+     * Updates [homeLayout]. When switching into [FoldHomeLayout.INDEPENDENT], snapshots independent
+     * unfolded pages, dock slots, and folders (if not yet populated) so edits on the outer screen
+     * never leak onto the inner screen and vice versa.
+     */
+    fun withHomeLayout(newLayout: FoldHomeLayout): LauncherSettings {
+        if (newLayout != FoldHomeLayout.INDEPENDENT) {
+            return copy(homeLayout = newLayout)
+        }
+        val nextUnfoldedPages = if (unfoldedHomePages.flatten().isEmpty() && coverHomePages.flatten().isNotEmpty()) {
+            coverHomePages.map { it.toList() }
+        } else {
+            unfoldedHomePages
+        }
+        val nextUnfoldedDock = if (
+            unfoldedDockPackages.isEmpty() ||
+            (!independentInitialized && unfoldedDockPackages.all { it.isBlank() } && dockPackages.any { it.isNotBlank() })
+        ) {
+            HotseatLogic.normalizeSlots(dockPackages, maxSlots = 8)
+        } else {
+            unfoldedDockPackages
+        }
+        val hasUnfoldedFolders = homeFolders.any { it.isUnfolded }
+        val nextFolders = if (!hasUnfoldedFolders && homeFolders.any { !it.isUnfolded }) {
+            val existingIds = homeFolders.mapTo(HashSet()) { it.id }
+            val cloned = homeFolders
+                .filter { !it.isUnfolded }
+                .map { folder ->
+                    var candidateId = "${folder.id}_unfolded"
+                    var suffix = 2
+                    while (!existingIds.add(candidateId)) {
+                        candidateId = "${folder.id}_unfolded_$suffix"
+                        suffix++
+                    }
+                    folder.copy(id = candidateId, isUnfolded = true)
+                }
+            homeFolders + cloned
+        } else {
+            homeFolders
+        }
+        return copy(
+            homeLayout = newLayout,
+            independentInitialized = true,
+            unfoldedHomePages = nextUnfoldedPages,
+            unfoldedDockPackages = nextUnfoldedDock,
+            homeFolders = nextFolders,
+        )
+    }
 }
 
 private fun decodePackageList(encoded: String?): List<String> =
@@ -1039,6 +1143,13 @@ private fun parseLauncherSettings(
             }
         }
 
+        val rawUnfoldedDockOrder = prefs[PrefKeys.UNFOLDED_DOCK_ORDER]
+        val effectiveUnfoldedDock = if (rawUnfoldedDockOrder != null) {
+            decodeDockSlots(rawUnfoldedDockOrder, maxSlots = 8)
+        } else {
+            effectiveDock
+        }
+
         val coverCols = prefs[PrefKeys.COVER_COLUMNS] ?: 4
         val unfoldedCols = prefs[PrefKeys.UNFOLDED_COLUMNS] ?: 4
         val coverPerPage = (coverCols * 4).coerceAtLeast(8)
@@ -1061,6 +1172,7 @@ private fun parseLauncherSettings(
             iconSizeDp = prefs[PrefKeys.ICON_SIZE] ?: 54f,
             showLabels = prefs[PrefKeys.SHOW_LABELS] ?: false,
             dockPackages = effectiveDock,
+            unfoldedDockPackages = effectiveUnfoldedDock,
             homeLayout = FoldHomeLayout.fromKey(prefs[PrefKeys.FOLD_HOME_LAYOUT]),
             pageOrder = FoldPageOrder.fromKey(prefs[PrefKeys.FOLD_PAGE_ORDER]),
             dockMode = FoldDockMode.fromKey(prefs[PrefKeys.FOLD_DOCK_MODE]),
@@ -1068,6 +1180,7 @@ private fun parseLauncherSettings(
             transitionStyle = FoldTransitionStyle.fromKey(prefs[PrefKeys.FOLD_TRANSITION_STYLE]),
             afterFold = FoldAfterFold.fromKey(prefs[PrefKeys.FOLD_AFTER_FOLD]),
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
+            independentInitialized = prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] ?: false,
             coverHomePages = coverPages,
             unfoldedHomePages = unfoldedPages,
             launcherStyle = LauncherStyle.fromKey(prefs[PrefKeys.LAUNCHER_STYLE]),
@@ -1112,7 +1225,7 @@ private fun parseLauncherSettings(
             drawerExpandedColumns = (prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] ?: 6).coerceIn(5, 8),
             drawerSurfaceStyle = SurfaceStyleOption.fromKey(prefs[PrefKeys.DRAWER_SURFACE_STYLE]),
             drawerBackgroundColor = SurfaceTintOption.fromKey(prefs[PrefKeys.DRAWER_BG_COLOR]),
-            drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.96f).coerceIn(0.25f, 1f),
+            drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.52f).coerceIn(0.05f, 1f),
             hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
             recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
             swipeUpAction = SwipeUpAction.fromKey(prefs[PrefKeys.SWIPE_UP_ACTION]),
@@ -1134,7 +1247,8 @@ private fun parseLauncherSettings(
             popupShowLockLayout = prefs[PrefKeys.POPUP_SHOW_LOCK_LAYOUT] ?: false,
             popupShowFoldableSettings = prefs[PrefKeys.POPUP_SHOW_FOLDABLE] ?: false,
             widgetCornerRadiusDp = (prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] ?: 22f).coerceIn(0f, 32f),
-            widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 4f).coerceIn(0f, 16f),
+            widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 6f).coerceIn(0f, 20f),
+            widgetSpacingDp = (prefs[PrefKeys.WIDGET_SPACING_DP] ?: 10f).coerceIn(0f, 28f),
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
             folderPopupMode = FolderPopupMode.fromKey(prefs[PrefKeys.FOLDER_POPUP_MODE]),
             folderOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.FOLDER_OPEN_ANIMATION]),
@@ -1147,6 +1261,7 @@ private fun parseLauncherSettings(
             taskbarEnabled = prefs[PrefKeys.TASKBAR_ENABLED] ?: false,
             taskbarDisplayMode = TaskbarDisplayMode.fromKey(prefs[PrefKeys.TASKBAR_DISPLAY_MODE]),
             taskbarEnableOnOuterScreen = prefs[PrefKeys.TASKBAR_ENABLE_OUTER_SCREEN] ?: false,
+            taskbarShowOnInnerHomeScreen = prefs[PrefKeys.TASKBAR_SHOW_ON_INNER_HOME] ?: false,
             taskbarShowDockApps = prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] ?: true,
             taskbarRecentCount = (prefs[PrefKeys.TASKBAR_RECENT_COUNT] ?: 3).coerceIn(2, 6),
             taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 8).coerceIn(0, 72),
@@ -1158,14 +1273,20 @@ suspend fun Context.updateLauncherSettings(
     transform: (LauncherSettings) -> LauncherSettings,
     current: LauncherSettings,
 ) {
-    val updated = transform(current)
+    val fallbackDefaults = (current.dockPackages.filter { it.isNotEmpty() } + current.coverHomePackages).distinct()
     launcherDataStore.edit { prefs ->
+        val latest = parseLauncherSettings(prefs, fallbackDefaults)
+        val updated = transform(latest)
         prefs[PrefKeys.COVER_COLUMNS] = updated.coverColumns
         prefs[PrefKeys.UNFOLDED_COLUMNS] = updated.unfoldedColumns
         prefs[PrefKeys.ICON_SIZE] = updated.iconSizeDp
         prefs[PrefKeys.SHOW_LABELS] = updated.showLabels
         prefs[PrefKeys.DOCK_PACKAGES] = updated.dockPackages.filter { it.isNotEmpty() }.toSet()
         prefs[PrefKeys.DOCK_ORDER] = encodeDockSlots(updated.dockPackages, maxSlots = 8)
+        prefs[PrefKeys.UNFOLDED_DOCK_ORDER] = encodeDockSlots(
+            updated.unfoldedDockPackages.ifEmpty { updated.dockPackages },
+            maxSlots = 8,
+        )
         prefs[PrefKeys.FOLD_HOME_LAYOUT] = updated.homeLayout.key
         prefs[PrefKeys.FOLD_PAGE_ORDER] = updated.pageOrder.key
         prefs[PrefKeys.FOLD_DOCK_MODE] = updated.dockMode.key
@@ -1173,6 +1294,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.FOLD_TRANSITION_STYLE] = updated.transitionStyle.key
         prefs[PrefKeys.FOLD_AFTER_FOLD] = updated.afterFold.key
         prefs[PrefKeys.FOLD_TRACK_HINGE] = updated.trackHingeAngle
+        prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] = updated.independentInitialized
         prefs[PrefKeys.COVER_HOME_ORDER] = encodeHomePages(updated.coverHomePages)
         prefs[PrefKeys.UNFOLDED_HOME_ORDER] = encodeHomePages(updated.unfoldedHomePages)
 
@@ -1247,6 +1369,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.POPUP_SHOW_FOLDABLE] = updated.popupShowFoldableSettings
         prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] = updated.widgetCornerRadiusDp
         prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
+        prefs[PrefKeys.WIDGET_SPACING_DP] = updated.widgetSpacingDp
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
         prefs[PrefKeys.FOLDER_POPUP_MODE] = updated.folderPopupMode.key
         prefs[PrefKeys.FOLDER_OPEN_ANIMATION] = updated.folderOpenAnimation.key
@@ -1261,6 +1384,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.TASKBAR_ENABLED] = updated.taskbarEnabled
         prefs[PrefKeys.TASKBAR_DISPLAY_MODE] = updated.taskbarDisplayMode.key
         prefs[PrefKeys.TASKBAR_ENABLE_OUTER_SCREEN] = updated.taskbarEnableOnOuterScreen
+        prefs[PrefKeys.TASKBAR_SHOW_ON_INNER_HOME] = updated.taskbarShowOnInnerHomeScreen
         prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] = updated.taskbarShowDockApps
         prefs[PrefKeys.TASKBAR_RECENT_COUNT] = updated.taskbarRecentCount.coerceIn(2, 6)
         prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] = updated.taskbarBottomOffsetDp.coerceIn(0, 72)

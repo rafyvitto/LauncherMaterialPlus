@@ -118,6 +118,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.FastAppIconTile
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import kotlinx.coroutines.CoroutineScope
@@ -208,8 +209,18 @@ class TaskbarOverlayHost(
     private val lockScreenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> isLockedFlow.value = true
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> {
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_DREAMING_STARTED -> {
+                    isLockedFlow.value = true
+                    applyHiddenState(settingsFlow.value)
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    refreshLockState()
+                    if (isLockedFlow.value) {
+                        applyHiddenState(settingsFlow.value)
+                    }
+                    refreshDisplayMetrics()
+                }
+                Intent.ACTION_USER_PRESENT, Intent.ACTION_DREAMING_STOPPED -> {
                     refreshLockState()
                     refreshDisplayMetrics()
                 }
@@ -242,9 +253,12 @@ class TaskbarOverlayHost(
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_DREAMING_STARTED)
+                addAction(Intent.ACTION_DREAMING_STOPPED)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                hostContext.registerReceiver(lockScreenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                // System broadcasts (SCREEN_OFF / SCREEN_ON / USER_PRESENT) require RECEIVER_EXPORTED on Android 13+
+                hostContext.registerReceiver(lockScreenReceiver, filter, Context.RECEIVER_EXPORTED)
             } else {
                 @Suppress("UnspecifiedRegisterReceiverFlag")
                 hostContext.registerReceiver(lockScreenReceiver, filter)
@@ -300,6 +314,15 @@ class TaskbarOverlayHost(
         if (isLockedFlow.value != locked) {
             isLockedFlow.value = locked
         }
+        if (locked && isBarVisibleFlow.value) {
+            applyHiddenState(settingsFlow.value)
+        }
+    }
+
+    /** Immediately hides the floating taskbar when Keyguard, Bouncer, or AOD window takes focus. */
+    fun onKeyguardWindowDetected() {
+        isLockedFlow.value = true
+        applyHiddenState(settingsFlow.value)
     }
 
     private fun refreshInstalledApps() {
@@ -356,6 +379,7 @@ class TaskbarOverlayHost(
                     enableOnOuterScreen = settings.taskbarEnableOnOuterScreen,
                     isLargeScreen = displayInfo.isLargeUnfoldedScreen,
                     isKeyguardLocked = locked,
+                    showOnInnerHomeScreen = settings.taskbarShowOnInnerHomeScreen,
                 )
                 Triple(settings, Triple(visible, motoForeground, locked), isButtonNav to displayInfo.isLargeUnfoldedScreen)
             }.collect { (settings, visState, navAndLarge) ->
@@ -417,16 +441,20 @@ class TaskbarOverlayHost(
             }
         }
 
-        // Lightweight safety poll while visible/locked to keep lock state, display posture, nav mode & recents synced
+        // Fast lock-screen safety poll while visible/locked so Keyguard / AOD / display posture stay synced
         scope.launch {
+            var tick = 0
             while (true) {
-                delay(2_000L)
+                delay(if (isBarVisibleFlow.value || isLockedFlow.value) 500L else 1_500L)
+                tick++
                 refreshLockState()
                 if (isBarVisibleFlow.value) {
                     refreshDisplayMetrics()
-                    refreshNavigationMode()
-                    if (isExpandedFlow.value || isDrawerOpenFlow.value) {
-                        refreshUsageRecents()
+                    if (tick % 4 == 0) {
+                        refreshNavigationMode()
+                        if (isExpandedFlow.value || isDrawerOpenFlow.value) {
+                            refreshUsageRecents()
+                        }
                     }
                 }
             }
@@ -511,6 +539,10 @@ class TaskbarOverlayHost(
     }
 
     private fun attachBarWindow(dockInButtonBar: Boolean) {
+        if (TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)) {
+            isLockedFlow.value = true
+            return
+        }
         if (barComposeView != null) {
             barComposeView?.visibility = View.VISIBLE
             return
@@ -766,8 +798,9 @@ private fun PersistentTaskbarPillHost(
     val mergedUsageRecents = remember(realtimeRecents, usageRecents) {
         (realtimeRecents + usageRecents).distinct()
     }
+    val activeDockSlots = settings.dockSlotsForScreen(isLargeScreen)
     val resolvedSlots = remember(
-        settings.dockPackages,
+        activeDockSlots,
         mergedUsageRecents,
         settings.recentPackages,
         appByPkg,
@@ -778,7 +811,7 @@ private fun PersistentTaskbarPillHost(
         dockedInButtonBar,
     ) {
         TaskbarRecentsResolver.resolveTaskbarApps(
-            pinnedDockPackages = settings.dockPackages,
+            pinnedDockPackages = activeDockSlots,
             usageRecentPackages = mergedUsageRecents,
             launcherRecentPackages = settings.recentPackages,
             installedPackageSet = appByPkg.keys,
@@ -805,11 +838,14 @@ private fun PersistentTaskbarPillHost(
     } else {
         (displayInfo.widthDp * 0.94f).coerceIn(260f, 640f).dp
     }
-    val pillShape = RoundedCornerShape(if (dockedInButtonBar) 20.dp else if (spec.glass) 28.dp else 24.dp)
-    val pillColor = if (spec.glass) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.94f))
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
+    val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val pillShape = RoundedCornerShape(if (dockedInButtonBar) 20.dp else if (spec.isTranslucent) 28.dp else 24.dp)
+    val pillColor = when {
+        spec.frosted -> (if (darkSurface) Color(0xFF282E3A) else Color(0xFFF2F5FB))
+            .copy(alpha = (settings.glassOpacity + 0.24f).coerceIn(0.46f, 0.86f))
+        spec.glass -> MaterialTheme.colorScheme.surfaceContainerHigh
+            .copy(alpha = (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.94f))
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
     }
 
     AnimatedContent(
@@ -874,7 +910,7 @@ private fun PersistentTaskbarPillHost(
                 color = pillColor,
                 tonalElevation = if (dockedInButtonBar) 4.dp else 8.dp,
                 shadowElevation = if (dockedInButtonBar) 6.dp else 12.dp,
-                border = BorderStroke(
+                border = if (spec.frosted) null else BorderStroke(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.48f else 0.32f),
                 ),
@@ -884,7 +920,9 @@ private fun PersistentTaskbarPillHost(
                         vertical = if (dockedInButtonBar) 2.dp else 4.dp,
                     )
                     .widthIn(max = maxPillWidthDp)
+                    .clip(pillShape)
                     .glassEdge(pillShape, enabled = spec.glass, strength = 0.7f, rimAlpha = 0.28f)
+                    .frostedVeil(pillShape, enabled = spec.frosted, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
                     .pointerInput(collapseThresholdPx) {
                         detectVerticalDragGestures(
                             onDragStart = { collapseDrag = 0f },
@@ -1060,14 +1098,10 @@ private fun FloatingAppDrawerOverlay(
         fallback = MaterialTheme.colorScheme.surfaceContainer,
     )
     val drawerAlpha = when (settings.drawerSurfaceStyle) {
-        SurfaceStyleOption.SOLID -> 0.98f
-        SurfaceStyleOption.FROSTED_GLASS -> (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.92f)
-        SurfaceStyleOption.TRANSPARENT -> 0.42f
-        SurfaceStyleOption.MATCH_THEME -> if (spec.glass) {
-            (settings.glassOpacity + 0.46f).coerceIn(0.76f, 0.94f)
-        } else {
-            settings.drawerBackgroundAlpha.coerceIn(0.84f, 0.98f)
-        }
+        SurfaceStyleOption.SOLID -> settings.drawerBackgroundAlpha.coerceIn(0.75f, 1f)
+        SurfaceStyleOption.FROSTED_GLASS -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.96f)
+        SurfaceStyleOption.TRANSPARENT -> 0.28f
+        SurfaceStyleOption.MATCH_THEME -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.98f)
     }
     val cardBg = drawerBaseColor.copy(alpha = drawerAlpha)
     // Explicitly compute high-contrast label/icon color instead of relying on M3's contentColorFor(),

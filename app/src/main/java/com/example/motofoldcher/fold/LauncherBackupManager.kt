@@ -138,6 +138,7 @@ object LauncherBackupManager {
         put("popupShowFoldableSettings", settings.popupShowFoldableSettings)
         put("widgetCornerRadiusDp", settings.widgetCornerRadiusDp.toDouble())
         put("widgetPaddingDp", settings.widgetPaddingDp.toDouble())
+        put("widgetSpacingDp", settings.widgetSpacingDp.toDouble())
         put("widgetShowBackground", settings.widgetShowBackground)
         put("folderPopupMode", settings.folderPopupMode.key)
         put("folderOpenAnimation", settings.folderOpenAnimation.key)
@@ -185,7 +186,7 @@ object LauncherBackupManager {
         drawerExpandedColumns = json.optInt("drawerExpandedColumns", base.drawerExpandedColumns).coerceIn(5, 8),
         drawerSurfaceStyle = SurfaceStyleOption.fromKey(json.optString("drawerSurfaceStyle", base.drawerSurfaceStyle.key)),
         drawerBackgroundColor = SurfaceTintOption.fromKey(json.optString("drawerBackgroundColor", base.drawerBackgroundColor.key)),
-        drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.25f, 1f),
+        drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.05f, 1f),
         swipeUpAction = SwipeUpAction.fromKey(json.optString("swipeUpAction", base.swipeUpAction.key)),
         swipeDownAction = SwipeDownAction.fromKey(json.optString("swipeDownAction", base.swipeDownAction.key)),
         doubleTapAction = DoubleTapAction.fromKey(json.optString("doubleTapAction", base.doubleTapAction.key)),
@@ -205,7 +206,8 @@ object LauncherBackupManager {
         popupShowLockLayout = json.optBoolean("popupShowLockLayout", base.popupShowLockLayout),
         popupShowFoldableSettings = json.optBoolean("popupShowFoldableSettings", base.popupShowFoldableSettings),
         widgetCornerRadiusDp = json.optDouble("widgetCornerRadiusDp", base.widgetCornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 32f),
-        widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 16f),
+        widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 20f),
+        widgetSpacingDp = json.optDouble("widgetSpacingDp", base.widgetSpacingDp.toDouble()).toFloat().coerceIn(0f, 28f),
         widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
         folderPopupMode = FolderPopupMode.fromKey(json.optString("folderPopupMode", base.folderPopupMode.key)),
         folderOpenAnimation = FolderOpenAnimation.fromKey(json.optString("folderOpenAnimation", base.folderOpenAnimation.key)),
@@ -220,6 +222,7 @@ object LauncherBackupManager {
         put("iconSizeDp", settings.iconSizeDp.toDouble())
         put("showLabels", settings.showLabels)
         put("dockPackages", JSONArray(settings.dockPackages))
+        put("unfoldedDockPackages", JSONArray(settings.unfoldedDockPackages))
         put("coverHomePackages", JSONArray(settings.coverHomePackages))
         put("unfoldedHomePackages", JSONArray(settings.unfoldedHomePackages))
         put("coverHomePages", JSONArray(settings.coverHomePages.map { JSONArray(it) }))
@@ -234,6 +237,7 @@ object LauncherBackupManager {
                             put("title", folder.title)
                             put("pageIndex", folder.pageIndex)
                             put("packages", JSONArray(folder.packages))
+                            put("isUnfolded", folder.isUnfolded)
                         },
                     )
                 }
@@ -301,7 +305,15 @@ object LauncherBackupManager {
                         }
                     }.distinct()
                     if (pkgs.isNotEmpty()) {
-                        add(HomeFolderEntry(id = id, title = title, pageIndex = page, packages = pkgs))
+                        add(
+                            HomeFolderEntry(
+                                id = id,
+                                title = title,
+                                pageIndex = page,
+                                packages = pkgs,
+                                isUnfolded = obj.optBoolean("isUnfolded", false),
+                            ),
+                        )
                     }
                 }
             }
@@ -324,6 +336,7 @@ object LauncherBackupManager {
             iconSizeDp = json.optDouble("iconSizeDp", base.iconSizeDp.toDouble()).toFloat().coerceIn(40f, 68f),
             showLabels = json.optBoolean("showLabels", base.showLabels),
             dockPackages = readDockSlots("dockPackages", base.dockPackages),
+            unfoldedDockPackages = readDockSlots("unfoldedDockPackages", readDockSlots("dockPackages", base.unfoldedDockPackages)),
             coverHomePages = readPages("coverHomePages", "coverHomePackages", base.coverHomePages),
             unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
             homeFolders = readFolders("homeFolders", base.homeFolders),
@@ -349,6 +362,7 @@ object LauncherBackupManager {
                     put("spanRows", entry.spanRows)
                     put("offsetXFraction", entry.offsetXFraction.toDouble())
                     put("offsetYFraction", entry.offsetYFraction.toDouble())
+                    put("isUnfolded", entry.isUnfolded)
                 },
             )
         }
@@ -376,6 +390,7 @@ object LauncherBackupManager {
                     spanRows = obj.optInt("spanRows", ((h + 40) / 88).coerceIn(1, 5)).coerceIn(1, 5),
                     offsetXFraction = offX,
                     offsetYFraction = if (rawOffY < 0f) -1f else rawOffY.coerceIn(0f, 1f),
+                    isUnfolded = obj.optBoolean("isUnfolded", false),
                 ),
             )
         }

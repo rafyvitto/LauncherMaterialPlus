@@ -103,6 +103,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -130,10 +132,12 @@ import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private const val LAUNCHER_APPWIDGET_HOST_ID = 1024
@@ -192,6 +196,20 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         super.updateAppWidget(remoteViews)
         if (remoteViews != null && !isContentBlank()) {
             hasRenderedContent = true
+        }
+        // Compose's AndroidView does not always re-measure/re-layout when AppWidgetHostView
+        // dynamically swaps child RemoteViews asynchronously; force an immediate layout+redraw pass!
+        requestLayout()
+        invalidate()
+        post {
+            if (isAttachedToWindow && width > 0 && height > 0) {
+                measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+                )
+                layout(left, top, right, bottom)
+                invalidate()
+            }
         }
     }
 
@@ -433,7 +451,7 @@ class LauncherWidgetController(context: Context) {
     private var isListening: Boolean = false
 
     val appWidgetHost: AppWidgetHost = LauncherAppWidgetHost(
-        context = appContext,
+        context = hostContext,
         hostId = LAUNCHER_APPWIDGET_HOST_ID,
         onProvidersChangedCallback = {
             cachedWidgetGroups = emptyList()
@@ -442,13 +460,19 @@ class LauncherWidgetController(context: Context) {
         onProviderChangedCallback = { appWidgetId, newInfo ->
             mainHandler.post {
                 val cached = hostViewCache[appWidgetId]
-                val isBlank = cached == null ||
+                lastSentSizeCache.remove(appWidgetId)
+                val needsRecreate = cached == null ||
                     ((cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: (cached.childCount == 0)) ||
                     (newInfo != null && cached.appWidgetInfo?.provider != newInfo.provider)
-                if (isBlank) {
+                if (needsRecreate) {
                     val old = hostViewCache.remove(appWidgetId)
+                    (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
                     (old?.parent as? ViewGroup)?.removeView(old)
-                    lastSentSizeCache.remove(appWidgetId)
+                    bumpWidgetEpoch(appWidgetId)
+                } else if (newInfo != null) {
+                    runCatching { cached.setAppWidget(appWidgetId, newInfo) }
+                    cached.requestLayout()
+                    cached.invalidate()
                     bumpWidgetEpoch(appWidgetId)
                 }
             }
@@ -533,6 +557,10 @@ class LauncherWidgetController(context: Context) {
                 .getOrNull()
                 ?.let { Bundle(it) }
                 ?: Bundle()
+            existingOpts.putInt(
+                AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
+                AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+            )
             existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, widthDp)
             existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, widthDp)
             existingOpts.putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, heightDp)
@@ -545,7 +573,37 @@ class LauncherWidgetController(context: Context) {
             } else {
                 hostView.updateAppWidgetOptions(existingOpts)
             }
+            hostView.requestLayout()
+            hostView.invalidate()
         }
+    }
+
+    /**
+     * Re-verifies active widget listening and refreshes any blank or stale host views when
+     * returning to the Home screen (e.g. after unlocking or returning from another app).
+     */
+    fun onHostStart() {
+        // Always re-invoke startListening() on Activity onStart() so Android's AppWidgetService
+        // pushes fresh cached RemoteViews and rebinds collection adapters (Google News, Gmail, etc.).
+        try {
+            appWidgetHost.startListening()
+            isListening = true
+        } catch (_: Exception) {
+            isListening = false
+        }
+        recoverBlankWidgetsIfNeeded()
+        // Trigger a gentle relayout/redraw pass on all mounted widget views so async RemoteViews
+        // updates delivered while the launcher was stopped paint immediately.
+        for ((_, view) in hostViewCache.entries) {
+            if (view.isAttachedToWindow) {
+                view.requestLayout()
+                view.invalidate()
+            }
+        }
+    }
+
+    fun onHostStop() {
+        stopListening()
     }
 
     fun recoverBlankWidgetsIfNeeded() {
@@ -570,15 +628,16 @@ class LauncherWidgetController(context: Context) {
 
     fun invalidateWidgetAfterConfigure(appWidgetId: Int) {
         lastSentSizeCache.remove(appWidgetId)
-        val cached = hostViewCache[appWidgetId]
-        val isBlank = cached == null ||
-            ((cached as? LauncherAppWidgetHostView)?.isContentBlank() ?: (cached.childCount == 0))
-        if (isBlank) {
-            val old = hostViewCache.remove(appWidgetId)
-            (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
-            (old?.parent as? ViewGroup)?.removeView(old)
-            bumpWidgetEpoch(appWidgetId)
+        // Always detach & recreate the AppWidgetHostView after configuration so Android's
+        // AppWidgetHost.createView() pulls the freshly saved RemoteViews from AppWidgetService
+        // even when the widget already had non-blank content prior to reconfiguration!
+        val old = hostViewCache.remove(appWidgetId)
+        (old as? LauncherAppWidgetHostView)?.clearAllCallbacks()
+        (old?.parent as? ViewGroup)?.removeView(old)
+        if (!isListening) {
+            startListening()
         }
+        bumpWidgetEpoch(appWidgetId)
     }
 
     fun clearCache() {
@@ -691,8 +750,33 @@ class LauncherWidgetController(context: Context) {
             val drawable = runCatching {
                 info.loadPreviewImage(appContext, 0) ?: info.loadIcon(appContext, 0)
             }.getOrNull() ?: return@withContext null
+            // Preserve the drawable's natural aspect ratio (never distort into a fixed 320x160 box!)
+            val maxW = 480f
+            val maxH = 260f
+            val intrinsicW = drawable.intrinsicWidth
+            val intrinsicH = drawable.intrinsicHeight
+            val (outW, outH) = if (intrinsicW > 0 && intrinsicH > 0) {
+                val scale = minOf(maxW / intrinsicW.toFloat(), maxH / intrinsicH.toFloat(), 2f)
+                (intrinsicW * scale).roundToInt().coerceIn(48, maxW.toInt()) to
+                    (intrinsicH * scale).roundToInt().coerceIn(48, maxH.toInt())
+            } else {
+                val aspect = if (info.minWidth > 0 && info.minHeight > 0) {
+                    (info.minWidth.toFloat() / info.minHeight.toFloat()).coerceIn(0.5f, 3.0f)
+                } else {
+                    1f
+                }
+                if (aspect >= 1f) {
+                    val w = (maxH * aspect).coerceAtMost(maxW).roundToInt()
+                    val h = (w / aspect).roundToInt().coerceIn(64, maxH.toInt())
+                    w to h
+                } else {
+                    val h = maxH.roundToInt()
+                    val w = (h * aspect).roundToInt().coerceIn(64, maxW.toInt())
+                    w to h
+                }
+            }
             val bmp = runCatching {
-                drawable.toBitmap(320, 160).asImageBitmap()
+                drawable.toBitmap(outW, outH).asImageBitmap()
             }.getOrNull() ?: return@withContext null
             previewCache.put(key, bmp)
             bmp
@@ -856,8 +940,11 @@ fun HostedWidgetCard(
     isResizing: Boolean = false,
     widgetConfigVersion: Int = 0,
     widgetCornerRadiusDp: Float = 22f,
-    widgetPaddingDp: Float = 4f,
+    widgetPaddingDp: Float = 6f,
+    widgetSpacingDp: Float = 10f,
     widgetShowBackground: Boolean = false,
+    widgetFrostAlpha: Float = 0.36f,
+    widgetFrostSheen: Float = 0.90f,
     onConfigureWidget: (Int) -> Unit = {},
     onStartResize: () -> Unit = {},
     onFinishResize: () -> Unit = {},
@@ -899,15 +986,20 @@ fun HostedWidgetCard(
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
     val safeRowHeight = cellRowHeightDp.coerceIn(52, 148)
-
-    // AppWidgetProviderInfo.minResizeWidth/minResizeHeight are in PIXELS — convert to DP first!
-    val minCols = remember(providerInfo, safeMaxCols, density.density) {
-        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinWDp + 16f) / 80f).toInt().coerceIn(1, safeMaxCols)
+    val estimatedCellWidthDp = remember(containerWidthPx, safeMaxCols, density.density) {
+        val wDp = if (containerWidthPx > 40f) containerWidthPx / density.density else 320f
+        (wDp / safeMaxCols).coerceAtLeast(56f)
     }
-    val minRows = remember(providerInfo, safeMaxRows, density.density) {
-        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinHDp + 16f) / 84f).toInt().coerceIn(1, (safeMaxRows - 1).coerceAtLeast(1))
+
+    // Derive minimum resize cells from actual pane cell dimensions (not hardcoded 84dp!) and
+    // cap at 2 cells so tall providers (like Outlook/Calendar) can still shrink smoothly!
+    val minCols = remember(providerInfo, safeMaxCols, estimatedCellWidthDp, density.density) {
+        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinWDp / estimatedCellWidthDp).toInt().coerceIn(1, minOf(2, safeMaxCols))
+    }
+    val minRows = remember(providerInfo, safeMaxRows, safeRowHeight, density.density) {
+        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinHDp / safeRowHeight.toFloat()).toInt().coerceIn(1, minOf(2, safeMaxRows - 1).coerceAtLeast(1))
     }
 
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
@@ -926,7 +1018,10 @@ fun HostedWidgetCard(
     val callbackOwnerToken = remember(entry.appWidgetId) { Any() }
 
     val shape = RoundedCornerShape(widgetCornerRadiusDp.coerceIn(0f, 32f).dp)
-    val outerPad = widgetPaddingDp.coerceIn(0f, 16f).dp
+    val clampedPadDp = widgetPaddingDp.coerceIn(0f, 20f)
+    val clampedSpacingDp = widgetSpacingDp.coerceIn(0f, 28f)
+    val horizontalPad = (clampedPadDp + clampedSpacingDp * 0.25f).dp
+    val verticalPad = (clampedSpacingDp * 0.5f).dp
     val isBeingDragged = dragState.draggingWidgetId == entry.appWidgetId
     // Only show Edit (pencil) button for widgets that explicitly declare WIDGET_FEATURE_RECONFIGURABLE
     // (excludes creation-only providers such as Gmail's InboxWidgetProvider)
@@ -938,7 +1033,7 @@ fun HostedWidgetCard(
     Box(
         modifier = modifier
             .then(if (containerWidthPx > 40f) Modifier.wrapContentSize() else Modifier.fillMaxWidth())
-            .padding(horizontal = outerPad, vertical = outerPad / 2)
+            .padding(horizontal = horizontalPad, vertical = verticalPad)
             .onSizeChanged { size ->
                 if (containerWidthPx <= 40f && size.width > 0) measuredWidthPx = size.width.toFloat()
             }
@@ -977,7 +1072,7 @@ fun HostedWidgetCard(
                 },
             ),
     ) {
-        val outerPadPx = with(density) { (outerPad * 2).toPx() }
+        val outerPadPx = with(density) { (horizontalPad * 2).toPx() }
         val rawAvailableWidthPx = containerWidthPx.takeIf { it > 40f }
             ?: measuredWidthPx.takeIf { it > 40f }
             ?: with(density) { 320.dp.toPx() }
@@ -987,7 +1082,8 @@ fun HostedWidgetCard(
 
         val committedWidthPx = (availableWidthPx * committedWidthFraction)
             .coerceIn(cellWidthPx.coerceAtMost(availableWidthPx), availableWidthPx.coerceAtLeast(cellWidthPx))
-        val committedHeightPx = with(density) { committedHeightDp.dp.toPx() }
+        val innerHeightDp = (committedHeightDp - clampedSpacingDp).coerceAtLeast(56f)
+        val committedHeightPx = with(density) { innerHeightDp.dp.toPx() }
 
         val maxWidthPx = availableWidthPx.coerceAtLeast(cellWidthPx)
         val minWidthPx = (minCols * cellWidthPx).coerceIn(cellWidthPx.coerceAtMost(maxWidthPx), maxWidthPx)
@@ -1008,18 +1104,31 @@ fun HostedWidgetCard(
             Box(modifier = Modifier.wrapContentSize()) {
                 // Size directly from unclipped pane width so widgets NEVER squish while swiping pages
                 // and only occupy their own bounds for free screen positioning!
+                val isDarkWidgetSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+                val showFrostedBackdrop = spec.frosted
+                val showAnyBackdrop = widgetShowBackground || showFrostedBackdrop
+                val backdropColor = when {
+                    showFrostedBackdrop -> {
+                        val frostBase = if (isDarkWidgetSurface) {
+                            lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
+                        } else {
+                            lerp(Color(0xFFF2F5FB), MaterialTheme.colorScheme.primary, 0.06f)
+                        }
+                        frostBase.copy(alpha = (widgetFrostAlpha + 0.06f).coerceIn(0.30f, 0.62f))
+                    }
+                    widgetShowBackground -> {
+                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (spec.glass) 0.42f else 0.78f)
+                    }
+                    else -> Color.Transparent
+                }
                 Box(
                     modifier = Modifier
                         .width(committedWidthDp)
-                        .height(committedHeightDp.dp),
+                        .height(innerHeightDp.dp),
                 ) {
                     Surface(
                         shape = shape,
-                        color = if (widgetShowBackground) {
-                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (spec.glass) 0.42f else 0.78f)
-                        } else {
-                            Color.Transparent
-                        },
+                        color = backdropColor,
                         border = if (!isResizing && (isEditMode || isBeingDragged)) {
                             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                         } else {
@@ -1031,9 +1140,15 @@ fun HostedWidgetCard(
                             .clip(shape)
                             .glassEdge(
                                 shape = shape,
-                                enabled = widgetShowBackground && spec.glass && !isResizing,
+                                enabled = showAnyBackdrop && spec.glass && !isResizing,
                                 strength = 0.65f,
                                 rimAlpha = 0.2f,
+                            )
+                            .frostedVeil(
+                                shape = shape,
+                                enabled = showFrostedBackdrop && !isResizing,
+                                dark = isDarkWidgetSurface,
+                                sheenStrength = widgetFrostSheen,
                             ),
                     ) {
                         if (providerInfo != null) {
@@ -1049,7 +1164,7 @@ fun HostedWidgetCard(
                                             hostView = hostView,
                                             appWidgetId = entry.appWidgetId,
                                             widthDp = widthDpInt,
-                                            heightDp = committedHeightDp,
+                                            heightDp = innerHeightDp.roundToInt(),
                                             configVersion = widgetConfigVersion,
                                         )
                                         (hostView as? LauncherAppWidgetHostView)?.apply {
@@ -1075,6 +1190,7 @@ fun HostedWidgetCard(
                                                         startPosInRoot = startWindowPos,
                                                         spanCols = committedCols,
                                                         spanRows = committedRows,
+                                                        isConfigurable = isConfigurable,
                                                     )
                                                 }
                                             }
@@ -1088,6 +1204,7 @@ fun HostedWidgetCard(
                                                     latestOnStartResize()
                                                 } else if (dragState.draggingWidgetId == entry.appWidgetId) {
                                                     val toRemove = dragState.hoveredOverRemove
+                                                    val toSettings = dragState.hoveredOverWidgetSettings
                                                     val dropPane = dragState.hoveredPaneIndex
                                                     val dropX = dragState.hoveredWidgetXFraction
                                                     val dropY = dragState.hoveredWidgetYFraction
@@ -1096,6 +1213,8 @@ fun HostedWidgetCard(
                                                         controller.deleteId(entry.appWidgetId)
                                                         latestOnRemove()
                                                         Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                                    } else if (toSettings) {
+                                                        onConfigureWidget(entry.appWidgetId)
                                                     } else {
                                                         latestOnDropWidget(entry.appWidgetId, dropPane, dropX, dropY)
                                                     }
@@ -1214,10 +1333,12 @@ fun WidgetResizeOverlay(
     cellRowHeightDp: Int,
     widgetCornerRadiusDp: Float,
     widgetPaddingDp: Float,
+    widgetSpacingDp: Float = 10f,
     allowMove: Boolean,
     allowResize: Boolean,
     dragHapticsEnabled: Boolean,
     isUnfoldedSplit: Boolean,
+    siblingRects: List<Rect> = emptyList(),
     onConfigureWidget: (Int) -> Unit,
     onMovePage: (Int) -> Unit,
     onSwapPane: () -> Unit,
@@ -1235,20 +1356,24 @@ fun WidgetResizeOverlay(
     val safeMaxCols = maxCols.coerceAtLeast(1)
     val safeMaxRows = maxRows.coerceAtLeast(2)
     val safeRowHeight = cellRowHeightDp.coerceIn(52, 148)
-    val padPx = with(density) { widgetPaddingDp.coerceIn(0f, 16f).dp.toPx() }
-    val halfPadPx = padPx * 0.5f
-
-    val minCols = remember(providerInfo, safeMaxCols, density.density) {
-        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinWDp + 16f) / 80f).toInt().coerceIn(1, safeMaxCols)
-    }
-    val minRows = remember(providerInfo, safeMaxRows, density.density) {
-        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 70f
-        ceil((rawMinHDp + 16f) / 84f).toInt().coerceIn(1, (safeMaxRows - 1).coerceAtLeast(1))
-    }
+    val clampedPadDp = widgetPaddingDp.coerceIn(0f, 20f)
+    val clampedSpacingDp = widgetSpacingDp.coerceIn(0f, 28f)
+    val padPx = with(density) { (clampedPadDp + clampedSpacingDp * 0.25f).dp.toPx() }
+    val halfPadPx = with(density) { (clampedSpacingDp * 0.5f).dp.toPx() }
 
     val cellWidthPx = (paneWidthPx / safeMaxCols).coerceAtLeast(48f)
     val cellHeightPx = with(density) { safeRowHeight.dp.toPx() }.coerceAtLeast(52f)
+    val cellWidthDp = with(density) { cellWidthPx.toDp().value }.coerceAtLeast(56f)
+
+    val minCols = remember(providerInfo, safeMaxCols, cellWidthDp, density.density) {
+        val rawMinWDp = providerInfo?.minResizeWidth?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinWDp / cellWidthDp).toInt().coerceIn(1, minOf(2, safeMaxCols))
+    }
+    val minRows = remember(providerInfo, safeMaxRows, safeRowHeight, density.density) {
+        val rawMinHDp = providerInfo?.minResizeHeight?.takeIf { it > 0 }?.div(density.density) ?: 40f
+        floor(rawMinHDp / safeRowHeight.toFloat()).toInt().coerceIn(1, minOf(2, safeMaxRows - 1).coerceAtLeast(1))
+    }
+
     val minWidthPx = (minCols * cellWidthPx).coerceAtMost(paneWidthPx)
     val minHeightPx = (minRows * cellHeightPx).coerceAtMost(paneHeightPx)
     val committedCols = entry.spanCols.coerceIn(minCols, safeMaxCols)
@@ -1258,6 +1383,65 @@ fun WidgetResizeOverlay(
     val baseTop = (widgetOffsetYPx + halfPadPx).coerceIn(0f, paneHeightPx)
     val baseRight = (widgetOffsetXPx + widgetWidthPx - padPx).coerceIn(baseLeft + 24f, paneWidthPx)
     val baseBottom = (widgetOffsetYPx + widgetHeightPx - halfPadPx).coerceIn(baseTop + 24f, paneHeightPx)
+
+    // Non-overlapping collision bounds against neighboring widgets on the same page so resizing
+    // one widget NEVER sticks to or crushes the widget above, below, or beside it, while still
+    // cleanly expanding into any genuine empty row/column between siblings!
+    val siblingGapPx = with(density) { clampedSpacingDp.coerceAtLeast(4f).dp.toPx() }
+    val rawTopEdge = widgetOffsetYPx.toFloat()
+    val rawBottomEdge = widgetOffsetYPx + widgetHeightPx
+    val rawLeftEdge = widgetOffsetXPx.toFloat()
+    val rawRightEdge = widgetOffsetXPx + widgetWidthPx
+
+    val minTopRawEdge = remember(siblingRects, rawLeftEdge, rawRightEdge, rawTopEdge, siblingGapPx) {
+        var bound = 0f
+        for (sib in siblingRects) {
+            val overlapsX = sib.left < rawRightEdge - 4f && sib.right > rawLeftEdge + 4f
+            if (overlapsX && sib.bottom <= rawTopEdge + siblingGapPx + 12f) {
+                bound = maxOf(bound, sib.bottom)
+            }
+        }
+        bound.coerceIn(0f, rawTopEdge)
+    }
+    val maxBottomRawEdge = remember(siblingRects, rawLeftEdge, rawRightEdge, rawBottomEdge, siblingGapPx, paneHeightPx) {
+        var bound = paneHeightPx
+        for (sib in siblingRects) {
+            val overlapsX = sib.left < rawRightEdge - 4f && sib.right > rawLeftEdge + 4f
+            if (overlapsX && sib.top >= rawBottomEdge - siblingGapPx - 12f) {
+                bound = minOf(bound, sib.top)
+            }
+        }
+        bound.coerceIn(rawBottomEdge.coerceAtMost(paneHeightPx), paneHeightPx)
+    }
+    val minLeftRawEdge = remember(siblingRects, rawTopEdge, rawBottomEdge, rawLeftEdge, siblingGapPx) {
+        var bound = 0f
+        for (sib in siblingRects) {
+            val overlapsY = sib.top < rawBottomEdge - 4f && sib.bottom > rawTopEdge + 4f
+            if (overlapsY && sib.right <= rawLeftEdge + siblingGapPx + 12f) {
+                bound = maxOf(bound, sib.right)
+            }
+        }
+        bound.coerceIn(0f, rawLeftEdge)
+    }
+    val maxRightRawEdge = remember(siblingRects, rawTopEdge, rawBottomEdge, rawRightEdge, siblingGapPx, paneWidthPx) {
+        var bound = paneWidthPx
+        for (sib in siblingRects) {
+            val overlapsY = sib.top < rawBottomEdge - 4f && sib.bottom > rawTopEdge + 4f
+            if (overlapsY && sib.left >= rawRightEdge - siblingGapPx - 12f) {
+                bound = minOf(bound, sib.left)
+            }
+        }
+        bound.coerceIn(rawRightEdge.coerceAtMost(paneWidthPx), paneWidthPx)
+    }
+
+    val minTopBoundPx = (if (minTopRawEdge > 0f) minTopRawEdge + siblingGapPx else 0f)
+        .coerceIn(0f, (baseBottom - minHeightPx).coerceAtLeast(0f))
+    val maxBottomBoundPx = (if (maxBottomRawEdge < paneHeightPx) maxBottomRawEdge - siblingGapPx else paneHeightPx)
+        .coerceIn((baseTop + minHeightPx).coerceAtMost(paneHeightPx), paneHeightPx)
+    val minLeftBoundPx = (if (minLeftRawEdge > 0f) minLeftRawEdge + siblingGapPx else 0f)
+        .coerceIn(0f, (baseRight - minWidthPx).coerceAtLeast(0f))
+    val maxRightBoundPx = (if (maxRightRawEdge < paneWidthPx) maxRightRawEdge - siblingGapPx else paneWidthPx)
+        .coerceIn((baseLeft + minWidthPx).coerceAtMost(paneWidthPx), paneWidthPx)
 
     var activeEdge by remember(entry.appWidgetId) { mutableStateOf<ResizeEdge?>(null) }
     var liveLeft by remember(entry.appWidgetId, baseLeft) { mutableFloatStateOf(baseLeft) }
@@ -1301,6 +1485,10 @@ fun WidgetResizeOverlay(
                 baseTop,
                 baseRight,
                 baseBottom,
+                minTopBoundPx,
+                maxBottomBoundPx,
+                minLeftBoundPx,
+                maxRightBoundPx,
                 paneWidthPx,
                 paneHeightPx,
                 cellWidthPx,
@@ -1396,36 +1584,48 @@ fun WidgetResizeOverlay(
 
                         when (hitEdge) {
                             ResizeEdge.TOP -> {
-                                val nextTop = (baseTop + dy).coerceIn(0f, (baseBottom - minHeightPx).coerceAtLeast(0f))
+                                val maxAllowedTopRows = ((rawBottomEdge - minTopRawEdge) / cellHeightPx)
+                                    .roundToInt()
+                                    .coerceIn(minRows, safeMaxRows)
+                                val nextTop = (baseTop + dy).coerceIn(minTopBoundPx, (baseBottom - minHeightPx).coerceAtLeast(minTopBoundPx))
                                 liveTop = nextTop
-                                val snapped = ((baseBottom - nextTop) / cellHeightPx).roundToInt().coerceIn(minRows, safeMaxRows)
+                                val snapped = ((baseBottom - nextTop) / cellHeightPx).roundToInt().coerceIn(minRows, maxAllowedTopRows)
                                 if (snapped != previewRows) {
                                     previewRows = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                             ResizeEdge.BOTTOM -> {
-                                val nextBottom = (baseBottom + dy).coerceIn((baseTop + minHeightPx).coerceAtMost(paneHeightPx), paneHeightPx)
+                                val maxAllowedBottomRows = ((maxBottomRawEdge - rawTopEdge) / cellHeightPx)
+                                    .roundToInt()
+                                    .coerceIn(minRows, safeMaxRows)
+                                val nextBottom = (baseBottom + dy).coerceIn((baseTop + minHeightPx).coerceAtMost(maxBottomBoundPx), maxBottomBoundPx)
                                 liveBottom = nextBottom
-                                val snapped = ((nextBottom - baseTop) / cellHeightPx).roundToInt().coerceIn(minRows, safeMaxRows)
+                                val snapped = ((nextBottom - baseTop) / cellHeightPx).roundToInt().coerceIn(minRows, maxAllowedBottomRows)
                                 if (snapped != previewRows) {
                                     previewRows = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                             ResizeEdge.LEFT -> {
-                                val nextLeft = (baseLeft + dx).coerceIn(0f, (baseRight - minWidthPx).coerceAtLeast(0f))
+                                val maxAllowedLeftCols = ((rawRightEdge - minLeftRawEdge) / cellWidthPx)
+                                    .roundToInt()
+                                    .coerceIn(minCols, safeMaxCols)
+                                val nextLeft = (baseLeft + dx).coerceIn(minLeftBoundPx, (baseRight - minWidthPx).coerceAtLeast(minLeftBoundPx))
                                 liveLeft = nextLeft
-                                val snapped = ((baseRight - nextLeft) / cellWidthPx).roundToInt().coerceIn(minCols, safeMaxCols)
+                                val snapped = ((baseRight - nextLeft) / cellWidthPx).roundToInt().coerceIn(minCols, maxAllowedLeftCols)
                                 if (snapped != previewCols) {
                                     previewCols = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                             ResizeEdge.RIGHT -> {
-                                val nextRight = (baseRight + dx).coerceIn((baseLeft + minWidthPx).coerceAtMost(paneWidthPx), paneWidthPx)
+                                val maxAllowedRightCols = ((maxRightRawEdge - rawLeftEdge) / cellWidthPx)
+                                    .roundToInt()
+                                    .coerceIn(minCols, safeMaxCols)
+                                val nextRight = (baseRight + dx).coerceIn((baseLeft + minWidthPx).coerceAtMost(maxRightBoundPx), maxRightBoundPx)
                                 liveRight = nextRight
-                                val snapped = ((nextRight - baseLeft) / cellWidthPx).roundToInt().coerceIn(minCols, safeMaxCols)
+                                val snapped = ((nextRight - baseLeft) / cellWidthPx).roundToInt().coerceIn(minCols, maxAllowedRightCols)
                                 if (snapped != previewCols) {
                                     previewCols = snapped
                                     if (latestHaptics) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1444,18 +1644,18 @@ fun WidgetResizeOverlay(
                     val maxOffX = (paneWidthPx - finalWidthPx).coerceAtLeast(0f)
                     val maxOffY = (paneHeightPx - finalHeightPx).coerceAtLeast(0f)
 
-                    val rawNewOffX = when (hitEdge) {
-                        ResizeEdge.LEFT -> if (maxOffX > 1f) ((liveLeft - padPx) / maxOffX).coerceIn(0f, 1f) else 0f
-                        else -> entry.offsetXFraction
+                    // Always anchor the opposite edge accurately so resizing BOTTOM never shifts TOP
+                    // upward into a widget above, and resizing RIGHT never shifts LEFT sideways!
+                    val anchoredLeftPx = when (hitEdge) {
+                        ResizeEdge.LEFT -> (rawRightEdge - finalWidthPx).coerceIn(0f, maxOffX)
+                        else -> rawLeftEdge.coerceIn(0f, maxOffX)
                     }
-                    val rawNewOffY = when (hitEdge) {
-                        ResizeEdge.TOP -> if (maxOffY > 1f) ((liveTop - halfPadPx) / maxOffY).coerceIn(0f, 1f) else 0f
-                        else -> if (entry.offsetYFraction < 0f) {
-                            if (maxOffY > 1f) (widgetOffsetYPx / maxOffY).coerceIn(0f, 1f) else 0f
-                        } else {
-                            entry.offsetYFraction
-                        }
+                    val anchoredTopPx = when (hitEdge) {
+                        ResizeEdge.TOP -> (rawBottomEdge - finalHeightPx).coerceIn(0f, maxOffY)
+                        else -> rawTopEdge.coerceIn(0f, maxOffY)
                     }
+                    val rawNewOffX = if (maxOffX > 1f) (anchoredLeftPx / maxOffX).coerceIn(0f, 1f) else 0f
+                    val rawNewOffY = if (maxOffY > 1f) (anchoredTopPx / maxOffY).coerceIn(0f, 1f) else 0f
                     val (snappedX, snappedY) = HomeReorderLogic.snapWidgetFractionsToGrid(
                         rawXFraction = rawNewOffX,
                         rawYFraction = rawNewOffY,
@@ -1471,14 +1671,14 @@ fun WidgetResizeOverlay(
                             finalCols,
                             finalRows,
                             finalHeightDp,
-                            if (hitEdge == ResizeEdge.LEFT) snappedX else null,
-                            if (hitEdge == ResizeEdge.TOP) snappedY else null,
+                            snappedX,
+                            snappedY,
                         )
                     }
                 }
             },
     ) {
-        // Live Resize Frame + 4 Edge Handle Pills + In-Widget Edit (Pencil) Button
+        // Lawnchair 16-dev crisp white rounded resize frame + 4 circular edge handles + bottom-right pencil button
         Box(
             modifier = Modifier
                 .offset { IntOffset(frameLeft.roundToInt(), frameTop.roundToInt()) }
@@ -1489,10 +1689,15 @@ fun WidgetResizeOverlay(
         ) {
             Surface(
                 shape = shape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(
-                    alpha = if (activeEdge != null) 0.28f else 0.12f,
+                color = if (activeEdge != null) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
+                } else {
+                    Color.Transparent
+                },
+                border = BorderStroke(
+                    width = if (activeEdge != null) 2.5.dp else 2.dp,
+                    color = if (activeEdge != null) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.92f),
                 ),
-                border = BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxSize(),
             ) {}
 
@@ -1500,44 +1705,43 @@ fun WidgetResizeOverlay(
                 WidgetResizeHandle(
                     isVerticalEdge = true,
                     active = activeEdge == ResizeEdge.LEFT,
-                    modifier = Modifier.align(Alignment.CenterStart),
+                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (-7).dp),
                 )
                 WidgetResizeHandle(
                     isVerticalEdge = true,
                     active = activeEdge == ResizeEdge.RIGHT,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 7.dp),
                 )
                 WidgetResizeHandle(
                     isVerticalEdge = false,
                     active = activeEdge == ResizeEdge.TOP,
-                    modifier = Modifier.align(Alignment.TopCenter),
+                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-7).dp),
                 )
                 WidgetResizeHandle(
                     isVerticalEdge = false,
                     active = activeEdge == ResizeEdge.BOTTOM,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 7.dp),
                 )
             }
 
             if (isConfigurable && activeEdge == null) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(14.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
+                        .padding(12.dp)
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onConfigureWidget(entry.appWidgetId) },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Edit widget settings",
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 }
@@ -1716,15 +1920,13 @@ private fun WidgetResizeHandle(
     active: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val diameter = if (active) 20.dp else 15.dp
     Surface(
         shape = CircleShape,
-        color = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+        color = if (active) MaterialTheme.colorScheme.primary else Color.White,
+        border = BorderStroke(1.5.dp, if (active) Color.White else Color.Black.copy(alpha = 0.22f)),
         shadowElevation = if (active) 8.dp else 4.dp,
-        modifier = modifier.size(
-            width = if (isVerticalEdge) (if (active) 14.dp else 10.dp) else (if (active) 44.dp else 36.dp),
-            height = if (isVerticalEdge) (if (active) 44.dp else 36.dp) else (if (active) 14.dp else 10.dp),
-        ),
+        modifier = modifier.size(diameter),
     ) {}
 }
 
@@ -1738,28 +1940,44 @@ fun WidgetPickerSheet(
     onStartDragWidget: (AvailableWidgetItem, Offset) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    initialFilterPackage: String? = null,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     var allGroups by remember(controller) { mutableStateOf(controller.cachedWidgetGroups) }
     var isLoading by remember(controller) { mutableStateOf(allGroups.isEmpty()) }
-    var query by remember { mutableStateOf("") }
-    val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+    var query by remember(initialFilterPackage) { mutableStateOf("") }
+    val expandedMap = remember(initialFilterPackage) {
+        mutableStateMapOf<String, Boolean>().apply {
+            if (!initialFilterPackage.isNullOrBlank()) {
+                this[initialFilterPackage] = true
+            }
+        }
+    }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, initialFilterPackage) {
         if (allGroups.isEmpty()) {
             isLoading = true
         }
         allGroups = controller.loadWidgetGroupsAsync()
         isLoading = false
+        if (!initialFilterPackage.isNullOrBlank()) {
+            expandedMap[initialFilterPackage] = true
+        }
     }
 
-    val filteredGroups = remember(allGroups, query) {
-        if (query.isBlank()) {
+    val filteredGroups = remember(allGroups, query, initialFilterPackage) {
+        val baseGroups = if (!initialFilterPackage.isNullOrBlank() && query.isBlank()) {
+            val matched = allGroups.filter { it.packageName == initialFilterPackage }
+            matched.ifEmpty { allGroups }
+        } else {
             allGroups
+        }
+        if (query.isBlank()) {
+            baseGroups
         } else {
             val q = query.trim().lowercase()
-            allGroups.mapNotNull { group ->
+            baseGroups.mapNotNull { group ->
                 if (group.appLabel.lowercase().contains(q)) {
                     group
                 } else {
@@ -2027,8 +2245,8 @@ fun WidgetPickerSheet(
                                                     Box(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .height(92.dp)
-                                                            .clip(RoundedCornerShape(10.dp))
+                                                            .height(112.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
                                                             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                                                         contentAlignment = Alignment.Center,
                                                     ) {
@@ -2037,8 +2255,8 @@ fun WidgetPickerSheet(
                                                             contentDescription = widget.label,
                                                             contentScale = ContentScale.Fit,
                                                             modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .padding(8.dp),
+                                                                .fillMaxSize()
+                                                                .padding(10.dp),
                                                         )
                                                     }
                                                 }

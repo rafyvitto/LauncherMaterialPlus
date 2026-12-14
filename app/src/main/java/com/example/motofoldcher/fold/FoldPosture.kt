@@ -4,14 +4,20 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,8 +60,23 @@ fun classifyFoldScreen(
     foldingFeatureOrientation: FoldingFeature.Orientation?,
     seenHorizontalClamshell: Boolean = false,
     seenVerticalFoldable: Boolean = false,
+    physicalWidthPx: Int = 0,
+    physicalHeightPx: Int = 0,
 ): FoldClassification {
-    val isWideScreen = screenWidthDp >= 600 && screenHeightDp >= 500
+    val hasPhysicalPanel = physicalWidthPx > 0 && physicalHeightPx > 0
+    val panelAspect = if (hasPhysicalPanel) {
+        minOf(physicalWidthPx, physicalHeightPx).toFloat() / maxOf(physicalWidthPx, physicalHeightPx).toFloat()
+    } else {
+        0f
+    }
+    // Physical panel aspect ratio reliably separates narrow cover/flip displays (~0.40–0.48,
+    // e.g. Z Fold 6 cover 968x2376) from square unfolded inner displays (~0.85, e.g. 1856x2160)
+    // even when custom Developer Options Minimum Width DPI or Samsung Screen Zoom shifts dp bounds!
+    val isWideScreen = if (hasPhysicalPanel) {
+        panelAspect >= 0.60f && minOf(screenWidthDp, screenHeightDp) >= 480
+    } else {
+        screenWidthDp >= 600 && screenHeightDp >= 500
+    }
     val hasLiveFeature = foldingFeatureState != null
     val isDeviceFoldable = isFoldableHardwareAvailable(
         hasHingeFeature = hasFoldableHardware,
@@ -68,8 +89,8 @@ fun classifyFoldScreen(
     val liveHorizontalClamshell = foldingFeatureOrientation == FoldingFeature.Orientation.HORIZONTAL && !isWideScreen
     val isClamshellFlip = !seenVerticalFoldable && (liveHorizontalClamshell || (seenHorizontalClamshell && !isWideScreen))
 
-    // Large two-pane screen ONLY when the window is genuinely wide & tall enough (>= 600x500dp)!
-    // Never treat a 384x880dp (or rotated 880x384dp) Z Flip 5 screen as UNFOLDED_TABLET.
+    // Large two-pane screen ONLY when the display is genuinely unfolded & square/wide enough!
+    // Never treat a 384x880dp Z Flip 5 screen or a custom-DPI Z Fold cover screen as UNFOLDED_TABLET.
     val isLargeScreen = isWideScreen && (
         isDeviceFoldable || foldingFeatureOrientation == FoldingFeature.Orientation.VERTICAL
     )
@@ -145,11 +166,10 @@ data class FoldScreenState(
     val screenWidthDp: Int = 411,
     val screenHeightDp: Int = 891,
 ) {
-    /** True only when the display is genuinely wide & tall enough (>= 600x500dp) for dual-pane layouts. */
+    /** True only when the active display is the unfolded dual-pane inner screen (not cover or clamshell). */
     val isLargeScreen: Boolean
         get() = (posture == Posture.UNFOLDED_TABLET || posture == Posture.HALF_OPENED_TENT) &&
-            screenWidthDp >= 600 &&
-            screenHeightDp >= 500 &&
+            minOf(screenWidthDp, screenHeightDp) >= 480 &&
             !isClamshellFlip
 
     /** True for book-style foldables (Z Fold / Pixel Fold); false for candybar phones and clamshell flips (Z Flip). */
@@ -169,6 +189,26 @@ fun rememberFoldScreenState(): FoldScreenState {
     var foldingFeature by remember { mutableStateOf<FoldingFeature?>(null) }
     var seenHorizontalClamshell by remember { mutableStateOf(false) }
     var seenVerticalFoldable by remember { mutableStateOf(false) }
+    var displayChangeTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(context) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) displayChangeTick++
+            }
+            override fun onDisplayRemoved(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) displayChangeTick++
+            }
+            override fun onDisplayChanged(displayId: Int) {
+                if (displayId == Display.DEFAULT_DISPLAY) displayChangeTick++
+            }
+        }
+        runCatching { dm?.registerDisplayListener(listener, Handler(Looper.getMainLooper())) }
+        onDispose {
+            runCatching { dm?.unregisterDisplayListener(listener) }
+        }
+    }
 
     LaunchedEffect(context) {
         val activity = context as? ComponentActivity ?: return@LaunchedEffect
@@ -188,8 +228,12 @@ fun rememberFoldScreenState(): FoldScreenState {
             }
     }
 
-    val rotation = remember(configuration, context) {
+    val rotation = remember(configuration, context, displayChangeTick) {
         currentDisplayRotation(context)
+    }
+
+    val physicalPanelSize = remember(configuration.screenWidthDp, configuration.screenHeightDp, displayChangeTick, context) {
+        readDefaultDisplayPhysicalSize(context)
     }
 
     return remember(
@@ -200,6 +244,7 @@ fun rememberFoldScreenState(): FoldScreenState {
         rotation,
         seenHorizontalClamshell,
         seenVerticalFoldable,
+        physicalPanelSize,
     ) {
         val classification = classifyFoldScreen(
             screenWidthDp = configuration.screenWidthDp,
@@ -209,6 +254,8 @@ fun rememberFoldScreenState(): FoldScreenState {
             foldingFeatureOrientation = foldingFeature?.orientation,
             seenHorizontalClamshell = seenHorizontalClamshell,
             seenVerticalFoldable = seenVerticalFoldable,
+            physicalWidthPx = physicalPanelSize.first,
+            physicalHeightPx = physicalPanelSize.second,
         )
 
         val uprightMovingLeft = true
@@ -245,4 +292,13 @@ private fun currentDisplayRotation(context: Context): Int {
     val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     @Suppress("DEPRECATION")
     return wm?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+}
+
+private fun readDefaultDisplayPhysicalSize(context: Context): Pair<Int, Int> {
+    val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+    val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: return 0 to 0
+    val mode = runCatching { display.mode }.getOrNull()
+    val w = mode?.physicalWidth ?: 0
+    val h = mode?.physicalHeight ?: 0
+    return if (w > 0 && h > 0) w to h else 0 to 0
 }
