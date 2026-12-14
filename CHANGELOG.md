@@ -2,6 +2,16 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.4.2] - 2026-12-14
+
+Refines home screen widget backdrops so compact non-square widgets (such as Google Clock and Google Weather) and full card widgets (such as Calendar, NPR, and Watchlist) all render inside razor-sharp, tightly fitted analytical Liquid Glass & Material 3 Frosted frames.
+
+### Improvements & Bug Fixes
+- **Tight-Bounds Analytical Widget Glass & Frosted Frames (`WidgetSilhouetteEngine.kt`, `WidgetPickerSheet.kt`)**:
+  - Added ultra-lightweight live visible content-bounds extraction (`WidgetBoundsExtractor` & `WidgetBoundsMath`) that measures each widget's true painted height and width on layout, resize, and `RemoteViews` updates with zero persistent bitmap memory.
+  - Replaced stretched full-cell widget boxes with a 3-layer native-DPI analytical vector frame tightly fitted to each widget's real dimensions plus a clean symmetrical `7dp` translucent glass border cushion (clamped safely within widget spacing), delivering identical crisp corner geometry and specular rims across compact non-square widgets and full card widgets alike.
+- Verified with **33 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.4.1] - 2026-12-14
 
 Fixes global Launcher Design System application across all 4 styles, resolves `.lawnchair` backup widget restoration on fresh non-foldable & Android 17 devices, and removes remaining foldable-only UI options on standard phones.
