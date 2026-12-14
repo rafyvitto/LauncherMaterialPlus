@@ -141,6 +141,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1576,6 +1577,7 @@ fun ExpressiveFoldableHome(
                     onLaunchAppPair = triggerAppPair,
                     isCompactCover = !screenState.isLargeScreen,
                     isUnfoldedFullWidth = screenState.isLargeScreen,
+                    isFoldableDevice = isFoldableDevice,
                     onOpenSearchSettings = openSearchSettings,
                 )
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1788,6 +1790,7 @@ fun ExpressiveFoldableHome(
                         onLaunchAppPair = triggerAppPair,
                         isCompactCover = !screenState.isLargeScreen,
                         isUnfoldedFullWidth = screenState.isLargeScreen,
+                        isFoldableDevice = isFoldableDevice,
                         onOpenSearchSettings = openSearchSettings,
                     )
                 }
@@ -1819,6 +1822,7 @@ fun ExpressiveFoldableHome(
                         onLaunchAppPair = triggerAppPair,
                         isCompactCover = !screenState.isLargeScreen,
                         isUnfoldedFullWidth = screenState.isLargeScreen,
+                        isFoldableDevice = isFoldableDevice,
                         onOpenSearchSettings = openSearchSettings,
                     )
                 }
@@ -2022,12 +2026,14 @@ fun ExpressiveFoldableHome(
             exit = slideOutVertically(targetOffsetY = { it }),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            val widgetSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            val widgetAccent = rememberAccentColors()
+            val widgetSheetCorner = themeSpec.uniformCorner ?: 28.dp
+            val widgetSheetShape = RoundedCornerShape(topStart = widgetSheetCorner, topEnd = widgetSheetCorner)
             ThemedPanel(
                 shape = widgetSheetShape,
                 settings = settings,
-                expressiveColor = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                expressiveColor = if (themeSpec.accentChrome) widgetAccent.sheet else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (themeSpec.accentChrome) widgetAccent.onSheet else MaterialTheme.colorScheme.onSurface,
                 alphaOverride = if (themeSpec.isTranslucent) 0.72f else 0.98f,
                 hazeState = if (themeSpec.isTranslucent) homeHazeState else null,
                 modifier = Modifier

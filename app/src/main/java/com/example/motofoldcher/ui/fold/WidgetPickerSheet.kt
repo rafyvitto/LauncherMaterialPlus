@@ -131,9 +131,11 @@ import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
@@ -945,6 +947,7 @@ fun HostedWidgetCard(
     widgetShowBackground: Boolean = false,
     widgetFrostAlpha: Float = 0.36f,
     widgetFrostSheen: Float = 0.90f,
+    widgetLiquidRefraction: Float = 0.72f,
     onConfigureWidget: (Int) -> Unit = {},
     onStartResize: () -> Unit = {},
     onFinishResize: () -> Unit = {},
@@ -1105,9 +1108,21 @@ fun HostedWidgetCard(
                 // Size directly from unclipped pane width so widgets NEVER squish while swiping pages
                 // and only occupy their own bounds for free screen positioning!
                 val isDarkWidgetSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-                val showFrostedBackdrop = spec.frosted
-                val showAnyBackdrop = widgetShowBackground || showFrostedBackdrop
+                val glassAvailable = LocalGlassAvailable.current
+                val accent = rememberAccentColors()
+                val widgetShape = RoundedCornerShape(spec.uniformCorner ?: widgetCornerRadiusDp.dp)
+                val showLiquidBackdrop = spec.glass && glassAvailable
+                val showFrostedBackdrop = spec.frosted && glassAvailable
+                val showOpaqueFallbackBackdrop = spec.isTranslucent && !glassAvailable
                 val backdropColor = when {
+                    showLiquidBackdrop -> {
+                        val liquidBase = if (isDarkWidgetSurface) {
+                            lerp(Color(0xFF141C2B), MaterialTheme.colorScheme.primary, 0.16f)
+                        } else {
+                            lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.10f)
+                        }
+                        liquidBase.copy(alpha = (widgetFrostAlpha * 0.62f).coerceIn(0.14f, 0.44f))
+                    }
                     showFrostedBackdrop -> {
                         val frostBase = if (isDarkWidgetSurface) {
                             lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
@@ -1116,10 +1131,19 @@ fun HostedWidgetCard(
                         }
                         frostBase.copy(alpha = (widgetFrostAlpha + 0.06f).coerceIn(0.30f, 0.62f))
                     }
-                    widgetShowBackground -> {
-                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (spec.glass) 0.42f else 0.78f)
-                    }
+                    showOpaqueFallbackBackdrop -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    widgetShowBackground && spec.accentChrome -> accent.panel.copy(alpha = 0.88f)
+                    widgetShowBackground && spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    widgetShowBackground -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f)
                     else -> Color.Transparent
+                }
+                val widgetBorder = when {
+                    !isResizing && (isEditMode || isBeingDragged) -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    !isResizing && widgetShowBackground && spec.lite -> BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    else -> null
                 }
                 Box(
                     modifier = Modifier
@@ -1127,27 +1151,24 @@ fun HostedWidgetCard(
                         .height(innerHeightDp.dp),
                 ) {
                     Surface(
-                        shape = shape,
+                        shape = widgetShape,
                         color = backdropColor,
-                        border = if (!isResizing && (isEditMode || isBeingDragged)) {
-                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                        } else {
-                            null
-                        },
+                        shadowElevation = if (widgetShowBackground && spec.shadows) 4.dp else 0.dp,
+                        border = widgetBorder,
                         modifier = Modifier
                             .fillMaxSize()
                             .alpha(if (isBeingDragged) 0.28f else 1f)
-                            .clip(shape)
+                            .clip(widgetShape)
                             .liquidGlassLensRim(
-                                shape = shape,
-                                enabled = showAnyBackdrop && spec.glass && !isResizing,
+                                shape = widgetShape,
+                                enabled = showLiquidBackdrop && !isResizing,
                                 dark = isDarkWidgetSurface,
-                                specStrength = widgetFrostSheen * 0.85f,
-                                dispersion = 0.72f,
-                                rimAlpha = 0.2f,
+                                specStrength = (widgetFrostSheen * 1.05f).coerceIn(0f, 1.5f),
+                                dispersion = widgetLiquidRefraction,
+                                rimAlpha = 0.26f,
                             )
                             .frostedVeil(
-                                shape = shape,
+                                shape = widgetShape,
                                 enabled = showFrostedBackdrop && !isResizing,
                                 dark = isDarkWidgetSurface,
                                 sheenStrength = widgetFrostSheen,

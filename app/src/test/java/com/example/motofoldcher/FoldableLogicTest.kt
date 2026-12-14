@@ -47,6 +47,8 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
+import com.rafyvitto.MotoFoldcher.fold.WidgetProviderCandidate
+import com.rafyvitto.MotoFoldcher.fold.WidgetProviderMatcher
 import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
 import com.rafyvitto.MotoFoldcher.taskbar.TaskbarRecentsResolver
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
@@ -56,6 +58,7 @@ import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -999,6 +1002,38 @@ class FoldableLogicTest {
                 isKeyguardLocked = false,
             ),
         )
+        // Non-foldable phones show taskbar across apps even when outer-screen toggle is OFF and screen is normal size
+        assertTrue(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = false,
+                isLargeScreen = false,
+                isKeyguardLocked = false,
+                isFoldableDevice = false,
+            ),
+        )
+        // Non-foldable phones still hide taskbar on Home screen and Lock Screen
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = true,
+                enableOnOuterScreen = false,
+                isLargeScreen = false,
+                isKeyguardLocked = false,
+                isFoldableDevice = false,
+            ),
+        )
+        assertFalse(
+            TaskbarRecentsResolver.shouldShowTaskbarOverlay(
+                enabled = true,
+                isLauncherForeground = false,
+                enableOnOuterScreen = false,
+                isLargeScreen = false,
+                isKeyguardLocked = true,
+                isFoldableDevice = false,
+            ),
+        )
 
         // Physical panel classifier distinguishes Fold 6 outer cover (968x2376) from inner (1856x2160)
         // even if custom Developer Options DPI inflates widthDp on the outer screen!
@@ -1304,6 +1339,36 @@ class FoldableLogicTest {
         val switchedToFrosted = switchedToLiquid.withLauncherStyle(LauncherStyle.FROSTED_GLASS)
         assertEquals(LauncherStyle.FROSTED_GLASS, switchedToFrosted.launcherStyle)
         assertEquals(SearchBarLook.FROSTED_GLASS, switchedToFrosted.searchBarLook)
+        assertEquals(SurfaceStyleOption.MATCH_THEME, switchedToFrosted.dockSurfaceStyle)
+        assertEquals(SurfaceTintOption.THEME_SURFACE, switchedToFrosted.dockBackgroundColor)
+        assertEquals(SurfaceStyleOption.MATCH_THEME, switchedToFrosted.drawerSurfaceStyle)
+        assertEquals(SurfaceTintOption.THEME_SURFACE, switchedToFrosted.drawerBackgroundColor)
+
+        val switchedToExpressive = switchedToFrosted
+            .copy(
+                dockBackgroundColor = SurfaceTintOption.NAVY,
+                drawerBackgroundColor = SurfaceTintOption.CHARCOAL,
+                searchBarLook = SearchBarLook.DEFAULT_GOOGLE,
+                showDockBackground = false,
+            )
+            .withLauncherStyle(LauncherStyle.EXPRESSIVE)
+        assertEquals(LauncherStyle.EXPRESSIVE, switchedToExpressive.launcherStyle)
+        assertEquals(SearchBarLook.MATERIAL_YOU, switchedToExpressive.searchBarLook)
+        assertEquals(SearchBarCornerStyle.PILL, switchedToExpressive.searchBarCornerStyle)
+        assertTrue(switchedToExpressive.showDockBackground)
+        assertEquals(SurfaceStyleOption.MATCH_THEME, switchedToExpressive.dockSurfaceStyle)
+        assertEquals(SurfaceTintOption.THEME_SURFACE, switchedToExpressive.dockBackgroundColor)
+        assertEquals(SurfaceStyleOption.MATCH_THEME, switchedToExpressive.drawerSurfaceStyle)
+        assertEquals(SurfaceTintOption.THEME_SURFACE, switchedToExpressive.drawerBackgroundColor)
+        assertTrue(switchedToExpressive.drawerBackgroundAlpha >= 0.90f)
+
+        val switchedToLite = switchedToExpressive.withLauncherStyle(LauncherStyle.LITE)
+        assertEquals(LauncherStyle.LITE, switchedToLite.launcherStyle)
+        assertEquals(SearchBarLook.MATERIAL_YOU, switchedToLite.searchBarLook)
+        assertEquals(SearchBarCornerStyle.ROUNDED, switchedToLite.searchBarCornerStyle)
+        assertTrue(switchedToLite.showDockBackground)
+        assertTrue(switchedToLite.dockBackgroundAlpha >= 0.95f)
+        assertTrue(switchedToLite.drawerBackgroundAlpha >= 0.95f)
 
         val customGlass = LauncherSettings(
             launcherStyle = LauncherStyle.LIQUID_GLASS,
@@ -1327,5 +1392,89 @@ class FoldableLogicTest {
         assertFalse(restored.liquidSensorLighting)
         assertEquals(0.90f, restored.liquidRefractionStrength, 0.01f)
         assertTrue(restored.frostedReduceTransparency)
+    }
+
+    @Test
+    fun widgetProviderMatcher_resolvesAcrossDevicesAndNormalizesNonFoldableRestores() {
+        val installed = listOf(
+            WidgetProviderCandidate(
+                packageName = "com.google.android.googlequicksearchbox",
+                className = "com.google.android.apps.gsa.staticplugins.searchwidget.SearchWidgetProvider",
+                label = "Search",
+            ),
+            WidgetProviderCandidate(
+                packageName = "com.google.android.deskclock",
+                className = "com.android.alarmclock.DigitalAppWidgetProvider",
+                label = "Digital Clock",
+            ),
+            WidgetProviderCandidate(
+                packageName = "com.spotify.music",
+                className = "com.spotify.mobile.android.spotlets.widget.SpotifyWidgetV2",
+                label = "Spotify",
+            ),
+        )
+
+        // Tier 1: exact short-form component name expansion
+        val exact = WidgetProviderMatcher.matchProvider(
+            desiredProvider = "com.google.android.googlequicksearchbox/com.google.android.apps.gsa.staticplugins.searchwidget.SearchWidgetProvider",
+            desiredLabel = "Search",
+            candidates = installed,
+        )
+        assertEquals("com.google.android.googlequicksearchbox", exact?.packageName)
+
+        // Tier 2: refactored subpackage with same simple class name
+        val refactored = WidgetProviderMatcher.matchProvider(
+            desiredProvider = "com.google.android.deskclock/.legacy.DigitalAppWidgetProvider",
+            desiredLabel = "Clock",
+            candidates = installed,
+        )
+        assertEquals("com.android.alarmclock.DigitalAppWidgetProvider", refactored?.className)
+
+        // Tier 3: same package renamed class with single widget provider
+        val renamedSingle = WidgetProviderMatcher.matchProvider(
+            desiredProvider = "com.spotify.music/.OldSpotifyWidget",
+            desiredLabel = "Spotify",
+            candidates = installed,
+        )
+        assertEquals("com.spotify.mobile.android.spotlets.widget.SpotifyWidgetV2", renamedSingle?.className)
+
+        // Uninstalled app returns null cleanly
+        assertNull(
+            WidgetProviderMatcher.matchProvider(
+                desiredProvider = "com.uninstalled.app/.Widget",
+                desiredLabel = "Missing",
+                candidates = installed,
+            ),
+        )
+
+        // Restoring a Fold 6 backup with unfolded-only widgets/folders onto a non-foldable phone
+        // (Galaxy S20 / OnePlus 13R) promotes them to isUnfolded = false so they render on Home!
+        val unfoldedOnlyWidgets = listOf(
+            PinnedWidgetEntry(1, "com.spotify.music/.SpotifyWidgetV2", "Spotify", isUnfolded = true),
+            PinnedWidgetEntry(2, "com.google.android.deskclock/.DigitalAppWidgetProvider", "Clock", isUnfolded = true),
+        )
+        val normalizedOnCandybar = WidgetProviderMatcher.normalizeWidgetsForDevice(
+            widgets = unfoldedOnlyWidgets,
+            isFoldable = false,
+        )
+        assertEquals(2, normalizedOnCandybar.size)
+        assertTrue(normalizedOnCandybar.all { !it.isUnfolded })
+
+        // On a foldable device, isUnfolded flags are preserved intact
+        val preservedOnFoldable = WidgetProviderMatcher.normalizeWidgetsForDevice(
+            widgets = unfoldedOnlyWidgets,
+            isFoldable = true,
+        )
+        assertTrue(preservedOnFoldable.all { it.isUnfolded })
+
+        val unfoldedOnlyFolders = listOf(
+            HomeFolderEntry("f1", "Media", pageIndex = 0, packages = listOf("com.spotify.music"), isUnfolded = true),
+        )
+        val normalizedFolders = WidgetProviderMatcher.normalizeFoldersForDevice(
+            folders = unfoldedOnlyFolders,
+            isFoldable = false,
+        )
+        assertEquals(1, normalizedFolders.size)
+        assertFalse(normalizedFolders.first().isUnfolded)
     }
 }

@@ -112,6 +112,7 @@ import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.TaskbarDisplayMode
+import com.rafyvitto.MotoFoldcher.fold.detectFoldableHardware
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.FastAppIconTile
@@ -120,6 +121,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -373,6 +375,8 @@ class TaskbarOverlayHost(
             ) { settings, fgAndLock, displayInfo, isButtonNav ->
                 val (motoForeground, anyHomeForeground, locked) = fgAndLock
                 val onHomeScreen = motoForeground || anyHomeForeground
+                val isFoldableDevice = LauncherForegroundTracker.detectedFoldableHardware.value ||
+                    detectFoldableHardware(hostContext)
                 val visible = TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                     enabled = settings.taskbarEnabled,
                     isLauncherForeground = onHomeScreen,
@@ -380,10 +384,16 @@ class TaskbarOverlayHost(
                     isLargeScreen = displayInfo.isLargeUnfoldedScreen,
                     isKeyguardLocked = locked,
                     showOnInnerHomeScreen = settings.taskbarShowOnInnerHomeScreen,
+                    isFoldableDevice = isFoldableDevice,
                 )
-                Triple(settings, Triple(visible, motoForeground, locked), isButtonNav to displayInfo.isLargeUnfoldedScreen)
-            }.collect { (settings, visState, navAndLarge) ->
+                Triple(
+                    settings,
+                    Triple(visible, motoForeground, locked),
+                    Triple(isButtonNav, displayInfo.isLargeUnfoldedScreen, isFoldableDevice),
+                )
+            }.collect { (settings, visState, navAndFold) ->
                 val (visible, motoForeground, locked) = visState
+                val (isButtonNav, isLargeUnfoldedScreen, isFoldableDevice) = navAndFold
                 val wasVisible = isBarVisibleFlow.value
                 val modeChanged = lastDisplayMode != null && lastDisplayMode != settings.taskbarDisplayMode
                 lastDisplayMode = settings.taskbarDisplayMode
@@ -392,7 +402,7 @@ class TaskbarOverlayHost(
                     val immediateHide = !settings.taskbarEnabled ||
                         locked ||
                         motoForeground ||
-                        !navAndLarge.second // Folding closed or lock screen hides immediately!
+                        (isFoldableDevice && !isLargeUnfoldedScreen) // Folding closed or lock screen hides immediately!
                     pendingHideJob?.cancel()
                     if (immediateHide) {
                         applyHiddenState(settings)
@@ -418,8 +428,7 @@ class TaskbarOverlayHost(
                     if (!wasVisible || modeChanged) {
                         isExpandedFlow.value = settings.taskbarDisplayMode == TaskbarDisplayMode.ALWAYS_VISIBLE
                     }
-                    val (isButtonNav, isLarge) = navAndLarge
-                    val dockInButtonBar = isButtonNav && isLarge
+                    val dockInButtonBar = isButtonNav && isLargeUnfoldedScreen
                     if (barComposeView != null && lastBarDockedInButtonBar != null && lastBarDockedInButtonBar != dockInButtonBar) {
                         detachBarWindow()
                     }
@@ -838,13 +847,17 @@ private fun PersistentTaskbarPillHost(
     } else {
         (displayInfo.widthDp * 0.94f).coerceIn(260f, 640f).dp
     }
+    val accent = rememberAccentColors()
     val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val pillShape = RoundedCornerShape(if (dockedInButtonBar) 20.dp else if (spec.isTranslucent) 28.dp else 24.dp)
+    val pillCorner = spec.uniformCorner ?: if (dockedInButtonBar) 20.dp else if (spec.isTranslucent) 28.dp else 24.dp
+    val pillShape = RoundedCornerShape(pillCorner)
     val pillColor = when {
+        spec.glass -> (if (darkSurface) Color(0xFF141C2B) else Color(0xFFFFFFFF))
+            .copy(alpha = (settings.glassOpacity * 0.78f + 0.14f).coerceIn(0.28f, 0.62f))
         spec.frosted -> (if (darkSurface) Color(0xFF282E3A) else Color(0xFFF2F5FB))
             .copy(alpha = (settings.glassOpacity + 0.24f).coerceIn(0.46f, 0.86f))
-        spec.glass -> MaterialTheme.colorScheme.surfaceContainerHigh
-            .copy(alpha = (settings.glassOpacity + 0.44f).coerceIn(0.72f, 0.94f))
+        spec.accentChrome -> accent.panel.copy(alpha = 0.96f)
+        spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
     }
 
@@ -908,11 +921,15 @@ private fun PersistentTaskbarPillHost(
             Surface(
                 shape = pillShape,
                 color = pillColor,
-                tonalElevation = if (dockedInButtonBar) 4.dp else 8.dp,
-                shadowElevation = if (dockedInButtonBar) 6.dp else 12.dp,
-                border = if (spec.frosted) null else BorderStroke(
+                tonalElevation = if (spec.lite) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
+                shadowElevation = if (spec.lite) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
+                border = if (spec.isTranslucent) null else BorderStroke(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.48f else 0.32f),
+                    color = if (spec.accentChrome) {
+                        accent.onPanel.copy(alpha = 0.18f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    },
                 ),
                 modifier = Modifier
                     .padding(
@@ -925,9 +942,9 @@ private fun PersistentTaskbarPillHost(
                         shape = pillShape,
                         enabled = spec.glass,
                         dark = darkSurface,
-                        specStrength = settings.glassHighlightStrength * 0.82f,
+                        specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
                         dispersion = settings.liquidRefractionStrength,
-                        rimAlpha = 0.28f,
+                        rimAlpha = 0.30f,
                     )
                     .frostedVeil(pillShape, enabled = spec.frosted, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
                     .pointerInput(collapseThresholdPx) {
@@ -1099,17 +1116,27 @@ private fun FloatingAppDrawerOverlay(
     }
 
     val columns = if (isLargeScreen) settings.drawerExpandedColumns.coerceIn(5, 7) else 4
-    val cardShape = RoundedCornerShape(if (spec.glass) 30.dp else 26.dp)
+    val accent = rememberAccentColors()
+    val cardShape = RoundedCornerShape(spec.uniformCorner ?: if (spec.glass) 30.dp else 26.dp)
+    val defaultDrawerFallback = when {
+        spec.accentChrome -> accent.sheet
+        spec.lite -> MaterialTheme.colorScheme.surface
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
     val drawerBaseColor = resolveCustomSurfaceColor(
         tint = settings.drawerBackgroundColor,
-        fallback = MaterialTheme.colorScheme.surfaceContainer,
+        fallback = defaultDrawerFallback,
     )
     val drawerAlpha = when (settings.drawerSurfaceStyle) {
         SurfaceStyleOption.SOLID -> settings.drawerBackgroundAlpha.coerceIn(0.75f, 1f)
         SurfaceStyleOption.LIQUID_GLASS -> (settings.drawerBackgroundAlpha * 0.72f).coerceIn(0.20f, 0.78f)
         SurfaceStyleOption.FROSTED_GLASS -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.96f)
         SurfaceStyleOption.TRANSPARENT -> 0.28f
-        SurfaceStyleOption.MATCH_THEME -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.98f)
+        SurfaceStyleOption.MATCH_THEME -> when {
+            spec.lite -> 0.98f
+            spec.glass -> (settings.drawerBackgroundAlpha * 0.72f).coerceIn(0.22f, 0.72f)
+            else -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.98f)
+        }
     }
     val cardBg = drawerBaseColor.copy(alpha = drawerAlpha)
     // Explicitly compute high-contrast label/icon color instead of relying on M3's contentColorFor(),
@@ -1133,16 +1160,24 @@ private fun FloatingAppDrawerOverlay(
             .padding(horizontal = if (isLargeScreen) 32.dp else 14.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
+        val useFloatingDrawerLiquid = (spec.glass && settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME) ||
+            settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS
+        val useFloatingDrawerFrosted = (spec.frosted && settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME) ||
+            settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
         Surface(
             shape = cardShape,
             color = cardBg,
             contentColor = drawerContentColor,
-            tonalElevation = 10.dp,
-            shadowElevation = 18.dp,
-            border = BorderStroke(
-                1.dp,
-                drawerContentColor.copy(alpha = if (spec.glass) 0.22f else 0.14f),
-            ),
+            tonalElevation = if (spec.lite) 0.dp else 10.dp,
+            shadowElevation = if (spec.lite) 0.dp else 18.dp,
+            border = if (useFloatingDrawerLiquid || useFloatingDrawerFrosted) {
+                null
+            } else {
+                BorderStroke(
+                    1.dp,
+                    drawerContentColor.copy(alpha = 0.16f),
+                )
+            },
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
@@ -1150,16 +1185,15 @@ private fun FloatingAppDrawerOverlay(
                 .clip(cardShape)
                 .liquidGlassLensRim(
                     shape = cardShape,
-                    enabled = spec.glass || settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS,
+                    enabled = useFloatingDrawerLiquid,
                     dark = !isLightDrawerSurface,
-                    specStrength = settings.glassHighlightStrength * 0.85f,
+                    specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
                     dispersion = settings.liquidRefractionStrength,
-                    rimAlpha = 0.24f,
+                    rimAlpha = 0.28f,
                 )
                 .frostedVeil(
                     shape = cardShape,
-                    enabled = (spec.frosted && settings.drawerSurfaceStyle != SurfaceStyleOption.LIQUID_GLASS) ||
-                        settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS,
+                    enabled = useFloatingDrawerFrosted,
                     dark = !isLightDrawerSurface,
                     sheenStrength = settings.glassHighlightStrength,
                 )

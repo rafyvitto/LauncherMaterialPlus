@@ -980,34 +980,42 @@ data class LauncherSettings(
 
     /**
      * Switches the global [launcherStyle] design system and resets sticky per-surface overrides
-     * (Dock, App Drawer, Google Search Bar) so the entire launcher immediately reflects the newly
-     * chosen design system while still allowing per-component customization afterwards.
+     * (Dock, App Drawer, Google Search Bar, background tints & opacities) so the entire launcher
+     * immediately reflects the newly chosen design system globally, while still allowing
+     * per-component customization afterwards.
      */
     fun withLauncherStyle(newStyle: LauncherStyle): LauncherSettings {
         val nextSearchLook = when (newStyle) {
             LauncherStyle.LIQUID_GLASS -> SearchBarLook.LIQUID_GLASS
             LauncherStyle.FROSTED_GLASS -> SearchBarLook.FROSTED_GLASS
-            LauncherStyle.EXPRESSIVE, LauncherStyle.LITE -> {
-                if (searchBarLook == SearchBarLook.LIQUID_GLASS || searchBarLook == SearchBarLook.FROSTED_GLASS) {
-                    SearchBarLook.MATERIAL_YOU
-                } else {
-                    searchBarLook
-                }
-            }
+            LauncherStyle.EXPRESSIVE, LauncherStyle.LITE -> SearchBarLook.MATERIAL_YOU
         }
         val nextSearchCorner = when (newStyle) {
             LauncherStyle.LIQUID_GLASS -> SearchBarCornerStyle.GLASS
-            else -> if (searchBarCornerStyle == SearchBarCornerStyle.GLASS) SearchBarCornerStyle.PILL else searchBarCornerStyle
+            LauncherStyle.FROSTED_GLASS, LauncherStyle.EXPRESSIVE -> SearchBarCornerStyle.PILL
+            LauncherStyle.LITE -> SearchBarCornerStyle.ROUNDED
+        }
+        val nextDockAlpha = when (newStyle) {
+            LauncherStyle.LIQUID_GLASS -> 0.36f
+            LauncherStyle.FROSTED_GLASS -> 0.54f
+            LauncherStyle.EXPRESSIVE -> 0.94f
+            LauncherStyle.LITE -> 0.98f
+        }
+        val nextDrawerAlpha = when (newStyle) {
+            LauncherStyle.LIQUID_GLASS -> 0.42f
+            LauncherStyle.FROSTED_GLASS -> 0.52f
+            LauncherStyle.EXPRESSIVE -> 0.94f
+            LauncherStyle.LITE -> 0.98f
         }
         return copy(
             launcherStyle = newStyle,
             dockSurfaceStyle = SurfaceStyleOption.MATCH_THEME,
-            showDockBackground = if (newStyle == LauncherStyle.LIQUID_GLASS || newStyle == LauncherStyle.FROSTED_GLASS) {
-                true
-            } else {
-                showDockBackground
-            },
+            dockBackgroundColor = SurfaceTintOption.THEME_SURFACE,
+            dockBackgroundAlpha = nextDockAlpha,
+            showDockBackground = true,
             drawerSurfaceStyle = SurfaceStyleOption.MATCH_THEME,
+            drawerBackgroundColor = SurfaceTintOption.THEME_SURFACE,
+            drawerBackgroundAlpha = nextDrawerAlpha,
             searchBarLook = nextSearchLook,
             searchBarCornerStyle = nextSearchCorner,
         )
