@@ -1106,6 +1106,7 @@ private fun FloatingAppDrawerOverlay(
     )
     val drawerAlpha = when (settings.drawerSurfaceStyle) {
         SurfaceStyleOption.SOLID -> settings.drawerBackgroundAlpha.coerceIn(0.75f, 1f)
+        SurfaceStyleOption.LIQUID_GLASS -> (settings.drawerBackgroundAlpha * 0.72f).coerceIn(0.20f, 0.78f)
         SurfaceStyleOption.FROSTED_GLASS -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.96f)
         SurfaceStyleOption.TRANSPARENT -> 0.28f
         SurfaceStyleOption.MATCH_THEME -> settings.drawerBackgroundAlpha.coerceIn(0.15f, 0.98f)
@@ -1149,15 +1150,16 @@ private fun FloatingAppDrawerOverlay(
                 .clip(cardShape)
                 .liquidGlassLensRim(
                     shape = cardShape,
-                    enabled = spec.glass,
+                    enabled = spec.glass || settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS,
                     dark = !isLightDrawerSurface,
-                    specStrength = settings.glassHighlightStrength * 0.78f,
+                    specStrength = settings.glassHighlightStrength * 0.85f,
                     dispersion = settings.liquidRefractionStrength,
                     rimAlpha = 0.24f,
                 )
                 .frostedVeil(
                     shape = cardShape,
-                    enabled = spec.frosted,
+                    enabled = (spec.frosted && settings.drawerSurfaceStyle != SurfaceStyleOption.LIQUID_GLASS) ||
+                        settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS,
                     dark = !isLightDrawerSurface,
                     sheenStrength = settings.glassHighlightStrength,
                 )

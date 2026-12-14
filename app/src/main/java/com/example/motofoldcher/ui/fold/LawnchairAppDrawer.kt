@@ -270,11 +270,17 @@ fun LawnchairAppDrawer(
     }
 
     val isDarkDrawerSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val useWidgetCardFrost = (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME &&
-        settings.drawerBackgroundColor == SurfaceTintOption.THEME_SURFACE &&
-        spec.frosted) || settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
+    val useDrawerLiquidGlass = settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
+        (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && spec.glass)
+    val useWidgetCardFrost = settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
+        (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && spec.frosted)
 
     val defaultThemeSheetBase = when {
+        useDrawerLiquidGlass -> if (isDarkDrawerSurface) {
+            lerp(Color(0xFF141820), MaterialTheme.colorScheme.primary, 0.08f)
+        } else {
+            lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
+        }
         useWidgetCardFrost -> if (isDarkDrawerSurface) {
             lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
         } else {
@@ -286,23 +292,25 @@ fun LawnchairAppDrawer(
     val homeHazeState = LocalHomeHazeState.current
     val glassAvailable = LocalGlassAvailable.current
     val drawerGridHazeState = rememberHazeState()
-    val useLiveHazeOnDrawer = glassAvailable && (useWidgetCardFrost || spec.glass)
+    val useLiveHazeOnDrawer = glassAvailable && (useWidgetCardFrost || useDrawerLiquidGlass)
 
     val drawerBaseColor = resolveCustomSurfaceColor(
         tint = settings.drawerBackgroundColor,
         fallback = defaultThemeSheetBase,
     )
     val drawerAlpha = settings.drawerBackgroundAlpha.coerceIn(0.05f, 1f)
-    val effectiveDrawerAlpha = if (!glassAvailable && (useWidgetCardFrost || spec.glass)) {
+    val effectiveDrawerAlpha = if (!glassAvailable && (useWidgetCardFrost || useDrawerLiquidGlass)) {
         drawerAlpha.coerceAtLeast(0.92f)
     } else if (useLiveHazeOnDrawer && homeHazeState != null) {
-        (drawerAlpha * 0.72f).coerceIn(0.08f, 0.86f)
+        // Keep Surface fill very light when live Haze 2 renders the real blurred/refracted backdrop!
+        (drawerAlpha * 0.24f).coerceIn(0.04f, 0.34f)
     } else {
         drawerAlpha
     }
     val sheetColor = when (settings.drawerSurfaceStyle) {
         SurfaceStyleOption.MATCH_THEME -> drawerBaseColor.copy(alpha = effectiveDrawerAlpha)
         SurfaceStyleOption.SOLID -> drawerBaseColor.copy(alpha = drawerAlpha.coerceAtLeast(0.75f))
+        SurfaceStyleOption.LIQUID_GLASS -> drawerBaseColor.copy(alpha = effectiveDrawerAlpha)
         SurfaceStyleOption.FROSTED_GLASS -> drawerBaseColor.copy(alpha = effectiveDrawerAlpha)
         SurfaceStyleOption.TRANSPARENT -> drawerBaseColor.copy(alpha = 0.08f)
     }
@@ -310,7 +318,7 @@ fun LawnchairAppDrawer(
         settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT -> Color.White
         drawerAlpha < 0.40f && !isDarkDrawerSurface -> Color.White
         settings.drawerBackgroundColor != SurfaceTintOption.THEME_SURFACE -> contentColorForSurface(drawerBaseColor)
-        useWidgetCardFrost || spec.glass -> if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
+        useWidgetCardFrost || useDrawerLiquidGlass -> if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
         else -> MaterialTheme.colorScheme.onSurface
     }
     val handleColor = if (isDarkDrawerSurface || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT) {
@@ -322,9 +330,10 @@ fun LawnchairAppDrawer(
     // Transparent floating capsule search bar with real-time Haze 2 frosted blur or Liquid Glass
     // refraction over the scrolling app grid right beneath it!
     val searchPillBg = when {
-        !glassAvailable && spec.isTranslucent -> MaterialTheme.colorScheme.surfaceContainerHighest
-        isDarkDrawerSurface -> Color(0xFF202226).copy(alpha = if (useLiveHazeOnDrawer) 0.28f else 0.42f)
-        else -> Color.White.copy(alpha = if (useLiveHazeOnDrawer) 0.26f else 0.38f)
+        !glassAvailable && (useDrawerLiquidGlass || useWidgetCardFrost) -> MaterialTheme.colorScheme.surfaceContainerHighest
+        useLiveHazeOnDrawer -> Color.Transparent
+        isDarkDrawerSurface -> Color(0xFF202226).copy(alpha = 0.42f)
+        else -> Color.White.copy(alpha = 0.38f)
     }
     val searchIconTint = if (isDarkDrawerSurface) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
@@ -338,7 +347,7 @@ fun LawnchairAppDrawer(
             shape = CircleShape,
             color = searchPillBg,
             contentColor = searchTextTint,
-            border = if (spec.glass && glassAvailable) {
+            border = if (useDrawerLiquidGlass && glassAvailable) {
                 null
             } else {
                 BorderStroke(
@@ -355,24 +364,24 @@ fun LawnchairAppDrawer(
                     enabled = useWidgetCardFrost && glassAvailable,
                     blurStrength = (settings.glassBlurStrength * 0.72f).coerceIn(0.2f, 0.85f),
                     tintColor = if (isDarkDrawerSurface) Color(0xFF222630) else Color.White,
-                    tintAlpha = 0.18f,
+                    tintAlpha = 0.22f,
                     noiseFactor = 0.06f,
                 )
                 .liquidGlassHazeBackdrop(
                     hazeState = drawerGridHazeState,
                     shape = CircleShape,
-                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    enabled = useDrawerLiquidGlass && glassAvailable,
                     blurStrength = (settings.glassBlurStrength * 0.60f).coerceIn(0.2f, 0.8f),
                     refractionStrength = settings.liquidRefractionStrength,
                     specularStrength = settings.glassHighlightStrength,
                     containerColor = if (isDarkDrawerSurface) Color(0xFF1A1E28) else Color(0xFFF6F8FC),
-                    tintAlpha = 0.12f,
+                    tintAlpha = 0.16f,
                 )
                 .liquidGlassLensRim(
                     shape = CircleShape,
-                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    enabled = useDrawerLiquidGlass && glassAvailable,
                     dark = isDarkDrawerSurface,
-                    specStrength = settings.glassHighlightStrength * 0.85f,
+                    specStrength = settings.glassHighlightStrength * 0.92f,
                     dispersion = settings.liquidRefractionStrength,
                 ),
         ) {
@@ -539,18 +548,18 @@ fun LawnchairAppDrawer(
                     enabled = useWidgetCardFrost && glassAvailable,
                     blurStrength = settings.glassBlurStrength,
                     tintColor = drawerBaseColor,
-                    tintAlpha = (drawerAlpha * 0.42f).coerceIn(0.10f, 0.52f),
+                    tintAlpha = (drawerAlpha * 0.56f).coerceIn(0.10f, 0.62f),
                     noiseFactor = 0.08f,
                 )
                 .liquidGlassHazeBackdrop(
                     hazeState = homeHazeState,
                     shape = drawerSheetShape,
-                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    enabled = useDrawerLiquidGlass && glassAvailable,
                     blurStrength = settings.glassBlurStrength,
                     refractionStrength = settings.liquidRefractionStrength,
-                    specularStrength = settings.glassHighlightStrength * 0.72f,
+                    specularStrength = settings.glassHighlightStrength * 0.85f,
                     containerColor = drawerBaseColor,
-                    tintAlpha = 0.14f,
+                    tintAlpha = (drawerAlpha * 0.34f).coerceIn(0.08f, 0.30f),
                 )
                 .frostedVeil(
                     shape = drawerSheetShape,
@@ -560,9 +569,9 @@ fun LawnchairAppDrawer(
                 )
                 .liquidGlassLensRim(
                     shape = drawerSheetShape,
-                    enabled = !useWidgetCardFrost && spec.glass && glassAvailable,
+                    enabled = useDrawerLiquidGlass && glassAvailable,
                     dark = isDarkDrawerSurface,
-                    specStrength = settings.glassHighlightStrength * 0.72f,
+                    specStrength = settings.glassHighlightStrength * 0.88f,
                     dispersion = settings.liquidRefractionStrength,
                     rimAlpha = 0.24f,
                 )

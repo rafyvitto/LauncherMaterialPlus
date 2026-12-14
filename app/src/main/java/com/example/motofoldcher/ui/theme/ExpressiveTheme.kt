@@ -47,6 +47,8 @@ import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import kotlin.math.PI
 import kotlin.math.cos
@@ -360,9 +362,13 @@ fun ThemedPanel(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     alphaOverride: Float? = null,
     hazeState: HazeState? = null,
+    styleOverride: LauncherStyle? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val spec = LocalThemeSpec.current
+    val activeSpec = LocalThemeSpec.current
+    val spec = remember(styleOverride, activeSpec) {
+        styleOverride?.let { LauncherThemes.of(it) } ?: activeSpec
+    }
     val glassAvailable = LocalGlassAvailable.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
@@ -384,25 +390,25 @@ fun ThemedPanel(
                 } else {
                     lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
                 }
-                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.18f, 0.88f)
-                // When backed by live Haze 2 optical refraction, lighten the fill slightly so
-                // refracted home/drawer content shines cleanly through the lens!
-                val fillAlpha = if (hazeState != null) (baseAlpha * 0.62f).coerceIn(0.12f, 0.62f) else baseAlpha
+                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.16f, 0.88f)
+                val useLiveHaze = hazeState != null
+                // When Haze 2 is rendering the live refracted backdrop, keep Surface fill subtle/transparent
+                // so the refracted pixels shine directly through without getting painted over!
                 Surface(
                     shape = shape,
-                    color = basePlate.copy(alpha = fillAlpha),
+                    color = if (useLiveHaze) basePlate.copy(alpha = (baseAlpha * 0.28f).coerceIn(0.06f, 0.26f)) else basePlate.copy(alpha = baseAlpha),
                     contentColor = if (dark) Color.White else Color(0xFF12151C),
                     modifier = modifier
                         .clip(shape)
                         .liquidGlassHazeBackdrop(
                             hazeState = hazeState,
                             shape = shape,
-                            enabled = hazeState != null,
+                            enabled = useLiveHaze,
                             blurStrength = settings.glassBlurStrength,
                             refractionStrength = settings.liquidRefractionStrength,
                             specularStrength = settings.glassHighlightStrength,
                             containerColor = basePlate,
-                            tintAlpha = if (dark) 0.14f else 0.18f,
+                            tintAlpha = (baseAlpha * 0.36f).coerceIn(0.08f, 0.28f),
                         )
                         .liquidGlassLensRim(
                             shape = shape,
@@ -435,20 +441,20 @@ fun ThemedPanel(
                     lerp(MaterialTheme.colorScheme.surfaceContainerLowest, Color(0xFFF2F5FB), 0.40f)
                 }
                 val defaultFrostAlpha = (settings.glassOpacity + 0.14f).coerceIn(0.32f, 0.84f)
-                val baseAlpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.28f, 0.88f)
-                val fillAlpha = if (hazeState != null) (baseAlpha * 0.58f).coerceIn(0.18f, 0.64f) else baseAlpha
+                val baseAlpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.24f, 0.88f)
+                val useLiveHaze = hazeState != null
                 Surface(
                     shape = shape,
-                    color = frostPlate.copy(alpha = fillAlpha),
+                    color = if (useLiveHaze) Color.Transparent else frostPlate.copy(alpha = baseAlpha),
                     contentColor = if (dark) Color.White else Color(0xFF141821),
                     modifier = modifier
                         .clip(shape)
                         .material3FrostedBackdrop(
                             hazeState = hazeState,
-                            enabled = hazeState != null,
+                            enabled = useLiveHaze,
                             blurStrength = settings.glassBlurStrength,
                             tintColor = frostPlate,
-                            tintAlpha = if (dark) 0.24f else 0.30f,
+                            tintAlpha = (baseAlpha * 0.62f).coerceIn(0.16f, 0.56f),
                             noiseFactor = 0.08f,
                         )
                         .frostedVeil(
@@ -485,14 +491,20 @@ fun ProvideExpressiveTheme(
 ) {
     val spec = remember(settings.launcherStyle) { LauncherThemes.of(settings.launcherStyle) }
     val glassAvailable by rememberGlassAvailability(reduceTransparency = settings.frostedReduceTransparency)
-    val lightDir by rememberLiquidLightDirection(enabled = spec.glass && settings.liquidSensorLighting)
+    val anyLiquidGlassSurface = spec.glass ||
+        settings.dockSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
+        settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
+        settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS
+    val lightState = rememberLiquidLightDirection(
+        enabled = anyLiquidGlassSurface && settings.liquidSensorLighting,
+    )
     val accessibility = remember(settings.frostedReduceTransparency) {
         buildGlassAccessibilitySettings(settings.frostedReduceTransparency)
     }
     CompositionLocalProvider(
         LocalThemeSpec provides spec,
         LocalGlassAvailable provides glassAvailable,
-        LocalLiquidLightDir provides lightDir,
+        LocalLiquidLightState provides lightState,
         LocalGlassAccessibilitySettings provides accessibility,
         content = content,
     )

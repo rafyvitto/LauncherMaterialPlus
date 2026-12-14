@@ -1,7 +1,6 @@
 package com.rafyvitto.MotoFoldcher.ui.theme
 
 import android.content.Context
-import android.graphics.Paint
 import android.graphics.RuntimeShader
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -20,12 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -49,7 +47,13 @@ data class LiquidLightVector(
     }
 }
 
-val LocalLiquidLightDir = compositionLocalOf { LiquidLightVector.Default }
+/**
+ * Holds a live [State] of the active light vector so Liquid Glass modifiers can read it purely in
+ * the GPU draw phase (`drawWithContent`) with 60 fps updates and zero Compose recomposition.
+ */
+val LocalLiquidLightState = compositionLocalOf<State<LiquidLightVector>> {
+    mutableStateOf(LiquidLightVector.Default)
+}
 
 /**
  * Pure math helpers ported from QWEA0/Liquid-Glass-Android's `LightSourceController` &
@@ -58,11 +62,14 @@ val LocalLiquidLightDir = compositionLocalOf { LiquidLightVector.Default }
  */
 object LiquidLightMath {
     const val DEAD_ZONE = 0.12f
-    const val LOW_PASS_ALPHA = 0.2f
+    const val LOW_PASS_ALPHA = 0.28f
 
     /**
      * Maps raw Android gravity/accelerometer X/Y values (sensor coordinates) into screen-space
      * normalized light direction according to display rotation.
+     *
+     * Amplifies lateral & pitch tilt around a natural handheld viewing angle so gentle 10°–25°
+     * wrist tilts visibly sweep specular highlights & chromatic fringes all around glass rims.
      */
     fun remapToScreenLight(
         rawX: Float,
@@ -89,14 +96,21 @@ object LiquidLightMath {
                 sy = rawY
             }
         }
-        // Light travels from "sky / up" toward "ground / down" in screen coordinates.
-        val vx = -sx
-        val vy = sy
-        val mag = hypot(vx, vy)
-        if (mag < DEAD_ZONE * SensorManager.GRAVITY_EARTH) {
+        val rawMag = hypot(sx, sy)
+        if (rawMag < DEAD_ZONE * SensorManager.GRAVITY_EARTH) {
             return LiquidLightVector.DEFAULT_X to LiquidLightVector.DEFAULT_Y
         }
-        return (vx / mag) to (vy / mag)
+
+        // Center pitch around ~45° handheld posture (~5.2 m/s² on Y) and amplify X/Y sensitivity
+        // so normal wrist tilts smoothly orbit the specular rim lobes 360° around every surface.
+        val boostedX = -sx * 2.4f
+        val boostedY = (sy - 4.4f) * 1.9f
+        val boostedMag = hypot(boostedX, boostedY)
+        return if (boostedMag > 0.35f) {
+            (boostedX / boostedMag) to (boostedY / boostedMag)
+        } else {
+            (-sx / rawMag) to (sy / rawMag)
+        }
     }
 
     /** Exponential low-pass filter with renormalization onto the unit circle. */
@@ -156,8 +170,8 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val now = System.currentTimeMillis()
-                // Throttle Compose state emissions to ~30 Hz for smooth specular tilt without UI churn.
-                if (now - lastEmitMs < 33L) return
+                // 60 Hz draw-phase updates (~16 ms) with zero recomposition!
+                if (now - lastEmitMs < 16L) return
                 lastEmitMs = now
 
                 @Suppress("DEPRECATION")
@@ -176,7 +190,7 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
                 )
                 val cur = lightState.value
                 val next = LiquidLightMath.smoothAndNormalize(cur.x, cur.y, tx, ty)
-                if (kotlin.math.abs(next.x - cur.x) > 0.008f || kotlin.math.abs(next.y - cur.y) > 0.008f) {
+                if (kotlin.math.abs(next.x - cur.x) > 0.004f || kotlin.math.abs(next.y - cur.y) > 0.004f) {
                     lightState.value = next
                 }
             }
@@ -186,7 +200,7 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
 
         fun startSensor() {
             if (!registered) {
-                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
             }
         }
 
@@ -220,12 +234,13 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
 }
 
 /**
- * API 33+ AGSL RuntimeShader ported from QWEA0/Liquid-Glass-Android (`GlassLensRenderer.kt` lines 85–274):
- * - True rounded-rectangle Signed Distance Field `sdRoundedBox4` with per-corner radii
- * - Numerical SDF gradient surface normal `n`
+ * API 33+ AGSL RuntimeShader ported from QWEA0/Liquid-Glass-Android (`GlassLensRenderer.kt`):
+ * - Density-scaled rounded-rectangle Signed Distance Field `sdRoundedBox4` with per-corner radii
+ * - Screen-space numerical SDF gradient surface normal `n`
  * - Inverse-power gravitational-lens bevel thickness profile
- * - Two symmetric 4.5-power specular lobes `dot(n, -lightDir)` + `dot(n, lightDir)` (incident & internal reflection)
- * - Inward light-facing glow + prismatic RGB chromatic dispersion fringe along the refracting bezel
+ * - Two symmetric tilt-reactive specular lobes `dot(n, -lightDir)` + `dot(n, lightDir)` (incident & back-wall reflection)
+ * - Sweeping internal liquid caustic gloss aligned with `lightDir`
+ * - Prismatic RGB chromatic dispersion bezel fringe with true premultiplied RGBA output
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal object LiquidGlassAgsl {
@@ -236,6 +251,7 @@ internal object LiquidGlassAgsl {
         uniform float  specStrength;   // 0..1.5 specular lobe strength
         uniform float  dispersion;     // 0..1 prismatic chromatic fringe intensity
         uniform float  bevelPx;        // physical glass bezel thickness in px
+        uniform float  density;        // display density (px per dp)
         uniform float  darkMode;       // 1.0 dark surface, 0.0 light surface
 
         float sdRoundedBox4(float2 p, float2 b, float4 r) {
@@ -251,56 +267,71 @@ internal object LiquidGlassAgsl {
 
         half4 main(float2 coord) {
             float d = lensSdf(coord);
-            float cov = clamp(0.5 - d / 1.5, 0.0, 1.0);
+            float aa = max(1.2, 0.55 * density);
+            float cov = clamp(0.5 - d / aa, 0.0, 1.0);
             if (cov <= 0.004) {
                 return half4(0.0);
             }
 
             // Screen-space outward normal via SDF numerical gradient
+            float eps = max(1.0, 0.5 * density);
             float2 n = float2(
-                lensSdf(coord + float2(1.0, 0.0)) - lensSdf(coord - float2(1.0, 0.0)),
-                lensSdf(coord + float2(0.0, 1.0)) - lensSdf(coord - float2(0.0, 1.0))
+                lensSdf(coord + float2(eps, 0.0)) - lensSdf(coord - float2(eps, 0.0)),
+                lensSdf(coord + float2(0.0, eps)) - lensSdf(coord - float2(0.0, eps))
             );
             float nLen = length(n);
             n = (nLen > 0.0001) ? (n / nLen) : float2(0.0, -1.0);
 
             // Bevel profile: t = 0 at rim edge, t = 1 flat interior; inverse-power falloff
-            float t = clamp(-d / max(bevelPx, 2.0), 0.0, 1.0);
+            float t = clamp(-d / max(bevelPx, 4.0 * density), 0.0, 1.0);
             float gB = pow(5.0, -2.0);
             float slope = (pow(1.0 + 4.0 * t, -2.0) - gB) / (1.0 - gB);
 
-            // QWEA0 dual symmetric angle lobes: incident light side + internal back-wall reflection
+            // Dual symmetric angle lobes: bright incident side + internal back-wall reflection
             float facing = dot(n, -lightDir);
-            float lobeF = pow(max(facing, 0.0), 4.5);
-            float lobeB = pow(max(-facing, 0.0), 4.5);
+            float lobeF = pow(max(facing, 0.0), 3.2);
+            float lobeB = pow(max(-facing, 0.0), 3.6);
 
-            // Crisp hairline specular rim (centered 1.2px inside edge) + soft inward facing glow
-            float bandW = clamp(bevelPx * 0.42, 3.0, 14.0);
-            float hair = clamp(1.0 - abs(d + 1.2) / 1.85, 0.0, 1.0) * cov;
-            float glowIn = clamp((-d - 1.0) / 2.2, 0.0, 1.0);
-            float glow = glowIn * pow(clamp(1.0 - (-d - 2.5) / bandW, 0.0, 1.0), 1.5) * cov;
+            // Density-scaled crisp specular rim (~1.8 dp) + silky inward bezel bloom (~11 dp)
+            float hairCenter = 1.05 * density;
+            float hairHalfW = 1.55 * density;
+            float hair = clamp(1.0 - abs(d + hairCenter) / hairHalfW, 0.0, 1.0) * cov;
 
-            // Subtle ambient hairline so shape edges always stay legible even perpendicular to light
-            float baseRim = clamp(1.0 - abs(d + 0.9) / 1.25, 0.0, 1.0) * cov * mix(0.20, 0.14, darkMode);
+            float bandW = clamp(bevelPx * 0.55, 5.0 * density, 16.0 * density);
+            float glowStart = 0.8 * density;
+            float glowIn = clamp((-d - glowStart) / (1.8 * density), 0.0, 1.0);
+            float glow = glowIn * pow(clamp(1.0 - (-d - 1.6 * density) / bandW, 0.0, 1.0), 1.45) * cov;
 
-            // Subtle top-left liquid inner gloss reflection
-            float innerGloss = pow(clamp(1.0 - (-d) / max(bevelPx * 1.9, 10.0), 0.0, 1.0), 2.2)
-                               * (0.09 * lobeF + 0.03 * lobeB) * cov;
+            // Subtle ambient rim so glass silhouette stays crisp around all sides
+            float baseRim = clamp(1.0 - abs(d + 0.85 * density) / (1.15 * density), 0.0, 1.0)
+                            * cov * mix(0.28, 0.20, darkMode);
 
-            float spec = (hair * 0.82 * (lobeF + lobeB) + glow * 0.24 * lobeF + baseRim + innerGloss)
-                         * specStrength;
+            // Sweeping internal liquid caustic sheen gliding smoothly across the surface as phone tilts
+            float2 normPos = (coord - size * 0.5) / max(size * 0.5, float2(1.0));
+            float sweep = clamp(dot(normPos, -lightDir) * 0.5 + 0.5, 0.0, 1.0);
+            float caustic = pow(sweep, 2.2) * (0.14 + 0.10 * (1.0 - t)) * cov;
 
-            // Prismatic RGB chromatic dispersion fringe along the grazing refractive bevel
-            float dispBand = slope * (1.0 - slope * 0.45) * (0.35 + 0.65 * (lobeF + lobeB)) * dispersion * cov;
-            float rShift = clamp(1.0 - abs(d + 2.6) / 3.4, 0.0, 1.0);
-            float gShift = clamp(1.0 - abs(d + 1.7) / 3.0, 0.0, 1.0);
-            float bShift = clamp(1.0 - abs(d + 0.8) / 2.8, 0.0, 1.0);
+            float specIntensity = (hair * (0.95 * lobeF + 0.72 * lobeB)
+                                   + glow * (0.38 * lobeF + 0.16 * lobeB)
+                                   + baseRim
+                                   + caustic) * specStrength;
 
-            float3 chroma = float3(rShift * 0.26, gShift * 0.12, bShift * 0.34) * dispBand * specStrength;
-            float3 rgb = float3(spec) + chroma;
-            float outAlpha = clamp(max(rgb.r, max(rgb.g, rgb.b)), 0.0, 0.95);
+            // Prismatic RGB chromatic dispersion fringe along the lit refracting bezel
+            float dispLobe = (0.25 + 0.75 * (lobeF + lobeB)) * dispersion * cov;
+            float rShift = clamp(1.0 - abs(d + 3.0 * density) / (2.8 * density), 0.0, 1.0);
+            float gShift = clamp(1.0 - abs(d + 1.9 * density) / (2.4 * density), 0.0, 1.0);
+            float bShift = clamp(1.0 - abs(d + 0.9 * density) / (2.2 * density), 0.0, 1.0);
+            float3 chromaColor = float3(rShift * 0.58, gShift * 0.24, bShift * 0.72) * dispLobe * slope * specStrength;
 
-            return half4(half3(clamp(rgb, float3(0.0), float3(1.0))), half(outAlpha));
+            float3 whiteSpec = float3(1.0, 0.99, 1.0) * specIntensity;
+            float3 combined = clamp(whiteSpec + chromaColor, float3(0.0), float3(1.0));
+            float outAlpha = clamp(max(combined.r, max(combined.g, combined.b)), 0.0, 0.96);
+            if (outAlpha <= 0.002) {
+                return half4(0.0);
+            }
+            // Normalized unpremultiplied tint -> exact premultiplied output for Skia/AGSL
+            float3 normRgb = combined / outAlpha;
+            return half4(half3(normRgb * outAlpha), half(outAlpha));
         }
     """
 
@@ -340,7 +371,6 @@ private fun extractCornerRadiiPx(
         }
         is Outline.Rectangle -> floatArrayOf(0f, 0f, 0f, 0f)
         is Outline.Generic -> {
-            // Pill / Circle / Squircle fallback radius
             val r = (min(width, height) * 0.34f).coerceIn(0f, maxR)
             floatArrayOf(r, r, r, r)
         }
@@ -349,10 +379,11 @@ private fun extractCornerRadiiPx(
 
 /**
  * Applies the QWEA0/Liquid-Glass-Android API 33+ AGSL SDF specular rim, dual-lobe tilt-reactive
- * lighting, and prismatic RGB chromatic dispersion bezel to any Compose surface.
+ * lighting, sweeping liquid caustic gloss, and prismatic RGB chromatic dispersion bezel to any
+ * Compose surface.
  *
- * Gracefully falls back to [glassEdge] PorterDuff specular shaders on Android 10–12 (API 29–32)
- * or if a device GPU driver rejects AGSL compilation.
+ * Reads [LocalLiquidLightState] directly inside `drawWithContent` so tilt updates animate smoothly
+ * at 60 fps in the GPU draw phase without recomposing the UI tree.
  */
 fun Modifier.liquidGlassLensRim(
     shape: Shape,
@@ -373,7 +404,7 @@ fun Modifier.liquidGlassLensRim(
     }
 
     return composed {
-        val lightDir = LocalLiquidLightDir.current
+        val lightState = LocalLiquidLightState.current
         val shader = remember { LiquidGlassAgsl.createRimShader() }
         if (shader == null) {
             Modifier.glassEdge(
@@ -385,26 +416,23 @@ fun Modifier.liquidGlassLensRim(
         } else {
             val clampedSpec = specStrength.coerceIn(0f, 1.5f)
             val clampedDisp = LiquidLightMath.clampRefractionStrength(dispersion)
-            Modifier.drawWithCache {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val radii = extractCornerRadiiPx(outline, size.width, size.height)
-                val bevelPx = (min(size.width, size.height) * 0.26f).coerceIn(10f, 36f)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-                onDrawWithContent {
-                    drawContent()
-                    if (size.width > 1f && size.height > 1f) {
-                        shader.setFloatUniform("size", size.width, size.height)
-                        shader.setFloatUniform("radii", radii[0], radii[1], radii[2], radii[3])
-                        shader.setFloatUniform("lightDir", lightDir.x, lightDir.y)
-                        shader.setFloatUniform("specStrength", clampedSpec)
-                        shader.setFloatUniform("dispersion", clampedDisp)
-                        shader.setFloatUniform("bevelPx", bevelPx)
-                        shader.setFloatUniform("darkMode", if (dark) 1f else 0f)
-                        paint.shader = shader
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint)
-                        }
-                    }
+            Modifier.drawWithContent {
+                drawContent()
+                if (size.width > 1f && size.height > 1f) {
+                    val lightDir = lightState.value
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    val radii = extractCornerRadiiPx(outline, size.width, size.height)
+                    val bevelPx = (min(size.width, size.height) * 0.30f)
+                        .coerceIn(10f * density, 32f * density)
+                    shader.setFloatUniform("size", size.width, size.height)
+                    shader.setFloatUniform("radii", radii[0], radii[1], radii[2], radii[3])
+                    shader.setFloatUniform("lightDir", lightDir.x, lightDir.y)
+                    shader.setFloatUniform("specStrength", clampedSpec)
+                    shader.setFloatUniform("dispersion", clampedDisp)
+                    shader.setFloatUniform("bevelPx", bevelPx)
+                    shader.setFloatUniform("density", density)
+                    shader.setFloatUniform("darkMode", if (dark) 1f else 0f)
+                    drawRect(brush = ShaderBrush(shader))
                 }
             }
         }

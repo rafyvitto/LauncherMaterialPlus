@@ -1277,9 +1277,12 @@ class FoldableLogicTest {
         assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = false, reduceTransparency = false))
         assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = true, reduceTransparency = true))
 
-        // Liquid Glass & Material 3 Frosted preferences round-trip through Backup JSON
+        // Liquid Glass & Material 3 Frosted preferences (including SurfaceStyleOption.LIQUID_GLASS) round-trip
+        SurfaceStyleOption.entries.forEach { assertEquals(it, SurfaceStyleOption.fromKey(it.key)) }
         val customGlass = LauncherSettings(
             launcherStyle = LauncherStyle.LIQUID_GLASS,
+            dockSurfaceStyle = SurfaceStyleOption.LIQUID_GLASS,
+            drawerSurfaceStyle = SurfaceStyleOption.LIQUID_GLASS,
             glassBlurStrength = 0.85f,
             liquidSensorLighting = false,
             liquidRefractionStrength = 0.90f,
@@ -1290,6 +1293,8 @@ class FoldableLogicTest {
             LauncherBackupManager.encodeSettingsJson(customGlass),
         )
         assertEquals(LauncherStyle.LIQUID_GLASS, restored.launcherStyle)
+        assertEquals(SurfaceStyleOption.LIQUID_GLASS, restored.dockSurfaceStyle)
+        assertEquals(SurfaceStyleOption.LIQUID_GLASS, restored.drawerSurfaceStyle)
         assertEquals(0.85f, restored.glassBlurStrength, 0.01f)
         assertFalse(restored.liquidSensorLighting)
         assertEquals(0.90f, restored.liquidRefractionStrength, 0.01f)

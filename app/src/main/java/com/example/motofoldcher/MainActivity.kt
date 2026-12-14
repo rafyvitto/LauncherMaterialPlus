@@ -103,6 +103,7 @@ import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import com.rafyvitto.MotoFoldcher.fold.WaveFoldOverlay
@@ -1161,13 +1162,19 @@ fun ExpressiveFoldableHome(
 
     val themeSpec = LocalThemeSpec.current
     val homeHazeState = rememberHazeState()
+    val drawerHasGlassEffect = settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
+        settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
+        (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
+    val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
     val overlayBlurProgress = maxOf(
-        drawerProgress.value,
-        if (openFolderId != null ||
-            isWidgetPickerOpen ||
-            homeOptionsAnchor != null ||
-            editingAppIcon != null ||
-            editingFolderId != null
+        if (drawerHasGlassEffect) drawerProgress.value else 0f,
+        if (themeSpec.isTranslucent && (
+                openFolderId != null ||
+                    isWidgetPickerOpen ||
+                    homeOptionsAnchor != null ||
+                    editingAppIcon != null ||
+                    editingFolderId != null
+                )
         ) 1f else 0f,
     )
     val windowBlurBehindPx = FrostedGlassMath.computeWindowBlurBehindPx(
@@ -1176,7 +1183,7 @@ fun ExpressiveFoldableHome(
     )
     LauncherWindowBlurEffect(
         blurBehindRadiusPx = windowBlurBehindPx,
-        enabled = themeSpec.isTranslucent,
+        enabled = needHomeHazeSource,
     )
 
     CompositionLocalProvider(
@@ -1543,7 +1550,7 @@ fun ExpressiveFoldableHome(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (themeSpec.isTranslucent) {
+                    if (needHomeHazeSource) {
                         Modifier.hazeSource(state = homeHazeState)
                     } else {
                         Modifier

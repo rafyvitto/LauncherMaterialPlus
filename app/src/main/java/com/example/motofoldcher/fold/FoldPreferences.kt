@@ -464,9 +464,10 @@ enum class SurfaceStyleOption(
     val label: String,
     val description: String,
 ) {
-    MATCH_THEME("match_theme", "Match Theme", "Follows your active Material 3 or Liquid Glass style"),
+    MATCH_THEME("match_theme", "Match Theme", "Follows your active Launcher Design System"),
     SOLID("solid", "Solid", "Opaque clean surface with crisp contrast"),
-    FROSTED_GLASS("frosted_glass", "Frosted Glass", "Translucent glass backdrop with specular edge"),
+    LIQUID_GLASS("liquid_glass", "Liquid Glass", "QWEA0 optical rim, chromatic dispersion & tilt-reactive specular light"),
+    FROSTED_GLASS("frosted_glass", "Material 3 Frosted", "Real-time frosted acrylic blur, diffused sheen & hairline edge"),
     TRANSPARENT("transparent", "Transparent", "No container backdrop, icons float over wallpaper"),
     ;
 
