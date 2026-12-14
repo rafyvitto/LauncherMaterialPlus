@@ -580,7 +580,7 @@ private fun WelcomeStyleStep(
             subtitle = style.tagline,
             icon = icon,
             selected = selected,
-            onClick = { onUpdate { it.copy(launcherStyle = style) } },
+            onClick = { onUpdate { it.withLauncherStyle(style) } },
         )
     }
 

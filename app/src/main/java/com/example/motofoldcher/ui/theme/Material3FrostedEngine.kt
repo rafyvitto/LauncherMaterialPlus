@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
@@ -207,6 +208,42 @@ fun LauncherWindowBlurEffect(
     }
 }
 
+/**
+ * Applies Android 12+ (`API 31+`) cross-window blur directly to a Compose `Popup` window
+ * (e.g., Home icon/folder long-press context menu) so both the Home icons and live wallpaper
+ * behind the popup window blur in real time.
+ */
+@Composable
+fun PopupWindowBlurEffect(
+    blurBehindRadiusPx: Int,
+    enabled: Boolean,
+) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val glassAvailable = LocalGlassAvailable.current
+    val effectiveRadius = if (enabled && glassAvailable) {
+        blurBehindRadiusPx.coerceIn(0, FrostedGlassMath.MAX_WINDOW_BLUR_BEHIND_PX)
+    } else {
+        0
+    }
+
+    DisposableEffect(view, effectiveRadius) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveRadius > 0) {
+            runCatching {
+                val root = view.rootView
+                val lp = root.layoutParams as? WindowManager.LayoutParams
+                val wm = context.getSystemService(WindowManager::class.java)
+                if (lp != null && wm != null) {
+                    lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    lp.blurBehindRadius = effectiveRadius
+                    wm.updateViewLayout(root, lp)
+                }
+            }
+        }
+        onDispose {}
+    }
+}
+
 internal fun Context.findActivity(): Activity? {
     var ctx: Context? = this
     while (ctx is ContextWrapper) {
@@ -249,14 +286,19 @@ fun Modifier.material3FrostedBackdrop(
         val isDark = cs.surface.luminance() < 0.5f
         val baseTint = tintColor ?: cs.surfaceContainer
         val blurDp: Dp = FrostedGlassMath.computeBlurRadiusDp(blurStrength).dp
-        val style = HazeBlurStyle.Material3(containerColor = baseTint) {
+        // CRITICAL for transparent wallpaper-backed launcher windows:
+        // Haze fills transparent areas of `hazeSource` with `backgroundColor`. Using a translucent
+        // backgroundColor lets the live blurred Android wallpaper shine right through instead of
+        // turning empty home-screen areas into a 100% opaque solid card!
+        val style = HazeBlurStyle {
             blurEnabled(true)
             blurRadius(blurDp)
             noiseFactor(noiseFactor.coerceIn(0f, 0.2f))
+            backgroundColor(baseTint.copy(alpha = (tintAlpha * 0.55f).coerceIn(0.08f, 0.34f)))
             colorEffects(
                 listOf(
                     HazeColorEffect.tint(
-                        baseTint.copy(alpha = tintAlpha.coerceIn(0.08f, 0.65f)),
+                        baseTint.copy(alpha = tintAlpha.coerceIn(0.10f, 0.58f)),
                     ),
                 ),
             )
@@ -304,11 +346,12 @@ fun Modifier.liquidGlassHazeBackdrop(
         val clampedChroma = (clampedRefract * 0.22f).coerceIn(0f, 0.22f)
         val roundedShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(24.dp)
 
-        val baseStyle = GlassStyle.regular.material3(
-            containerColor = baseContainer,
-            tint = Color.White.copy(alpha = tintAlpha.coerceIn(0.06f, 0.30f)),
-        )
-        val style = baseStyle.then {
+        // CRITICAL for transparent wallpaper-backed launcher windows:
+        // Do NOT pass an opaque Color into `backgroundColor(...)` (which `GlassStyle.material3` does
+        // by default), or Haze will fill transparent wallpaper areas with a 100% solid opaque plate!
+        val style = GlassStyle.regular.then {
+            backgroundColor(baseContainer.copy(alpha = (tintAlpha * 0.60f).coerceIn(0.06f, 0.22f)))
+            tint(Color.White.copy(alpha = tintAlpha.coerceIn(0.06f, 0.24f)))
             shape(roundedShape)
             specularIntensity((specularStrength * 0.68f).coerceIn(0.15f, 1f))
             ambientResponse(0.45f)

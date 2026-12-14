@@ -48,6 +48,7 @@ import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
+import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import kotlin.math.PI
@@ -386,17 +387,22 @@ fun ThemedPanel(
                 }
             } else {
                 val basePlate = if (dark) {
-                    lerp(Color(0xFF141820), MaterialTheme.colorScheme.primary, 0.08f)
+                    lerp(Color(0xFF182030), MaterialTheme.colorScheme.primary, 0.12f)
                 } else {
-                    lerp(Color(0xFFF6F8FC), MaterialTheme.colorScheme.primary, 0.06f)
+                    lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.08f)
                 }
-                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.16f, 0.88f)
+                val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.14f, 0.72f)
                 val useLiveHaze = hazeState != null
-                // When Haze 2 is rendering the live refracted backdrop, keep Surface fill subtle/transparent
-                // so the refracted pixels shine directly through without getting painted over!
+                // Keep Liquid Glass crystal-clear: transparent Surface when live Haze 2 is active,
+                // or a clean luminous optical glass tint when floating directly over live wallpaper.
+                val surfaceColor = if (useLiveHaze) {
+                    Color.Transparent
+                } else {
+                    basePlate.copy(alpha = (baseAlpha * 0.74f).coerceIn(0.14f, 0.52f))
+                }
                 Surface(
                     shape = shape,
-                    color = if (useLiveHaze) basePlate.copy(alpha = (baseAlpha * 0.28f).coerceIn(0.06f, 0.26f)) else basePlate.copy(alpha = baseAlpha),
+                    color = surfaceColor,
                     contentColor = if (dark) Color.White else Color(0xFF12151C),
                     modifier = modifier
                         .clip(shape)
@@ -408,7 +414,7 @@ fun ThemedPanel(
                             refractionStrength = settings.liquidRefractionStrength,
                             specularStrength = settings.glassHighlightStrength,
                             containerColor = basePlate,
-                            tintAlpha = (baseAlpha * 0.36f).coerceIn(0.08f, 0.28f),
+                            tintAlpha = (baseAlpha * 0.34f).coerceIn(0.08f, 0.24f),
                         )
                         .liquidGlassLensRim(
                             shape = shape,
@@ -494,7 +500,8 @@ fun ProvideExpressiveTheme(
     val anyLiquidGlassSurface = spec.glass ||
         settings.dockSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
         settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
-        settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS
+        settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS ||
+        settings.searchBarLook == SearchBarLook.LIQUID_GLASS
     val lightState = rememberLiquidLightDirection(
         enabled = anyLiquidGlassSurface && settings.liquidSensorLighting,
     )

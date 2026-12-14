@@ -1277,12 +1277,35 @@ class FoldableLogicTest {
         assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = false, reduceTransparency = false))
         assertTrue(FrostedGlassMath.shouldUseOpaqueFallback(systemBlurEnabled = true, reduceTransparency = true))
 
-        // Liquid Glass & Material 3 Frosted preferences (including SurfaceStyleOption.LIQUID_GLASS) round-trip
+        // Liquid Glass & Material 3 Frosted preferences (including SurfaceStyleOption & SearchBarLook) round-trip
         SurfaceStyleOption.entries.forEach { assertEquals(it, SurfaceStyleOption.fromKey(it.key)) }
+        SearchBarLook.entries.forEach { assertEquals(it, SearchBarLook.fromKey(it.key)) }
+
+        // Switching Launcher Design System resets stale Dock/Drawer overrides and syncs Search Bar look
+        val staleOverrides = LauncherSettings(
+            launcherStyle = LauncherStyle.FROSTED_GLASS,
+            dockSurfaceStyle = SurfaceStyleOption.FROSTED_GLASS,
+            drawerSurfaceStyle = SurfaceStyleOption.SOLID,
+            searchBarLook = SearchBarLook.DEFAULT_GOOGLE,
+            showDockBackground = false,
+        )
+        val switchedToLiquid = staleOverrides.withLauncherStyle(LauncherStyle.LIQUID_GLASS)
+        assertEquals(LauncherStyle.LIQUID_GLASS, switchedToLiquid.launcherStyle)
+        assertEquals(SurfaceStyleOption.MATCH_THEME, switchedToLiquid.dockSurfaceStyle)
+        assertEquals(SurfaceStyleOption.MATCH_THEME, switchedToLiquid.drawerSurfaceStyle)
+        assertEquals(SearchBarLook.LIQUID_GLASS, switchedToLiquid.searchBarLook)
+        assertEquals(SearchBarCornerStyle.GLASS, switchedToLiquid.searchBarCornerStyle)
+        assertTrue(switchedToLiquid.showDockBackground)
+
+        val switchedToFrosted = switchedToLiquid.withLauncherStyle(LauncherStyle.FROSTED_GLASS)
+        assertEquals(LauncherStyle.FROSTED_GLASS, switchedToFrosted.launcherStyle)
+        assertEquals(SearchBarLook.FROSTED_GLASS, switchedToFrosted.searchBarLook)
+
         val customGlass = LauncherSettings(
             launcherStyle = LauncherStyle.LIQUID_GLASS,
             dockSurfaceStyle = SurfaceStyleOption.LIQUID_GLASS,
             drawerSurfaceStyle = SurfaceStyleOption.LIQUID_GLASS,
+            searchBarLook = SearchBarLook.LIQUID_GLASS,
             glassBlurStrength = 0.85f,
             liquidSensorLighting = false,
             liquidRefractionStrength = 0.90f,
@@ -1295,6 +1318,7 @@ class FoldableLogicTest {
         assertEquals(LauncherStyle.LIQUID_GLASS, restored.launcherStyle)
         assertEquals(SurfaceStyleOption.LIQUID_GLASS, restored.dockSurfaceStyle)
         assertEquals(SurfaceStyleOption.LIQUID_GLASS, restored.drawerSurfaceStyle)
+        assertEquals(SearchBarLook.LIQUID_GLASS, restored.searchBarLook)
         assertEquals(0.85f, restored.glassBlurStrength, 0.01f)
         assertFalse(restored.liquidSensorLighting)
         assertEquals(0.90f, restored.liquidRefractionStrength, 0.01f)

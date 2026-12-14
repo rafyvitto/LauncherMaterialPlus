@@ -38,9 +38,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.DevicesFold
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -440,35 +442,41 @@ fun LawnchairAppDrawer(
                                 tint = searchTextTint.copy(alpha = 0.58f),
                             )
                         }
-                        DropdownMenu(
+                        ThemedContextMenu(
                             expanded = showOverflow,
-                            onDismissRequest = { showOverflow = false },
+                            settings = settings,
+                            onDismiss = { showOverflow = false },
+                            alignment = Alignment.TopEnd,
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Theme & appearance") },
+                            ThemedContextMenuRow(
+                                icon = Icons.Outlined.Palette,
+                                label = "Theme & appearance",
                                 onClick = {
                                     showOverflow = false
                                     onOpenSettings(SettingsDestination.THEME)
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("App drawer settings") },
+                            ThemedContextMenuRow(
+                                icon = Icons.Outlined.Apps,
+                                label = "App drawer settings",
                                 onClick = {
                                     showOverflow = false
                                     onOpenSettings(SettingsDestination.APP_DRAWER)
                                 },
                             )
                             if (isFoldableDevice) {
-                                DropdownMenuItem(
-                                    text = { Text("Foldable screen") },
+                                ThemedContextMenuRow(
+                                    icon = Icons.Outlined.DevicesFold,
+                                    label = "Foldable screen",
                                     onClick = {
                                         showOverflow = false
                                         onOpenSettings(SettingsDestination.FOLDABLE)
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text("Home settings") },
+                            ThemedContextMenuRow(
+                                icon = Icons.Outlined.Home,
+                                label = "Home settings",
                                 onClick = {
                                     showOverflow = false
                                     onOpenSettings(SettingsDestination.HOME_SCREEN)

@@ -368,7 +368,7 @@ enum class SearchBarPlacement(
 enum class SearchBarCornerStyle(val key: String, val label: String) {
     PILL("pill", "Full pill"),
     ROUNDED("rounded", "Rounded card"),
-    GLASS("glass", "Translucent glass"),
+    GLASS("glass", "Liquid Glass pill"),
     ;
 
     companion object {
@@ -391,6 +391,16 @@ enum class SearchBarLook(
         key = "default_google",
         label = "Default Google Search",
         description = "Classic crisp search pill with official 4-color Google G, mic & Lens",
+    ),
+    LIQUID_GLASS(
+        key = "liquid_glass",
+        label = "Liquid Glass",
+        description = "Crystal-clear optical glass pill with chromatic rim, tilt light & 4-color Google icons",
+    ),
+    FROSTED_GLASS(
+        key = "frosted_glass",
+        label = "Material 3 Frosted",
+        description = "Translucent frosted acrylic pill with diffused sheen and M3 tonal surface",
     ),
     ;
 
@@ -966,6 +976,41 @@ data class LauncherSettings(
     fun foldersForScreen(isLargeScreen: Boolean): List<HomeFolderEntry> {
         val wantUnfolded = isLargeScreen && homeLayout == FoldHomeLayout.INDEPENDENT
         return homeFolders.filter { it.isUnfolded == wantUnfolded }
+    }
+
+    /**
+     * Switches the global [launcherStyle] design system and resets sticky per-surface overrides
+     * (Dock, App Drawer, Google Search Bar) so the entire launcher immediately reflects the newly
+     * chosen design system while still allowing per-component customization afterwards.
+     */
+    fun withLauncherStyle(newStyle: LauncherStyle): LauncherSettings {
+        val nextSearchLook = when (newStyle) {
+            LauncherStyle.LIQUID_GLASS -> SearchBarLook.LIQUID_GLASS
+            LauncherStyle.FROSTED_GLASS -> SearchBarLook.FROSTED_GLASS
+            LauncherStyle.EXPRESSIVE, LauncherStyle.LITE -> {
+                if (searchBarLook == SearchBarLook.LIQUID_GLASS || searchBarLook == SearchBarLook.FROSTED_GLASS) {
+                    SearchBarLook.MATERIAL_YOU
+                } else {
+                    searchBarLook
+                }
+            }
+        }
+        val nextSearchCorner = when (newStyle) {
+            LauncherStyle.LIQUID_GLASS -> SearchBarCornerStyle.GLASS
+            else -> if (searchBarCornerStyle == SearchBarCornerStyle.GLASS) SearchBarCornerStyle.PILL else searchBarCornerStyle
+        }
+        return copy(
+            launcherStyle = newStyle,
+            dockSurfaceStyle = SurfaceStyleOption.MATCH_THEME,
+            showDockBackground = if (newStyle == LauncherStyle.LIQUID_GLASS || newStyle == LauncherStyle.FROSTED_GLASS) {
+                true
+            } else {
+                showDockBackground
+            },
+            drawerSurfaceStyle = SurfaceStyleOption.MATCH_THEME,
+            searchBarLook = nextSearchLook,
+            searchBarCornerStyle = nextSearchCorner,
+        )
     }
 
     /**

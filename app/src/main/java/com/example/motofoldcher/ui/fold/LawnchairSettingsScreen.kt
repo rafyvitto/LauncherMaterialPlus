@@ -728,7 +728,7 @@ private fun ThemeDesignSettingsContent(
                 border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(launcherStyle = style) } },
+                    .clickable { onUpdate { it.withLauncherStyle(style) } },
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -746,7 +746,7 @@ private fun ThemeDesignSettingsContent(
                     }
                     RadioButton(
                         selected = selected,
-                        onClick = { onUpdate { it.copy(launcherStyle = style) } },
+                        onClick = { onUpdate { it.withLauncherStyle(style) } },
                     )
                 }
             }
@@ -1170,7 +1170,20 @@ private fun HomeScreenSettingsContent(
                     border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(searchBarLook = look) } },
+                        .clickable {
+                            onUpdate {
+                                it.copy(
+                                    searchBarLook = look,
+                                    searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
+                                        SearchBarCornerStyle.GLASS
+                                    } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
+                                        SearchBarCornerStyle.PILL
+                                    } else {
+                                        it.searchBarCornerStyle
+                                    },
+                                )
+                            }
+                        },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1186,7 +1199,20 @@ private fun HomeScreenSettingsContent(
                         }
                         RadioButton(
                             selected = selected,
-                            onClick = { onUpdate { it.copy(searchBarLook = look) } },
+                            onClick = {
+                                onUpdate {
+                                    it.copy(
+                                        searchBarLook = look,
+                                        searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
+                                            SearchBarCornerStyle.GLASS
+                                        } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
+                                            SearchBarCornerStyle.PILL
+                                        } else {
+                                            it.searchBarCornerStyle
+                                        },
+                                    )
+                                }
+                            },
                         )
                     }
                 }

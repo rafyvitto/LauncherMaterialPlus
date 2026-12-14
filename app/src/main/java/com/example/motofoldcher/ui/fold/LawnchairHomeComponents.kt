@@ -194,8 +194,10 @@ import com.rafyvitto.MotoFoldcher.fold.launchAppShortcut
 import com.rafyvitto.MotoFoldcher.fold.rememberAppShortcuts
 import com.rafyvitto.MotoFoldcher.fold.rememberHasAppWidgets
 import com.rafyvitto.MotoFoldcher.fold.rememberResolvedAppIcon
+import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
+import com.rafyvitto.MotoFoldcher.ui.theme.PopupWindowBlurEffect
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
@@ -405,24 +407,30 @@ fun LawnchairQsbBar(
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val isClassicGoogle = settings.searchBarLook == SearchBarLook.DEFAULT_GOOGLE
+    val isClassicGoogle = settings.searchBarLook == SearchBarLook.DEFAULT_GOOGLE ||
+        settings.searchBarLook == SearchBarLook.LIQUID_GLASS
+    val isExplicitLiquidQsb = settings.searchBarLook == SearchBarLook.LIQUID_GLASS ||
+        settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS
+    val isExplicitFrostedQsb = settings.searchBarLook == SearchBarLook.FROSTED_GLASS
 
     val barShape = when (settings.searchBarCornerStyle) {
         SearchBarCornerStyle.PILL -> CircleShape
         SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(if (isCompactCover) 24.dp else 20.dp)
         SearchBarCornerStyle.GLASS -> CircleShape
     }
-    val useGlassBar = settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS || spec.isTranslucent
     val qsbStyleOverride = when {
-        settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS && !spec.isTranslucent -> LauncherStyle.LIQUID_GLASS
+        isExplicitLiquidQsb -> LauncherStyle.LIQUID_GLASS
+        isExplicitFrostedQsb -> LauncherStyle.FROSTED_GLASS
         else -> null
     }
+    val useGlassBar = isExplicitLiquidQsb || isExplicitFrostedQsb || spec.isTranslucent
     val fieldColor = when {
-        isClassicGoogle -> if (isDarkSurface) Color(0xFF303134) else Color.White
+        settings.searchBarLook == SearchBarLook.DEFAULT_GOOGLE -> if (isDarkSurface) Color(0xFF303134) else Color.White
         spec.accentChrome -> accent.field
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val contentTint = when {
+        useGlassBar -> if (isDarkSurface) Color.White else Color(0xFF141821)
         isClassicGoogle -> if (isDarkSurface) Color(0xFFE8EAED) else Color(0xFF5F6368)
         spec.accentChrome -> accent.onField
         else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -4828,7 +4836,7 @@ fun ThemedContextMenu(
     val shape = RoundedCornerShape(corner)
     val panelColor = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainerHigh
     val panelContentColor = if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface
-    val glassAlpha = (settings.glassOpacity + 0.16f).coerceIn(0.32f, 0.68f)
+    val glassAlpha = (settings.glassOpacity + 0.08f).coerceIn(0.24f, 0.56f)
     val borderColor = if (spec.accentChrome) {
         accent.onPanel.copy(alpha = 0.16f)
     } else {
@@ -4840,6 +4848,14 @@ fun ThemedContextMenu(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
+        PopupWindowBlurEffect(
+            blurBehindRadiusPx = FrostedGlassMath.computeWindowBlurBehindPx(
+                progress = 1f,
+                blurStrength = settings.glassBlurStrength,
+                maxRadiusPx = 48,
+            ),
+            enabled = spec.isTranslucent,
+        )
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         val animMode = settings.popupMenuAnimation
@@ -4945,7 +4961,7 @@ fun ThemedContextMenu(
 }
 
 @Composable
-private fun ThemedContextMenuRow(
+internal fun ThemedContextMenuRow(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
