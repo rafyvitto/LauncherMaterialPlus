@@ -109,12 +109,13 @@ object TaskbarRecentsResolver {
         isLargeScreen: Boolean,
         isKeyguardLocked: Boolean = false,
         showOnInnerHomeScreen: Boolean = false,
+        isFoldableDevice: Boolean = true,
     ): Boolean {
         if (!enabled) return false
         if (isKeyguardLocked) return false
-        if (!isLargeScreen && !enableOnOuterScreen) return false
+        if (isFoldableDevice && !isLargeScreen && !enableOnOuterScreen) return false
         if (isLauncherForeground) {
-            return isLargeScreen && showOnInnerHomeScreen
+            return isFoldableDevice && isLargeScreen && showOnInnerHomeScreen
         }
         return true
     }

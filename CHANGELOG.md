@@ -2,6 +2,52 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.4.2] - 2026-12-14
+
+Refines home screen widget backdrops so compact non-square widgets (such as Google Clock and Google Weather) and full card widgets (such as Calendar, NPR, and Watchlist) all render inside razor-sharp, tightly fitted analytical Liquid Glass & Material 3 Frosted frames.
+
+### Improvements & Bug Fixes
+- **Tight-Bounds Analytical Widget Glass & Frosted Frames (`WidgetSilhouetteEngine.kt`, `WidgetPickerSheet.kt`)**:
+  - Added ultra-lightweight live visible content-bounds extraction (`WidgetBoundsExtractor` & `WidgetBoundsMath`) that measures each widget's true painted height and width on layout, resize, and `RemoteViews` updates with zero persistent bitmap memory.
+  - Replaced stretched full-cell widget boxes with a 3-layer native-DPI analytical vector frame tightly fitted to each widget's real dimensions plus a clean symmetrical `7dp` translucent glass border cushion (clamped safely within widget spacing), delivering identical crisp corner geometry and specular rims across compact non-square widgets and full card widgets alike.
+- Verified with **33 passing unit tests** (`FoldableLogicTest`).
+
+## [v1.4.1] - 2026-12-14
+
+Fixes global Launcher Design System application across all 4 styles, resolves `.lawnchair` backup widget restoration on fresh non-foldable & Android 17 devices, and removes remaining foldable-only UI options on standard phones.
+
+### Bug Fixes
+- **Fixed Global Launcher Design System Theming**:
+  - Updated `withLauncherStyle` so switching to **Liquid Glass**, **Material 3 Frosted**, **Material 3 Expressive**, or **Material You Lite** cleanly resets sticky per-surface tints/opacities, updates Dock/Drawer opacity defaults, enables the Dock panel across all 4 styles, and updates the Search Bar look & corner style globally.
+  - Updated `HostedWidgetCard` so **Liquid Glass** automatically applies its optical glass plate & AGSL tilt-reactive specular rim (not just Material 3 Frosted), while **Material 3 Expressive** and **Material You Lite** apply their respective tonal elevation or crisp `16dp` bordered card styles when widget backdrops are enabled.
+  - Refined `ThemedPanel`, Home folders (`HomeFolderTile`), Bottom/Side Dock, App Drawer sheet & floating search pill, Widget Picker sheet, and Floating Taskbar overlays so all 4 design systems look distinct and apply globally (removing conflicting opaque borders over `liquidGlassLensRim` and stopping Expressive/Lite App Drawers from staying translucent).
+- **Fixed `.lawnchair` Backup Widget Restore on Fresh Devices (Galaxy S20, OnePlus 13R / Android 17)**:
+  - Added `<action android:name="android.appwidget.action.APPWIDGET_UPDATE" />` to `<queries>` in `AndroidManifest.xml` so Android 11+ package visibility can discover installed third-party widget providers during restore.
+  - Added interactive `ACTION_APPWIDGET_BIND` approval queueing in `BackupRestoreScreen` when Android blocks silent `bindAppWidgetIdIfAllowed` on fresh installs, plus profile-aware binding, SQLite `-wal`/`-shm` sidecar extraction, `itemType == 5` custom widget support, and 3-tier provider matching (`WidgetProviderMatcher`) with non-foldable page/pane normalization.
+- **Hidden Remaining Foldable-Only Options on Non-Foldable Devices**:
+  - Hid **"App Pair quick button"** (both in Home & Search Bar settings and inside `LawnchairQsbBar`), **"Launch App Pair"** gesture actions, **"Split-screen App Pair"** pickers, **"Enable in the outer screen"** taskbar toggle, and cover/unfolded/pane-swap wording across Home, Dock, Gestures, Taskbar, and Backup/Restore settings on non-foldables.
+  - Updated `TaskbarRecentsResolver.shouldShowTaskbarOverlay` so non-foldable phones show the Floating Taskbar across apps when enabled without needing the hidden outer-screen toggle, while still hiding on Home and Lock Screen.
+- Verified with **32 passing unit tests** (`FoldableLogicTest`).
+
+## [v1.4.0] - 2026-12-13
+
+Brings real hardware-accelerated **Liquid Glass** (ported from `QWEA0/Liquid-Glass-Android`) and **Material 3 Frosted** (ported from `marodriguezd/material-3-frosted` with Haze 2 + Android 12+ cross-window wallpaper blur) to the main release, along with full design-system synchronization across the Dock, Google Search Bar, App Drawer, Folders, Widget Cards, and Popup Menus.
+
+### New Features
+- **QWEA0 Liquid Glass Engine (`LiquidGlassEngine.kt`)**:
+  - Real API 33+ AGSL `RuntimeShader` rounded-rectangle SDF optical lens rim with numerical gradient normals, inverse-power bezel thickness falloff, dual symmetric specular corner lobes (incident + internal back-wall reflection), sweeping liquid caustic gloss, and prismatic RGB chromatic dispersion fringe (with graceful fallback on Android 10–12).
+  - Lifecycle-aware **60 fps Tilt-Reactive Gravity Sensor Lighting** (`rememberLiquidLightDirection`) with display-rotation remapping, handheld viewing-angle amplification, and draw-phase `ShaderBrush` updates (zero Compose recomposition overhead; sensors pause automatically when the launcher isn't resumed).
+  - Real-time **Haze 2 `hazeGlass`** optical refraction and chromatic aberration over Home icons/widgets and scrolling App Drawer apps.
+- **Material 3 Frosted Engine (`Material3FrostedEngine.kt`)**:
+  - Real-time **Haze 2 `hazeBlur`** (`dev.chrisbanes.haze:*:2.0.1`) with live Material 3 tonal tinting, subtle acrylic frosted grain, and translucent wallpaper-safe backdrop layering on the App Drawer sheet, floating transparent App Drawer search pill, Home Options Popup, Open Folder windows, and Widget Picker.
+  - Platform Android 12+ **Cross-Window Wallpaper Blur** (`LauncherWindowBlurEffect` & `PopupWindowBlurEffect` using `FLAG_BLUR_BEHIND` with AOSP-capped quantized blur-behind radius) that smoothly blurs the live wallpaper as you swipe up the App Drawer or open folders and popups.
+  - Dedicated **Reduce transparency** accessibility toggle with automatic high-contrast opaque Material 3 fallback, decoupled from OEM `WindowManager.isCrossWindowBlurEnabled` so in-app Liquid Glass & Frosted always render reliably on Samsung One UI.
+- **Per-Surface & Global Design System Controls**:
+  - Added **Liquid Glass** and **Material 3 Frosted** directly to **Dock Settings → Dock background style & color**, **App Drawer Settings**, and **Home & Search Bar Settings → Google Search widget look** (with official 4-color Google G, mic & Lens icons on the Liquid Glass search pill).
+  - Switching **Launcher Design System** (`withLauncherStyle`) now immediately synchronizes the Dock, Google Search Bar, App Drawer, Folders, Widget Cards, and all Popup Menus (including the App Drawer overflow menu), while still allowing per-component customization afterwards.
+  - Added **Optical blur depth**, **Refraction & chromatic dispersion**, **Tilt-reactive specular light**, and **Reduce transparency** controls under **Settings → Theme & Icon Pack** with full DataStore and `.lawnchair` backup persistence.
+- Verified with **31 passing unit tests** (`FoldableLogicTest`).
+
 ## [v1.3.2] - 2026-12-13
 
 Polishes bottom-edge App Drawer fling responsiveness, balances unfolded inner screen Dock & Search Bar pill dimensions, and fixes Widget Picker sheet width & stretched preview thumbnails on foldables.

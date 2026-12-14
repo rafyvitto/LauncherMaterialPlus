@@ -401,6 +401,7 @@ fun LawnchairQsbBar(
     modifier: Modifier = Modifier,
     isCompactCover: Boolean = false,
     isUnfoldedFullWidth: Boolean = false,
+    isFoldableDevice: Boolean = true,
     onOpenSearchSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -542,7 +543,7 @@ fun LawnchairQsbBar(
                     }
                 }
             }
-            if (settings.showSearchAppPair) {
+            if (isFoldableDevice && settings.showSearchAppPair) {
                 if (spec.accentChrome && !isClassicGoogle) {
                     Surface(
                         shape = CircleShape,
@@ -2234,6 +2235,7 @@ private fun FreeWidgetLayer(
                         widgetShowBackground = settings.widgetShowBackground,
                         widgetFrostAlpha = settings.glassOpacity,
                         widgetFrostSheen = settings.glassHighlightStrength,
+                        widgetLiquidRefraction = settings.liquidRefractionStrength,
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
@@ -3308,6 +3310,7 @@ fun LawnchairDock(
                             settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE -> settings.dockBackgroundAlpha
                             spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
                             spec.glass -> (settings.glassOpacity + 0.04f).coerceIn(0.20f, 0.54f)
+                            spec.lite -> 0.98f
                             settings.dockBackgroundAlpha < 0.99f -> settings.dockBackgroundAlpha
                             else -> null
                         },
@@ -3362,14 +3365,14 @@ fun LawnchairSideDock(
     }
 
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
-    val dockShape = RoundedCornerShape(spec.dockRadius)
+    val dockShape = RoundedCornerShape(spec.uniformCorner ?: spec.dockRadius)
     val isDraggingApp = dragState.draggingPkg != null
     val isDockDropHovered = isDraggingApp && dragState.hoveredOverDock
 
     val hasCustomDockStyle = settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME ||
         settings.dockBackgroundColor != SurfaceTintOption.THEME_SURFACE
     val showDockPanel = settings.dockSurfaceStyle != SurfaceStyleOption.TRANSPARENT &&
-        (settings.showDockBackground || hasCustomDockStyle)
+        (settings.showDockBackground || hasCustomDockStyle || spec.isTranslucent)
     val defaultDockBase = if (spec.accentChrome) accent.panel else MaterialTheme.colorScheme.surfaceContainer
     val dockBaseColor = resolveCustomSurfaceColor(settings.dockBackgroundColor, fallback = defaultDockBase)
     val dockAlpha = when (settings.dockSurfaceStyle) {
@@ -3377,7 +3380,18 @@ fun LawnchairSideDock(
         SurfaceStyleOption.LIQUID_GLASS -> (settings.dockBackgroundAlpha * 0.58f).coerceIn(0.20f, 0.66f)
         SurfaceStyleOption.FROSTED_GLASS -> (settings.dockBackgroundAlpha * 0.65f).coerceIn(0.24f, 0.78f)
         SurfaceStyleOption.SOLID -> settings.dockBackgroundAlpha.coerceIn(0.82f, 1f)
-        SurfaceStyleOption.MATCH_THEME -> if (showDockPanel) settings.dockBackgroundAlpha else 0f
+        SurfaceStyleOption.MATCH_THEME -> when {
+            !showDockPanel -> 0f
+            spec.lite -> 0.98f
+            spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
+            spec.glass -> (settings.glassOpacity + 0.04f).coerceIn(0.20f, 0.54f)
+            else -> settings.dockBackgroundAlpha
+        }
+    }
+    val sideDockStyleOverride = when (settings.dockSurfaceStyle) {
+        SurfaceStyleOption.LIQUID_GLASS -> LauncherStyle.LIQUID_GLASS
+        SurfaceStyleOption.FROSTED_GLASS -> LauncherStyle.FROSTED_GLASS
+        else -> null
     }
     val sideDockStyleOverride = when (settings.dockSurfaceStyle) {
         SurfaceStyleOption.LIQUID_GLASS -> LauncherStyle.LIQUID_GLASS
@@ -4174,12 +4188,23 @@ private fun HomeFolderTile(
     interactive: Boolean = true,
 ) {
     val spec = LocalThemeSpec.current
+    val accent = rememberAccentColors()
     val isDarkFolder = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val previewApps = remember(folder.packages, appByPkg) {
         folder.packages.mapNotNull { appByPkg[it] }.take(4)
     }
-    val shape = remember(settings.iconShape) { settings.iconShape.toExpressiveShape() }
+    val shape = remember(settings.iconShape, spec.uniformCorner) {
+        spec.uniformCorner?.let { RoundedCornerShape(it) } ?: settings.iconShape.toExpressiveShape()
+    }
     val bgColor = when {
+        spec.glass -> {
+            val liquidPlate = if (isDarkFolder) {
+                lerp(Color(0xFF141C2B), MaterialTheme.colorScheme.primary, 0.16f)
+            } else {
+                lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.10f)
+            }
+            liquidPlate.copy(alpha = (settings.glassOpacity * 0.72f).coerceIn(0.20f, 0.50f))
+        }
         spec.frosted -> {
             val frostPlate = if (isDarkFolder) {
                 lerp(Color(0xFF282E3A), MaterialTheme.colorScheme.primary, 0.08f)
@@ -4188,8 +4213,9 @@ private fun HomeFolderTile(
             }
             frostPlate.copy(alpha = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f))
         }
-        spec.glass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.56f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f)
+        spec.accentChrome -> accent.panel.copy(alpha = 0.92f)
+        spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
     }
     val monoTint = if (settings.iconPackMode == IconPackOption.MATERIAL_YOU) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -4214,9 +4240,9 @@ private fun HomeFolderTile(
                     shape = shape,
                     enabled = spec.glass,
                     dark = isDarkFolder,
-                    specStrength = settings.glassHighlightStrength * 0.78f,
+                    specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
                     dispersion = settings.liquidRefractionStrength,
-                    rimAlpha = 0.22f,
+                    rimAlpha = 0.28f,
                 )
                 .frostedVeil(
                     shape = shape,
@@ -4225,10 +4251,14 @@ private fun HomeFolderTile(
                     sheenStrength = settings.glassHighlightStrength,
                 )
                 .then(
-                    if (!spec.frosted) {
+                    if (!spec.isTranslucent) {
                         Modifier.border(
                             width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (spec.glass) 0.45f else 0.28f),
+                            color = if (spec.accentChrome) {
+                                accent.onPanel.copy(alpha = 0.20f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+                            },
                             shape = shape,
                         )
                     } else {

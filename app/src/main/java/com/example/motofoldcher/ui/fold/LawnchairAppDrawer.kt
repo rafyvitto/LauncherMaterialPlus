@@ -321,46 +321,69 @@ fun LawnchairAppDrawer(
         drawerAlpha < 0.40f && !isDarkDrawerSurface -> Color.White
         settings.drawerBackgroundColor != SurfaceTintOption.THEME_SURFACE -> contentColorForSurface(drawerBaseColor)
         useWidgetCardFrost || useDrawerLiquidGlass -> if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
+        spec.accentChrome && settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME -> accent.onSheet
         else -> MaterialTheme.colorScheme.onSurface
     }
-    val handleColor = if (isDarkDrawerSurface || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT) {
-        Color.White.copy(alpha = 0.88f)
-    } else {
-        Color(0xFF1E222A).copy(alpha = 0.58f)
+    val handleColor = when {
+        isDarkDrawerSurface || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT -> Color.White.copy(alpha = 0.88f)
+        spec.accentChrome && settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME -> accent.onSheet.copy(alpha = 0.65f)
+        else -> Color(0xFF1E222A).copy(alpha = 0.58f)
     }
 
-    // Transparent floating capsule search bar with real-time Haze 2 frosted blur or Liquid Glass
-    // refraction over the scrolling app grid right beneath it!
+    // Floating search bar adapts cleanly to all 4 Launcher Design Systems:
+    // - Liquid Glass: crystal-clear refractive Haze 2 glass + AGSL tilt-reactive specular rim
+    // - Material 3 Frosted: translucent Haze 2 frosted blur pill over the scrolling app grid
+    // - Material 3 Expressive: tonal accent.field pill with accent.onField chrome
+    // - Material You Lite: crisp solid surfaceContainerHigh with uniform 16dp corners & hairline border
+    val searchPillShape = if (spec.uniformCorner != null && !useDrawerLiquidGlass && !useWidgetCardFrost) {
+        RoundedCornerShape(spec.uniformCorner)
+    } else {
+        CircleShape
+    }
     val searchPillBg = when {
         !glassAvailable && (useDrawerLiquidGlass || useWidgetCardFrost) -> MaterialTheme.colorScheme.surfaceContainerHighest
         useLiveHazeOnDrawer -> Color.Transparent
-        isDarkDrawerSurface -> Color(0xFF202226).copy(alpha = 0.42f)
-        else -> Color.White.copy(alpha = 0.38f)
+        settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
+            if (isDarkDrawerSurface) Color(0xFF202226).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.38f)
+        spec.accentChrome -> accent.field
+        spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
     }
-    val searchIconTint = if (isDarkDrawerSurface) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
-    } else {
-        MaterialTheme.colorScheme.primary
+    val searchIconTint = when {
+        useLiveHazeOnDrawer || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
+            if (isDarkDrawerSurface) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f) else MaterialTheme.colorScheme.primary
+        spec.accentChrome -> accent.onField
+        else -> MaterialTheme.colorScheme.primary
     }
-    val searchTextTint = if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
+    val searchTextTint = when {
+        useLiveHazeOnDrawer || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
+            if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
+        spec.accentChrome -> accent.onField
+        else -> MaterialTheme.colorScheme.onSurface
+    }
 
     val searchPill: @Composable () -> Unit = {
         Surface(
-            shape = CircleShape,
+            shape = searchPillShape,
             color = searchPillBg,
             contentColor = searchTextTint,
-            border = if (useDrawerLiquidGlass && glassAvailable) {
-                null
-            } else {
-                BorderStroke(
+            shadowElevation = if (!useLiveHazeOnDrawer && spec.shadows) 3.dp else 0.dp,
+            border = when {
+                useDrawerLiquidGlass && glassAvailable -> null
+                useLiveHazeOnDrawer -> BorderStroke(
                     width = 0.9.dp,
                     color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.45f),
                 )
+                spec.lite -> BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
+                )
+                else -> null
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
-                .clip(CircleShape)
+                .clip(searchPillShape)
                 .material3FrostedBackdrop(
                     hazeState = drawerGridHazeState,
                     enabled = useWidgetCardFrost && glassAvailable,
@@ -371,19 +394,19 @@ fun LawnchairAppDrawer(
                 )
                 .liquidGlassHazeBackdrop(
                     hazeState = drawerGridHazeState,
-                    shape = CircleShape,
+                    shape = searchPillShape,
                     enabled = useDrawerLiquidGlass && glassAvailable,
                     blurStrength = (settings.glassBlurStrength * 0.60f).coerceIn(0.2f, 0.8f),
                     refractionStrength = settings.liquidRefractionStrength,
                     specularStrength = settings.glassHighlightStrength,
-                    containerColor = if (isDarkDrawerSurface) Color(0xFF1A1E28) else Color(0xFFF6F8FC),
+                    containerColor = if (isDarkDrawerSurface) Color(0xFF141C2B) else Color(0xFFF6F8FC),
                     tintAlpha = 0.16f,
                 )
                 .liquidGlassLensRim(
-                    shape = CircleShape,
+                    shape = searchPillShape,
                     enabled = useDrawerLiquidGlass && glassAvailable,
                     dark = isDarkDrawerSurface,
-                    specStrength = settings.glassHighlightStrength * 0.92f,
+                    specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
                     dispersion = settings.liquidRefractionStrength,
                 ),
         ) {
@@ -489,7 +512,8 @@ fun LawnchairAppDrawer(
         }
     }
 
-    val drawerSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val drawerCorner = spec.uniformCorner ?: 28.dp
+    val drawerSheetShape = RoundedCornerShape(topStart = drawerCorner, topEnd = drawerCorner)
     val drawerHorizontalPad = when {
         screenState.isCompactSquareScreen -> 10.dp
         screenState.screenWidthDp < 395 -> 14.dp

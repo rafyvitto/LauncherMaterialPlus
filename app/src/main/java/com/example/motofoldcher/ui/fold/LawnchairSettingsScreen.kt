@@ -289,9 +289,14 @@ fun LawnchairSettingsOverlay(
                             },
                             label = "SettingsTopBarTitle",
                         ) { dest ->
+                            val resolvedTitle = when {
+                                dest == null -> "Launcher settings"
+                                dest == SettingsDestination.GESTURES && !isFoldableDevice -> "Gestures"
+                                else -> dest.title
+                            }
                             Column {
                                 Text(
-                                    text = dest?.title ?: "Launcher settings",
+                                    text = resolvedTitle,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 if (dest == null) {
@@ -442,10 +447,29 @@ private fun SettingsDashboardList(
             SettingsDestination.entries.filterNot { it == SettingsDestination.FOLDABLE }
         }
         if (q.isEmpty()) base
-        else base.filter {
-            it.title.lowercase().contains(q) ||
-                it.subtitle.lowercase().contains(q) ||
-                it.keywords.contains(q)
+        else base.filter { dest ->
+            val searchableTitle = if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
+                "gestures"
+            } else {
+                dest.title.lowercase()
+            }
+            val searchableSubtitle = if (!isFoldableDevice) {
+                when (dest) {
+                    SettingsDestination.GESTURES -> "swipe up/down, double tap, home button & sensitivity"
+                    SettingsDestination.DOCK -> "dock visibility, background style & color, slots"
+                    else -> dest.subtitle.lowercase()
+                }
+            } else {
+                dest.subtitle.lowercase()
+            }
+            val searchableKeywords = if (!isFoldableDevice && dest == SettingsDestination.GESTURES) {
+                dest.keywords.replace("app pair", "").replace("split screen", "")
+            } else {
+                dest.keywords
+            }
+            searchableTitle.contains(q) ||
+                searchableSubtitle.contains(q) ||
+                searchableKeywords.contains(q)
         }
     }
 
@@ -538,7 +562,14 @@ private fun SettingsDashboardList(
                     } else {
                         "${settings.hiddenPackages.size} hidden"
                     }
+                SettingsDestination.GESTURES ->
+                    if (isFoldableDevice) dest.subtitle else "Swipe up/down, double tap, home button & sensitivity"
                 else -> dest.subtitle
+            }
+            val displayTitle = if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
+                "Gestures"
+            } else {
+                dest.title
             }
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -576,7 +607,7 @@ private fun SettingsDashboardList(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = dest.title,
+                            text = displayTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -670,6 +701,7 @@ private fun SettingsDetailPane(
             GesturesAndAppPairContent(
                 settings = settings,
                 allApps = allApps,
+                isFoldableDevice = isFoldableDevice,
                 onUpdate = onUpdate,
             )
         }
@@ -680,6 +712,7 @@ private fun SettingsDetailPane(
                 screenState = screenState,
                 widgetController = widgetController,
                 onApplyRestoredSettings = { restored -> onUpdate { restored } },
+                isFoldableDevice = isFoldableDevice,
             )
         }
 
@@ -1094,7 +1127,11 @@ private fun HomeScreenSettingsContent(
         )
         SwitchPreferenceRow(
             title = "Allow widget resizing",
-            subtitle = "Show height +/- and pane swap controls when editing home widgets",
+            subtitle = if (isFoldableDevice) {
+                "Show height +/- and pane swap controls when editing home widgets"
+            } else {
+                "Show height +/- controls when editing home widgets"
+            },
             checked = settings.allowWidgetResizing,
             onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
         )
@@ -1153,6 +1190,7 @@ private fun HomeScreenSettingsContent(
                         settings = settings,
                         onOpenSearch = {},
                         onLaunchAppPair = {},
+                        isFoldableDevice = isFoldableDevice,
                     )
                 }
             }
@@ -1228,8 +1266,13 @@ private fun HomeScreenSettingsContent(
             }
             Text("Search bar position", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             SearchBarPlacement.entries.forEach { placement ->
+                val placementLabel = if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
+                    "Above dock — Classic bottom search bar above the dock"
+                } else {
+                    "${placement.label} — ${placement.description}"
+                }
                 RadioOptionRow(
-                    label = "${placement.label} — ${placement.description}",
+                    label = placementLabel,
                     selected = settings.searchBarPlacement == placement,
                     onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
                 )
@@ -1254,12 +1297,14 @@ private fun HomeScreenSettingsContent(
                 checked = settings.showSearchLens,
                 onCheckedChange = { checked -> onUpdate { it.copy(showSearchLens = checked) } },
             )
-            SwitchPreferenceRow(
-                title = "App Pair quick button",
-                subtitle = "Show foldable split-screen shortcut inside the search bar",
-                checked = settings.showSearchAppPair,
-                onCheckedChange = { checked -> onUpdate { it.copy(showSearchAppPair = checked) } },
-            )
+            if (isFoldableDevice) {
+                SwitchPreferenceRow(
+                    title = "App Pair quick button",
+                    subtitle = "Show foldable split-screen shortcut inside the search bar",
+                    checked = settings.showSearchAppPair,
+                    onCheckedChange = { checked -> onUpdate { it.copy(showSearchAppPair = checked) } },
+                )
+            }
         }
 
         HorizontalDivider()
@@ -1655,7 +1700,11 @@ private fun DockSettingsContent(
     ) {
         SwitchPreferenceRow(
             title = "Show dock",
-            subtitle = "Keep favorite apps anchored at the bottom (or side when unfolded)",
+            subtitle = if (isFoldableDevice) {
+                "Keep favorite apps anchored at the bottom (or side when unfolded)"
+            } else {
+                "Keep favorite apps anchored at the bottom of your home screen"
+            },
             checked = settings.showDock,
             onCheckedChange = { checked -> onUpdate { it.copy(showDock = checked) } },
         )
@@ -1846,6 +1895,7 @@ private fun AppDrawerSettingsContent(
 private fun GesturesAndAppPairContent(
     settings: LauncherSettings,
     allApps: List<AppInfo>,
+    isFoldableDevice: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val appMap = remember(allApps) { allApps.associateBy { it.packageName } }
@@ -1877,33 +1927,39 @@ private fun GesturesAndAppPairContent(
 
         HorizontalDivider()
         Text("Swipe up on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwipeUpAction.entries.forEach { action ->
-            RadioOptionRow(
-                label = action.label,
-                selected = settings.swipeUpAction == action,
-                onClick = { onUpdate { it.copy(swipeUpAction = action) } },
-            )
-        }
+        SwipeUpAction.entries
+            .filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR }
+            .forEach { action ->
+                RadioOptionRow(
+                    label = action.label,
+                    selected = settings.swipeUpAction == action,
+                    onClick = { onUpdate { it.copy(swipeUpAction = action) } },
+                )
+            }
 
         HorizontalDivider()
         Text("Swipe down on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwipeDownAction.entries.forEach { action ->
-            RadioOptionRow(
-                label = action.label,
-                selected = settings.swipeDownAction == action,
-                onClick = { onUpdate { it.copy(swipeDownAction = action) } },
-            )
-        }
+        SwipeDownAction.entries
+            .filter { isFoldableDevice || it != SwipeDownAction.APP_PAIR }
+            .forEach { action ->
+                RadioOptionRow(
+                    label = action.label,
+                    selected = settings.swipeDownAction == action,
+                    onClick = { onUpdate { it.copy(swipeDownAction = action) } },
+                )
+            }
 
         HorizontalDivider()
         Text("Double tap on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        DoubleTapAction.entries.forEach { action ->
-            RadioOptionRow(
-                label = action.label,
-                selected = settings.doubleTapAction == action,
-                onClick = { onUpdate { it.copy(doubleTapAction = action) } },
-            )
-        }
+        DoubleTapAction.entries
+            .filter { isFoldableDevice || it != DoubleTapAction.APP_PAIR }
+            .forEach { action ->
+                RadioOptionRow(
+                    label = action.label,
+                    selected = settings.doubleTapAction == action,
+                    onClick = { onUpdate { it.copy(doubleTapAction = action) } },
+                )
+            }
 
         HorizontalDivider()
         Text("Home button on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1915,31 +1971,33 @@ private fun GesturesAndAppPairContent(
             )
         }
 
-        HorizontalDivider()
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Splitscreen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Text("Split-screen App Pair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
-        Text(
-            text = "Apps launched side-by-side from the search bar App Pair shortcut or home gestures.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (isFoldableDevice) {
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.Splitscreen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Split-screen App Pair", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                text = "Apps launched side-by-side from the search bar App Pair shortcut or home gestures.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
-        AppPickerDropdown(
-            label = "First app (primary)",
-            selectedPkg = settings.appPairFirstPkg,
-            allApps = allApps,
-            appMap = appMap,
-            onSelect = { pkg -> onUpdate { it.copy(appPairFirstPkg = pkg) } },
-        )
-        AppPickerDropdown(
-            label = "Second app (adjacent)",
-            selectedPkg = settings.appPairSecondPkg,
-            allApps = allApps,
-            appMap = appMap,
-            onSelect = { pkg -> onUpdate { it.copy(appPairSecondPkg = pkg) } },
-        )
+            AppPickerDropdown(
+                label = "First app (primary)",
+                selectedPkg = settings.appPairFirstPkg,
+                allApps = allApps,
+                appMap = appMap,
+                onSelect = { pkg -> onUpdate { it.copy(appPairFirstPkg = pkg) } },
+            )
+            AppPickerDropdown(
+                label = "Second app (adjacent)",
+                selectedPkg = settings.appPairSecondPkg,
+                allApps = allApps,
+                appMap = appMap,
+                onSelect = { pkg -> onUpdate { it.copy(appPairSecondPkg = pkg) } },
+            )
+        }
     }
 }
 
@@ -2452,7 +2510,11 @@ private fun TaskbarSettingsContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                    text = "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable MotoFoldcher Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays.",
+                    text = if (isFoldableDevice) {
+                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable MotoFoldcher Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays."
+                    } else {
+                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable MotoFoldcher Taskbar in Accessibility so it stays visible even inside Phone Settings and hides automatically on Home & the Lock Screen."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
                 )
@@ -2529,7 +2591,11 @@ private fun TaskbarSettingsContent(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Hides automatically on Home & cover screen, stays active across apps",
+                    text = if (isFoldableDevice) {
+                        "Hides automatically on Home & cover screen, stays active across apps"
+                    } else {
+                        "Hides automatically on Home & lock screen, stays active across apps"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2602,31 +2668,29 @@ private fun TaskbarSettingsContent(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(
-                    text = "Enable in the outer screen",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    text = if (isFoldableDevice) {
-                        "Off by default — when disabled, the taskbar only appears on the unfolded inner screen"
-                    } else {
-                        "Turn on to show the taskbar on compact phone screens"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (isFoldableDevice) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Enable in the outer screen",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Off by default — when disabled, the taskbar only appears on the unfolded inner screen",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = settings.taskbarEnableOnOuterScreen,
+                    onCheckedChange = { checked -> onUpdate { it.copy(taskbarEnableOnOuterScreen = checked) } },
                 )
             }
-            Switch(
-                checked = settings.taskbarEnableOnOuterScreen,
-                onCheckedChange = { checked -> onUpdate { it.copy(taskbarEnableOnOuterScreen = checked) } },
-            )
         }
 
         if (isFoldableDevice) {

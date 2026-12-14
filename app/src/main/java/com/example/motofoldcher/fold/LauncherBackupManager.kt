@@ -1,6 +1,7 @@
 package com.rafyvitto.MotoFoldcher.fold
 
 import android.app.WallpaperManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import androidx.core.graphics.drawable.toBitmap
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import kotlinx.coroutines.Dispatchers
@@ -61,13 +63,121 @@ data class BackupCreateResult(
     val errorMessage: String? = null,
 )
 
+/** A restored widget whose provider is installed but requires `ACTION_APPWIDGET_BIND` user approval. */
+data class PendingWidgetBind(
+    val appWidgetId: Int,
+    val providerInfo: AppWidgetProviderInfo,
+    val entry: PinnedWidgetEntry,
+)
+
 data class BackupRestoreResult(
     val restoredSettings: Boolean,
     val restoredLayout: Boolean,
     val restoredWidgetsCount: Int,
     val skippedWidgetsCount: Int,
     val restoredWallpaper: Boolean,
+    val pendingWidgetBinds: List<PendingWidgetBind> = emptyList(),
+    val missingProviderWidgetsCount: Int = 0,
 )
+
+/** Lightweight pure-Kotlin descriptor for deterministic JVM-testable widget provider matching. */
+data class WidgetProviderCandidate(
+    val packageName: String,
+    val className: String,
+    val label: String = "",
+)
+
+/**
+ * Pure 3-tier AppWidget provider resolver & non-foldable layout normalizer used during
+ * MotoFoldcher / Lawnchair `.lawnchair` backup restoration.
+ */
+object WidgetProviderMatcher {
+
+    /**
+     * Parses a flattened Android component string (e.g. `com.pkg/.MyWidget` or
+     * `com.pkg/com.pkg.sub.MyWidget`) into `(packageName, fullClassName)`.
+     */
+    fun normalizeComponent(raw: String): Pair<String, String>? {
+        val trimmed = raw.trim()
+        val slash = trimmed.indexOf('/')
+        if (slash <= 0 || slash >= trimmed.lastIndex) return null
+        val pkg = trimmed.substring(0, slash).trim()
+        val rawCls = trimmed.substring(slash + 1).trim()
+        if (pkg.isEmpty() || rawCls.isEmpty()) return null
+        val fullCls = if (rawCls.startsWith(".")) "$pkg$rawCls" else rawCls
+        return pkg to fullCls
+    }
+
+    /**
+     * Resolves a backed-up widget provider string against installed providers on the target device:
+     * 1. Exact normalized `packageName` + `className` match.
+     * 2. Same `packageName` + matching simple class name (handles refactors across Android/app versions).
+     * 3. Same `packageName` + matching label or single exposed provider in that package.
+     */
+    fun matchProvider(
+        desiredProvider: String,
+        desiredLabel: String,
+        candidates: List<WidgetProviderCandidate>,
+    ): WidgetProviderCandidate? {
+        val (pkg, fullCls) = normalizeComponent(desiredProvider) ?: return null
+        val samePkg = candidates.filter { it.packageName.equals(pkg, ignoreCase = true) }
+        if (samePkg.isEmpty()) return null
+
+        // Tier 1: exact normalized class name
+        samePkg.firstOrNull { it.className.equals(fullCls, ignoreCase = true) }?.let { return it }
+
+        // Tier 2: simple class name match within the same package (e.g. moved subpackage)
+        val desiredSimple = fullCls.substringAfterLast('.')
+        if (desiredSimple.isNotBlank()) {
+            samePkg.firstOrNull {
+                it.className.substringAfterLast('.').equals(desiredSimple, ignoreCase = true)
+            }?.let { return it }
+        }
+
+        // Tier 3: same package label match or unique provider fallback
+        val cleanLabel = desiredLabel.trim()
+        if (cleanLabel.isNotBlank() && !cleanLabel.equals("Widget", ignoreCase = true)) {
+            samePkg.firstOrNull { c ->
+                c.label.isNotBlank() && (
+                    c.label.equals(cleanLabel, ignoreCase = true) ||
+                        c.label.contains(cleanLabel, ignoreCase = true) ||
+                        cleanLabel.contains(c.label, ignoreCase = true)
+                    )
+            }?.let { return it }
+        }
+
+        return if (samePkg.size == 1) samePkg.first() else null
+    }
+
+    /**
+     * On non-foldable phones (e.g., Galaxy S20, OnePlus 13R), ensures widgets restored from a
+     * foldable backup (`isUnfolded = true`) are promoted to `isUnfolded = false` so they are
+     * never hidden by `widgetsForScreen(isLargeScreen = false)`.
+     */
+    fun normalizeWidgetsForDevice(
+        widgets: List<PinnedWidgetEntry>,
+        isFoldable: Boolean,
+    ): List<PinnedWidgetEntry> {
+        if (isFoldable || widgets.isEmpty()) return widgets
+        val cover = widgets.filter { !it.isUnfolded }
+        if (cover.isNotEmpty()) return cover
+        return widgets.map { it.copy(isUnfolded = false) }
+    }
+
+    /**
+     * On non-foldable phones, promotes unfolded-only folders to cover (`isUnfolded = false`) so
+     * folders backed up from a foldable inner screen still appear cleanly.
+     */
+    fun normalizeFoldersForDevice(
+        folders: List<HomeFolderEntry>,
+        isFoldable: Boolean,
+    ): List<HomeFolderEntry> {
+        if (isFoldable || folders.isEmpty()) return folders
+        val cover = folders.filter { !it.isUnfolded }
+        if (cover.isNotEmpty()) return cover
+        return folders.map { it.copy(isUnfolded = false) }
+    }
+}
 
 object LauncherBackupManager {
 
@@ -468,6 +578,7 @@ object LauncherBackupManager {
         // Fallback buffers for official Lawnchair (.lawnchair) backup archives
         var lawnchairPrefsXml: ByteArray? = null
         val lawnchairDbCandidates = mutableListOf<Pair<String, ByteArray>>()
+        val lawnchairDbSidecars = mutableMapOf<String, ByteArray>()
         var isOfficialLawnchairArchive = false
 
         ZipInputStream(inputStream).use { zip ->
@@ -503,6 +614,10 @@ object LauncherBackupManager {
                             isOfficialLawnchairArchive = true
                             lawnchairDbCandidates.add(baseName to bytes)
                         }
+                        (baseName.endsWith(".db-wal") || baseName.endsWith(".db-shm")) && !baseName.contains("icon") -> {
+                            isOfficialLawnchairArchive = true
+                            lawnchairDbSidecars[baseName] = bytes
+                        }
                     }
                 }
                 zip.closeEntry()
@@ -519,10 +634,17 @@ object LauncherBackupManager {
 
         if (lawnchairDbCandidates.isNotEmpty() && cacheDir != null) {
             // Inspect all candidate SQLite DBs (e.g. launcher.db, launcher_4_by_5.db, launcher_6_by_5.db)
-            // and pick the one with the richest favorites table.
+            // and pick the one with the richest favorites table (giving extra weight to widgets).
             val bestParsed = lawnchairDbCandidates
-                .mapNotNull { (_, dbBytes) -> parseOfficialLawnchairDatabase(dbBytes, cacheDir) }
-                .maxByOrNull { it.totalItems }
+                .mapNotNull { (dbName, dbBytes) ->
+                    parseOfficialLawnchairDatabase(
+                        dbBytes = dbBytes,
+                        walBytes = lawnchairDbSidecars["$dbName-wal"],
+                        shmBytes = lawnchairDbSidecars["$dbName-shm"],
+                        cacheDir = cacheDir,
+                    )
+                }
+                .maxByOrNull { it.totalItems + (it.widgetsJson?.length() ?: 0) * 3 }
 
             if (bestParsed != null) {
                 if (bestParsed.layoutJson != null) {
@@ -671,11 +793,17 @@ object LauncherBackupManager {
 
     private fun parseOfficialLawnchairDatabase(
         dbBytes: ByteArray,
+        walBytes: ByteArray? = null,
+        shmBytes: ByteArray? = null,
         cacheDir: File,
     ): ParsedLawnchairDb? {
         val tempFile = File(cacheDir, "lc_restore_${System.nanoTime()}.db")
+        val tempWal = File("${tempFile.absolutePath}-wal")
+        val tempShm = File("${tempFile.absolutePath}-shm")
         return try {
             tempFile.writeBytes(dbBytes)
+            if (walBytes != null && walBytes.isNotEmpty()) tempWal.writeBytes(walBytes)
+            if (shmBytes != null && shmBytes.isNotEmpty()) tempShm.writeBytes(shmBytes)
             val db = SQLiteDatabase.openDatabase(tempFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             val workspaceAppsByScreen = sortedMapOf<Int, MutableList<Pair<Int, String>>>()
             val dockSlots = MutableList(8) { "" }
@@ -716,10 +844,11 @@ object LauncherBackupManager {
                         val widgetProvider = if (colWidgetProvider >= 0 && !c.isNull(colWidgetProvider)) c.getString(colWidgetProvider) else null
 
                         when {
-                            // 1. AppWidget (itemType == 4 or non-blank appWidgetProvider)
-                            !widgetProvider.isNullOrBlank() || itemType == 4 -> {
-                                if (!widgetProvider.isNullOrBlank()) {
-                                    widgetRows.add(WidgetRow(screen, cellX, cellY, spanX, spanY, widgetProvider))
+                            // 1. AppWidget (itemType == 4 or 5 custom widget, or non-blank appWidgetProvider)
+                            !widgetProvider.isNullOrBlank() || itemType == 4 || itemType == 5 -> {
+                                val cleanedProvider = widgetProvider?.trim().orEmpty()
+                                if (cleanedProvider.isNotEmpty()) {
+                                    widgetRows.add(WidgetRow(screen, cellX, cellY, spanX, spanY, cleanedProvider))
                                     totalItems++
                                 }
                             }
@@ -900,6 +1029,8 @@ object LauncherBackupManager {
             null
         } finally {
             runCatching { tempFile.delete() }
+            runCatching { tempWal.delete() }
+            runCatching { tempShm.delete() }
         }
     }
 
@@ -1014,58 +1145,105 @@ object LauncherBackupManager {
         payload: BackupPayload,
         selection: BackupSelection,
         widgetController: LauncherWidgetController,
+        isFoldable: Boolean = true,
     ): Pair<LauncherSettings, BackupRestoreResult> = withContext(Dispatchers.IO) {
         var updated = currentSettings.copy(hasCompletedOnboarding = true)
         var restoredSettings = false
         var restoredLayout = false
         var restoredWidgetsCount = 0
         var skippedWidgetsCount = 0
+        var missingProviderWidgetsCount = 0
         var restoredWallpaper = false
+        val pendingWidgetBinds = mutableListOf<PendingWidgetBind>()
 
         if (selection.includeSettings && payload.settingsJson != null) {
             updated = applySettingsJson(updated, payload.settingsJson).copy(hasCompletedOnboarding = true)
+            if (!isFoldable) {
+                updated = updated.copy(showSearchAppPair = false)
+            }
             restoredSettings = true
         }
 
         if (selection.includeLayoutAndIcons && payload.layoutAndIconsJson != null) {
             updated = applyLayoutAndIconsJson(updated, payload.layoutAndIconsJson).copy(hasCompletedOnboarding = true)
+            if (!isFoldable) {
+                updated = updated.copy(
+                    homeFolders = WidgetProviderMatcher.normalizeFoldersForDevice(updated.homeFolders, isFoldable = false),
+                )
+            }
             restoredLayout = true
         }
 
         if (selection.includeWidgets && payload.widgetsJson != null) {
             // Clear existing host widget IDs before rebinding restored widgets
             updated.pinnedWidgets.forEach { widgetController.deleteId(it.appWidgetId) }
-            val desiredWidgets = decodeWidgetsJson(payload.widgetsJson)
-            val installed = try {
-                widgetController.appWidgetManager.installedProviders.associateBy { it.provider }
+            val desiredWidgets = WidgetProviderMatcher.normalizeWidgetsForDevice(
+                widgets = decodeWidgetsJson(payload.widgetsJson),
+                isFoldable = isFoldable,
+            )
+
+            // Collect installed widget providers across calling profile + system default query
+            val allProviders: List<AppWidgetProviderInfo> = try {
+                val combined = LinkedHashMap<ComponentName, AppWidgetProviderInfo>()
+                runCatching {
+                    widgetController.appWidgetManager.getInstalledProvidersForProfile(Process.myUserHandle())
+                }.getOrDefault(emptyList()).forEach { combined[it.provider] = it }
+                runCatching {
+                    widgetController.appWidgetManager.installedProviders
+                }.getOrDefault(emptyList()).forEach { combined.putIfAbsent(it.provider, it) }
+                combined.values.toList()
             } catch (_: Exception) {
-                emptyMap()
+                emptyList()
             }
+
+            val candidatePairs: List<Pair<WidgetProviderCandidate, AppWidgetProviderInfo>> = allProviders.map { info ->
+                val label = runCatching { info.loadLabel(context.packageManager) }.getOrNull().orEmpty()
+                WidgetProviderCandidate(
+                    packageName = info.provider.packageName,
+                    className = info.provider.className,
+                    label = label,
+                ) to info
+            }
+            val candidateList = candidatePairs.map { it.first }
+            val infoByCandidate = candidatePairs.associate { it.first to it.second }
 
             val rebound = mutableListOf<PinnedWidgetEntry>()
             for (entry in desiredWidgets) {
-                val cn = ComponentName.unflattenFromString(entry.providerComponent)
-                val info = cn?.let { installed[it] }
+                val matchedCandidate = WidgetProviderMatcher.matchProvider(
+                    desiredProvider = entry.providerComponent,
+                    desiredLabel = entry.label,
+                    candidates = candidateList,
+                )
+                val info = matchedCandidate?.let { infoByCandidate[it] }
                 if (info == null) {
                     skippedWidgetsCount++
+                    missingProviderWidgetsCount++
                     continue
                 }
                 val newId = widgetController.allocateId()
-                val bound = try {
-                    widgetController.appWidgetManager.bindAppWidgetIdIfAllowed(newId, info.provider)
-                } catch (_: SecurityException) {
-                    false
-                }
+                val bound = tryBindWidgetSilently(widgetController, newId, info)
+                val friendlyLabel = runCatching { info.loadLabel(context.packageManager) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: entry.label
+                val normalizedEntry = entry.copy(
+                    appWidgetId = newId,
+                    providerComponent = info.provider.flattenToShortString(),
+                    label = friendlyLabel,
+                )
                 if (bound) {
-                    val friendlyLabel = runCatching { info.loadLabel(context.packageManager) }
-                        .getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                        ?: entry.label
-                    rebound.add(entry.copy(appWidgetId = newId, label = friendlyLabel))
+                    rebound.add(normalizedEntry)
                     restoredWidgetsCount++
                 } else {
-                    widgetController.deleteId(newId)
-                    skippedWidgetsCount++
+                    // Fresh phone / launcher doesn't yet have BIND_APPWIDGET grant:
+                    // keep the allocated ID and queue it for Android's ACTION_APPWIDGET_BIND dialog!
+                    pendingWidgetBinds.add(
+                        PendingWidgetBind(
+                            appWidgetId = newId,
+                            providerInfo = info,
+                            entry = normalizedEntry,
+                        ),
+                    )
                 }
             }
             updated = updated.copy(pinnedWidgets = rebound.distinctBy { it.appWidgetId })
@@ -1093,7 +1271,56 @@ object LauncherBackupManager {
             restoredWidgetsCount = restoredWidgetsCount,
             skippedWidgetsCount = skippedWidgetsCount,
             restoredWallpaper = restoredWallpaper,
+            pendingWidgetBinds = pendingWidgetBinds,
+            missingProviderWidgetsCount = missingProviderWidgetsCount,
         )
+    }
+
+    /**
+     * Attempts silent widget binding using the profile-aware API 21+ overload (more reliable on
+     * Android 15–17), falling back to the 2-arg overload if needed.
+     */
+    fun tryBindWidgetSilently(
+        widgetController: LauncherWidgetController,
+        appWidgetId: Int,
+        info: AppWidgetProviderInfo,
+    ): Boolean {
+        return try {
+            widgetController.appWidgetManager.bindAppWidgetIdIfAllowed(
+                appWidgetId,
+                info.profile,
+                info.provider,
+                null,
+            )
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Throwable) {
+            try {
+                widgetController.appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, info.provider)
+            } catch (_: SecurityException) {
+                false
+            }
+        }
+    }
+
+    /**
+     * Re-tries silent binding on a queue of pending widgets after the user approves the first
+     * `ACTION_APPWIDGET_BIND` dialog. Returns `(newlyBoundEntries, stillPendingBinds)`.
+     */
+    suspend fun tryBindRemainingPendingWidgets(
+        pendingBinds: List<PendingWidgetBind>,
+        widgetController: LauncherWidgetController,
+    ): Pair<List<PinnedWidgetEntry>, List<PendingWidgetBind>> = withContext(Dispatchers.IO) {
+        val newlyBound = mutableListOf<PinnedWidgetEntry>()
+        val stillPending = mutableListOf<PendingWidgetBind>()
+        for (item in pendingBinds) {
+            if (tryBindWidgetSilently(widgetController, item.appWidgetId, item.providerInfo)) {
+                newlyBound.add(item.entry)
+            } else {
+                stillPending.add(item)
+            }
+        }
+        newlyBound to stillPending
     }
 
     private fun scaleDownBitmap(bitmap: Bitmap, maxSide: Int): Bitmap {

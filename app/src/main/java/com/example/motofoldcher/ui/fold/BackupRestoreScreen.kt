@@ -1,6 +1,9 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
+import android.app.Activity
 import android.app.WallpaperManager
+import android.appwidget.AppWidgetManager
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,14 +54,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.BackupPayload
+import com.rafyvitto.MotoFoldcher.fold.BackupRestoreResult
 import com.rafyvitto.MotoFoldcher.fold.BackupSelection
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.LauncherBackupManager
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.PendingWidgetBind
+import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class ActiveWidgetBindSession(
+    val settingsSnapshot: LauncherSettings,
+    val baseResult: BackupRestoreResult,
+    val currentPrompt: PendingWidgetBind,
+    val remainingQueue: List<PendingWidgetBind>,
+    val boundEntries: List<PinnedWidgetEntry>,
+    val deniedCount: Int,
+)
 
 @Composable
 fun BackupRestoreContent(
@@ -67,6 +82,7 @@ fun BackupRestoreContent(
     widgetController: LauncherWidgetController,
     onApplyRestoredSettings: (LauncherSettings) -> Unit,
     modifier: Modifier = Modifier,
+    isFoldableDevice: Boolean = screenState.supportsBookFoldLayout,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -78,6 +94,118 @@ fun BackupRestoreContent(
 
     var pendingRestorePayload by remember { mutableStateOf<BackupPayload?>(null) }
     var restoreSelection by remember { mutableStateOf(BackupSelection()) }
+    var activeBindSession by remember { mutableStateOf<ActiveWidgetBindSession?>(null) }
+
+    fun showRestoreSummaryToast(
+        base: BackupRestoreResult,
+        totalWidgetsRestored: Int,
+        deniedWidgetsCount: Int,
+    ) {
+        val summary = buildList {
+            if (base.restoredSettings) add("settings")
+            if (base.restoredLayout) add("layout & icons")
+            if (totalWidgetsRestored > 0) add("$totalWidgetsRestored widget(s)")
+            if (base.restoredWallpaper) add("wallpaper")
+        }.joinToString(", ")
+        val notes = buildList {
+            if (base.missingProviderWidgetsCount > 0) {
+                add("${base.missingProviderWidgetsCount} widget app(s) not installed")
+            }
+            if (deniedWidgetsCount > 0) {
+                add("$deniedWidgetsCount widget(s) denied permission")
+            }
+        }
+        val skippedNote = if (notes.isNotEmpty()) " (${notes.joinToString(", ")})" else ""
+        Toast.makeText(
+            context,
+            if (summary.isNotEmpty()) "Restored $summary$skippedNote" else "Nothing restored$skippedNote",
+            Toast.LENGTH_LONG,
+        ).show()
+    }
+
+    fun buildBindIntent(item: PendingWidgetBind): Intent =
+        Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, item.appWidgetId)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, item.providerInfo.provider)
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, item.providerInfo.profile)
+        }
+
+    lateinit var launchNextWidgetBind: (PendingWidgetBind) -> Unit
+
+    val bindWidgetLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { activityResult ->
+        val session = activeBindSession ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val prompted = session.currentPrompt
+            val boundNow = activityResult.resultCode == Activity.RESULT_OK ||
+                runCatching { widgetController.appWidgetManager.getAppWidgetInfo(prompted.appWidgetId) != null }
+                    .getOrDefault(false)
+
+            val updatedBound = session.boundEntries.toMutableList()
+            var denied = session.deniedCount
+            if (boundNow) {
+                updatedBound.add(prompted.entry)
+            } else {
+                widgetController.deleteId(prompted.appWidgetId)
+                denied++
+            }
+
+            // If user checked "Always allow" on Android's widget permission dialog, this immediately
+            // binds EVERY remaining widget in one silent pass!
+            val (silentlyBound, stillPending) = LauncherBackupManager.tryBindRemainingPendingWidgets(
+                pendingBinds = session.remainingQueue,
+                widgetController = widgetController,
+            )
+            updatedBound.addAll(silentlyBound)
+
+            val mergedSettings = session.settingsSnapshot.copy(
+                hasCompletedOnboarding = true,
+                pinnedWidgets = (session.settingsSnapshot.pinnedWidgets + updatedBound)
+                    .distinctBy { it.appWidgetId },
+            )
+            latestOnApplyRestoredSettings(mergedSettings)
+
+            if (stillPending.isNotEmpty()) {
+                val nextPrompt = stillPending.first()
+                activeBindSession = session.copy(
+                    settingsSnapshot = mergedSettings,
+                    currentPrompt = nextPrompt,
+                    remainingQueue = stillPending.drop(1),
+                    boundEntries = emptyList(),
+                    deniedCount = denied,
+                )
+                launchNextWidgetBind(nextPrompt)
+            } else {
+                activeBindSession = null
+                isWorking = false
+                showRestoreSummaryToast(
+                    base = session.baseResult,
+                    totalWidgetsRestored = mergedSettings.pinnedWidgets.size,
+                    deniedWidgetsCount = denied,
+                )
+            }
+        }
+    }
+
+    launchNextWidgetBind = { item ->
+        try {
+            bindWidgetLauncher.launch(buildBindIntent(item))
+        } catch (_: Exception) {
+            widgetController.deleteId(item.appWidgetId)
+            val session = activeBindSession
+            activeBindSession = null
+            isWorking = false
+            if (session != null) {
+                session.remainingQueue.forEach { widgetController.deleteId(it.appWidgetId) }
+                showRestoreSummaryToast(
+                    base = session.baseResult,
+                    totalWidgetsRestored = session.settingsSnapshot.pinnedWidgets.size,
+                    deniedWidgetsCount = session.deniedCount + 1 + session.remainingQueue.size,
+                )
+            }
+        }
+    }
 
     val hasLiveWallpaper = remember(context) {
         try {
@@ -99,7 +227,7 @@ fun BackupRestoreContent(
                     uri = uri,
                     settings = latestSettings,
                     selection = createSelection,
-                    isFoldable = screenState.isDeviceFoldable,
+                    isFoldable = isFoldableDevice,
                 )
                 if (result.success) {
                     val note = if (createSelection.includeWallpaper && !result.wallpaperCaptured && result.wallpaperSkippedReason != null) {
@@ -201,7 +329,11 @@ fun BackupRestoreContent(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Home: ${settings.homeLayout.label} • Cover ${settings.coverColumns} cols • Dock ${settings.dockPackages.size} apps",
+                            text = if (isFoldableDevice) {
+                                "Home: ${settings.homeLayout.label} • Cover ${settings.coverColumns} cols • Dock ${settings.dockPackages.count { it.isNotEmpty() }} apps"
+                            } else {
+                                "Home: ${settings.coverColumns} columns • Dock ${settings.dockPackages.count { it.isNotEmpty() }} apps"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Text(
@@ -214,13 +346,21 @@ fun BackupRestoreContent(
 
                 BackupCheckboxRow(
                     title = "Home screen layout & icons",
-                    subtitle = "Cover & independent unfolded pages, dock order, icon shape/size, hidden apps",
+                    subtitle = if (isFoldableDevice) {
+                        "Cover & independent unfolded pages, dock order, icon shape/size, hidden apps"
+                    } else {
+                        "Home pages, folders, dock order, icon shape/size, hidden apps"
+                    },
                     checked = createSelection.includeLayoutAndIcons,
                     onCheckedChange = { createSelection = createSelection.copy(includeLayoutAndIcons = it) },
                 )
                 BackupCheckboxRow(
                     title = "Settings",
-                    subtitle = "General, home, dock, drawer, gestures & foldable screen settings",
+                    subtitle = if (isFoldableDevice) {
+                        "General, home, dock, drawer, gestures & foldable screen settings"
+                    } else {
+                        "Theme, home, dock, drawer & gesture settings"
+                    },
                     checked = createSelection.includeSettings,
                     onCheckedChange = { createSelection = createSelection.copy(includeSettings = it) },
                 )
@@ -370,7 +510,11 @@ fun BackupRestoreContent(
                             if (loaded.manifest.hasSettings) {
                                 BackupCheckboxRow(
                                     title = "Settings",
-                                    subtitle = "Launcher preferences & foldable screen configuration",
+                                    subtitle = if (isFoldableDevice) {
+                                        "Launcher preferences & foldable screen configuration"
+                                    } else {
+                                        "Launcher preferences & theme configuration"
+                                    },
                                     checked = restoreSelection.includeSettings,
                                     onCheckedChange = { restoreSelection = restoreSelection.copy(includeSettings = it) },
                                 )
@@ -413,34 +557,43 @@ fun BackupRestoreContent(
                                                     payload = loaded,
                                                     selection = restoreSelection,
                                                     widgetController = widgetController,
+                                                    isFoldable = isFoldableDevice,
                                                 )
-                                                latestOnApplyRestoredSettings(restoredSettings.copy(hasCompletedOnboarding = true))
+                                                val applied = restoredSettings.copy(hasCompletedOnboarding = true)
+                                                latestOnApplyRestoredSettings(applied)
                                                 pendingRestorePayload = null
 
-                                                val summary = buildList {
-                                                    if (result.restoredSettings) add("settings")
-                                                    if (result.restoredLayout) add("layout & icons")
-                                                    if (result.restoredWidgetsCount > 0) add("${result.restoredWidgetsCount} widget(s)")
-                                                    if (result.restoredWallpaper) add("wallpaper")
-                                                }.joinToString(", ")
-                                                val skippedNote = if (result.skippedWidgetsCount > 0) {
-                                                    " (${result.skippedWidgetsCount} widget(s) skipped)"
+                                                if (result.pendingWidgetBinds.isNotEmpty()) {
+                                                    val first = result.pendingWidgetBinds.first()
+                                                    activeBindSession = ActiveWidgetBindSession(
+                                                        settingsSnapshot = applied,
+                                                        baseResult = result,
+                                                        currentPrompt = first,
+                                                        remainingQueue = result.pendingWidgetBinds.drop(1),
+                                                        boundEntries = emptyList(),
+                                                        deniedCount = 0,
+                                                    )
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Approve widget permission to restore ${result.pendingWidgetBinds.size} widget(s)",
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                    launchNextWidgetBind(first)
                                                 } else {
-                                                    ""
+                                                    isWorking = false
+                                                    showRestoreSummaryToast(
+                                                        base = result,
+                                                        totalWidgetsRestored = result.restoredWidgetsCount,
+                                                        deniedWidgetsCount = 0,
+                                                    )
                                                 }
-                                                Toast.makeText(
-                                                    context,
-                                                    if (summary.isNotEmpty()) "Restored $summary$skippedNote" else "Nothing restored$skippedNote",
-                                                    Toast.LENGTH_LONG,
-                                                ).show()
                                             } catch (e: Exception) {
+                                                isWorking = false
                                                 Toast.makeText(
                                                     context,
                                                     "Restore failed: ${e.message ?: "unknown error"}",
                                                     Toast.LENGTH_LONG,
                                                 ).show()
-                                            } finally {
-                                                isWorking = false
                                             }
                                         }
                                     },

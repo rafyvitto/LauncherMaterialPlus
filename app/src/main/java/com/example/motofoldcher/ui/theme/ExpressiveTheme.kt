@@ -6,6 +6,7 @@ import android.graphics.PorterDuff
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.CircleShape
@@ -387,9 +388,9 @@ fun ThemedPanel(
                 }
             } else {
                 val basePlate = if (dark) {
-                    lerp(Color(0xFF161E2E), MaterialTheme.colorScheme.primary, 0.14f)
+                    lerp(Color(0xFF141C2B), MaterialTheme.colorScheme.primary, 0.16f)
                 } else {
-                    lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.08f)
+                    lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.10f)
                 }
                 val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.16f, 0.72f)
                 val useLiveHaze = hazeState != null
@@ -398,7 +399,7 @@ fun ThemedPanel(
                 val surfaceColor = if (useLiveHaze) {
                     Color.Transparent
                 } else {
-                    basePlate.copy(alpha = (baseAlpha * 0.72f).coerceIn(0.16f, 0.50f))
+                    basePlate.copy(alpha = (baseAlpha * 0.62f).coerceIn(0.14f, 0.44f))
                 }
                 Surface(
                     shape = shape,
@@ -414,15 +415,15 @@ fun ThemedPanel(
                             refractionStrength = settings.liquidRefractionStrength,
                             specularStrength = settings.glassHighlightStrength,
                             containerColor = basePlate,
-                            tintAlpha = (baseAlpha * 0.42f).coerceIn(0.10f, 0.28f),
+                            tintAlpha = (baseAlpha * 0.36f).coerceIn(0.08f, 0.24f),
                         )
                         .liquidGlassLensRim(
                             shape = shape,
                             enabled = true,
                             dark = dark,
-                            specStrength = settings.glassHighlightStrength,
+                            specStrength = (settings.glassHighlightStrength * 1.12f).coerceIn(0f, 1.5f),
                             dispersion = settings.liquidRefractionStrength,
-                            rimAlpha = spec.outlineAlpha * 0.7f,
+                            rimAlpha = spec.outlineAlpha * 0.85f,
                         ),
                 ) {
                     Box(content = content)
@@ -475,12 +476,23 @@ fun ThemedPanel(
             }
         }
         else -> {
-            val alpha = alphaOverride ?: if (spec.lite) 0.98f else 0.94f
+            val alpha = when {
+                alphaOverride != null && alphaOverride <= 0.01f -> 0f
+                spec.lite -> (alphaOverride ?: 0.98f).coerceAtLeast(0.96f)
+                else -> (alphaOverride ?: 0.95f).coerceIn(0.15f, 1f)
+            }
+            val borderStroke = if (spec.lite && alpha > 0.01f) {
+                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            } else {
+                null
+            }
             Surface(
                 shape = shape,
                 color = expressiveColor.copy(alpha = alpha),
                 contentColor = contentColor,
-                shadowElevation = if (spec.shadows) 4.dp else 0.dp,
+                tonalElevation = if (spec.accentChrome && alpha > 0.01f) 4.dp else 0.dp,
+                shadowElevation = if (spec.shadows && alpha > 0.01f) 6.dp else 0.dp,
+                border = borderStroke,
                 modifier = modifier,
             ) {
                 Box(content = content)
