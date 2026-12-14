@@ -14,7 +14,7 @@ val releaseProps = Properties().apply {
 
 android {
     namespace = "com.rafyvitto.MotoFoldcher"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.rafyvitto.MotoFoldcher"
@@ -76,6 +76,13 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.window:window:1.3.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    // Material 3 Frosted & Liquid Glass real-time Compose backdrop blur/refraction (Haze 2)
+    implementation("dev.chrisbanes.haze:haze:2.0.1")
+    implementation("dev.chrisbanes.haze:haze-blur:2.0.1")
+    implementation("dev.chrisbanes.haze:haze-blur-materials:2.0.1")
+    implementation("dev.chrisbanes.haze:haze-blur-material3:2.0.1")
+    implementation("dev.chrisbanes.haze:haze-glass:2.0.1")
+    implementation("dev.chrisbanes.haze:haze-glass-material3:2.0.1")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
 }

@@ -88,6 +88,12 @@ object LauncherBackupManager {
         put("afterFold", settings.afterFold.key)
         put("trackHingeAngle", settings.trackHingeAngle)
         put("launcherStyle", settings.launcherStyle.key)
+        put("glassOpacity", settings.glassOpacity.toDouble())
+        put("glassBlurStrength", settings.glassBlurStrength.toDouble())
+        put("glassHighlightStrength", settings.glassHighlightStrength.toDouble())
+        put("liquidSensorLighting", settings.liquidSensorLighting)
+        put("liquidRefractionStrength", settings.liquidRefractionStrength.toDouble())
+        put("frostedReduceTransparency", settings.frostedReduceTransparency)
         put("darkTheme", settings.darkTheme.key)
         put("useDynamicColors", settings.useDynamicColors)
         put("accentColor", settings.accentColor.key)
@@ -157,6 +163,12 @@ object LauncherBackupManager {
         afterFold = FoldAfterFold.fromKey(json.optString("afterFold", base.afterFold.key)),
         trackHingeAngle = json.optBoolean("trackHingeAngle", base.trackHingeAngle),
         launcherStyle = LauncherStyle.fromKey(json.optString("launcherStyle", base.launcherStyle.key)),
+        glassOpacity = json.optDouble("glassOpacity", base.glassOpacity.toDouble()).toFloat().coerceIn(0.15f, 0.88f),
+        glassBlurStrength = json.optDouble("glassBlurStrength", base.glassBlurStrength.toDouble()).toFloat().coerceIn(0f, 1f),
+        glassHighlightStrength = json.optDouble("glassHighlightStrength", base.glassHighlightStrength.toDouble()).toFloat().coerceIn(0f, 1.4f),
+        liquidSensorLighting = json.optBoolean("liquidSensorLighting", base.liquidSensorLighting),
+        liquidRefractionStrength = json.optDouble("liquidRefractionStrength", base.liquidRefractionStrength.toDouble()).toFloat().coerceIn(0f, 1f),
+        frostedReduceTransparency = json.optBoolean("frostedReduceTransparency", base.frostedReduceTransparency),
         darkTheme = DarkThemeOption.fromKey(json.optString("darkTheme", base.darkTheme.key)),
         useDynamicColors = json.optBoolean("useDynamicColors", base.useDynamicColors),
         accentColor = AccentColorOption.fromKey(json.optString("accentColor", base.accentColor.key)),

@@ -133,7 +133,7 @@ import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
-import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.ceil
@@ -1138,10 +1138,12 @@ fun HostedWidgetCard(
                             .fillMaxSize()
                             .alpha(if (isBeingDragged) 0.28f else 1f)
                             .clip(shape)
-                            .glassEdge(
+                            .liquidGlassLensRim(
                                 shape = shape,
                                 enabled = showAnyBackdrop && spec.glass && !isResizing,
-                                strength = 0.65f,
+                                dark = isDarkWidgetSurface,
+                                specStrength = widgetFrostSheen * 0.85f,
+                                dispersion = 0.72f,
                                 rimAlpha = 0.2f,
                             )
                             .frostedVeil(

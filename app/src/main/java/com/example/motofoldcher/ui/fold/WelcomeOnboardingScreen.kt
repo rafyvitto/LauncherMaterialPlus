@@ -510,7 +510,7 @@ private fun WelcomeStyleStep(
     val activeStyleTitle = when (settings.launcherStyle) {
         LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
         LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
-        LauncherStyle.FROSTED_GLASS -> "Frosted Glass"
+        LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
         LauncherStyle.LITE -> "Material You Lite"
     }
 
@@ -572,7 +572,7 @@ private fun WelcomeStyleStep(
         val title = when (style) {
             LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
             LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
-            LauncherStyle.FROSTED_GLASS -> "Frosted Glass"
+            LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
             LauncherStyle.LITE -> "Material You Lite"
         }
         WelcomeOptionCard(
@@ -580,7 +580,7 @@ private fun WelcomeStyleStep(
             subtitle = style.tagline,
             icon = icon,
             selected = selected,
-            onClick = { onUpdate { it.copy(launcherStyle = style) } },
+            onClick = { onUpdate { it.withLauncherStyle(style) } },
         )
     }
 

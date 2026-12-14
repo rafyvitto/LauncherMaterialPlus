@@ -103,6 +103,7 @@ import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
+import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import com.rafyvitto.MotoFoldcher.fold.WaveFoldOverlay
@@ -133,8 +134,15 @@ import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
+import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
+import com.rafyvitto.MotoFoldcher.ui.theme.LauncherWindowBlurEffect
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.ProvideExpressiveTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -1152,7 +1160,34 @@ fun ExpressiveFoldableHome(
         label = "WallpaperDepthScale",
     )
 
+    val themeSpec = LocalThemeSpec.current
+    val homeHazeState = rememberHazeState()
+    val drawerHasGlassEffect = settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS ||
+        settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
+        (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
+    val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
+    val overlayBlurProgress = maxOf(
+        if (drawerHasGlassEffect) drawerProgress.value else 0f,
+        if (themeSpec.isTranslucent && (
+                openFolderId != null ||
+                    isWidgetPickerOpen ||
+                    homeOptionsAnchor != null ||
+                    editingAppIcon != null ||
+                    editingFolderId != null
+                )
+        ) 1f else 0f,
+    )
+    val windowBlurBehindPx = FrostedGlassMath.computeWindowBlurBehindPx(
+        progress = overlayBlurProgress,
+        blurStrength = settings.glassBlurStrength,
+    )
+    LauncherWindowBlurEffect(
+        blurBehindRadiusPx = windowBlurBehindPx,
+        enabled = needHomeHazeSource,
+    )
+
     CompositionLocalProvider(
+        LocalHomeHazeState provides homeHazeState,
         LocalOpenAppWidgets provides { pkg ->
             isDrawerOpen = false
             homeOptionsAnchor = null
@@ -1514,6 +1549,13 @@ fun ExpressiveFoldableHome(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (needHomeHazeSource) {
+                        Modifier.hazeSource(state = homeHazeState)
+                    } else {
+                        Modifier
+                    },
+                )
                 .graphicsLayer {
                     val drawerDepthScale = if (settings.wallpaperDepthEffect) {
                         1f - 0.035f * drawerProgress.value.coerceIn(0f, 1f)
@@ -1980,11 +2022,14 @@ fun ExpressiveFoldableHome(
             exit = slideOutVertically(targetOffsetY = { it }),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Surface(
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 8.dp,
-                shadowElevation = 16.dp,
+            val widgetSheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+            ThemedPanel(
+                shape = widgetSheetShape,
+                settings = settings,
+                expressiveColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                alphaOverride = if (themeSpec.isTranslucent) 0.72f else 0.98f,
+                hazeState = if (themeSpec.isTranslucent) homeHazeState else null,
                 modifier = Modifier
                     .fillMaxWidth(if (screenState.isLargeScreen) 0.78f else 1f)
                     .widthIn(max = 500.dp)
