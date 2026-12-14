@@ -36,66 +36,68 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Screenshots
 
-### Settings Hub, Theme, Home, Dock, App Drawer, Gestures & About
+### Home Screen, Widgets & Menus
 
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/00-launcher-settings.jpg" width="210" alt="Launcher Settings Hub" /><br />
-      <sub><b>Launcher Settings</b><br />Searchable settings dashboard</sub>
+      <img src="docs/screenshots/01-home-liquid-glass-widgets.jpg" width="240" alt="Liquid Glass Home &amp; Widgets" /><br />
+      <sub><b>Liquid Glass Home &amp; Widgets</b><br />Tight-bounds AGSL glass frames, Dock &amp; QSB</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/01-theme-design-system.jpg" width="210" alt="Theme &amp; Design System" /><br />
-      <sub><b>Theme &amp; Design System</b><br />Liquid Glass, Expressive &amp; Lite</sub>
+      <img src="docs/screenshots/02-home-frosted-glass.jpg" width="240" alt="Material 3 Frosted Home" /><br />
+      <sub><b>Material 3 Frosted Home</b><br />Frosted clock/weather widget, folders &amp; Dock</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/02-theme-accent-color-style.jpg" width="210" alt="Accent Color &amp; Color Style" /><br />
-      <sub><b>Accent Color &amp; Color Style</b><br />Swatches, Expressive &amp; AMOLED</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/03-home-search-bar.jpg" width="210" alt="Home &amp; Search Bar Settings" /><br />
-      <sub><b>Home &amp; Search Bar</b><br />Movable items &amp; live QSB preview</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/08-dock-style-color.jpg" width="210" alt="Dock Style &amp; Color" /><br />
-      <sub><b>Dock Customization</b><br />Frosted Glass, tint &amp; opacity</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/09-app-drawer-style-color.jpg" width="210" alt="App Drawer Style &amp; Color" /><br />
-      <sub><b>App Drawer</b><br />Surface style, tint &amp; suggestions</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="210" alt="Gestures &amp; App Pair" /><br />
-      <sub><b>Gestures &amp; App Pair</b><br />Swipe anywhere &amp; custom actions</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/11-about-credits.jpg" width="210" alt="About &amp; Credits" /><br />
-      <sub><b>About &amp; Credits</b><br />GitHub profile, repo &amp; credits</sub>
+      <img src="docs/screenshots/03-home-longpress-popup.jpg" width="240" alt="Segmented Home Long-Press Menu" /><br />
+      <sub><b>Segmented Long-Press Menu</b><br />M3 Expressive segmented rows on frosted glass</sub>
     </td>
   </tr>
 </table>
 
-### Foldable Screen Settings
+### Material 3 Expressive Settings &amp; Features
 
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/04-foldable-home-layout.jpg" width="210" alt="Foldable Home Layouts" /><br />
-      <sub><b>Unfolded Home Layout</b><br />Two pages, Expand, Mirror &amp; Independent</sub>
+      <img src="docs/screenshots/04-settings-dashboard.jpg" width="240" alt="Launcher Settings Hub" /><br />
+      <sub><b>Launcher Settings Hub</b><br />M3E segmented cards &amp; polygon hero badges</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/05-foldable-page-order-dock.jpg" width="210" alt="Foldable Page Order &amp; Dock Modes" /><br />
-      <sub><b>Page Order &amp; Foldable Dock</b><br />Opening direction, Merge &amp; Side dock</sub>
+      <img src="docs/screenshots/05-theme-design-system.jpg" width="240" alt="Theme &amp; Design Systems" /><br />
+      <sub><b>Theme &amp; Design Systems</b><br />4 global styles, M3E sliders &amp; switches</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/06-foldable-drawer-transitions.jpg" width="210" alt="Foldable App Drawer &amp; Transitions" /><br />
-      <sub><b>Drawer &amp; Fold Transitions</b><br />Window, Light wave, Open book &amp; Simple</sub>
+      <img src="docs/screenshots/06-home-search-bar-settings.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
+      <sub><b>Home &amp; Search Bar</b><br />Movable items, resize toggles &amp; live QSB preview</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/07-foldable-screen-settings.jpg" width="240" alt="Foldable Screen Settings" /><br />
+      <sub><b>Foldable Screen Settings</b><br />Animated dual-pane preview &amp; 4 unfolded modes</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/07-foldable-hinge-after-fold.jpg" width="210" alt="Hinge Angle &amp; After Folding" /><br />
-      <sub><b>Hinge Tracking &amp; After Fold</b><br />Real-time hinge angle &amp; landing page</sub>
+      <img src="docs/screenshots/08-taskbar-settings.jpg" width="240" alt="Persistent Taskbar Settings" /><br />
+      <sub><b>Persistent Taskbar</b><br />One UI-style floating bar &amp; permission status</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/09-app-drawer-settings.jpg" width="240" alt="App Drawer Styling" /><br />
+      <sub><b>App Drawer Styling</b><br />Surface styles, tint swatches &amp; opacity slider</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
+      <sub><b>Gestures &amp; App Pair</b><br />Swipe sensitivity &amp; shape-morphing radios</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/11-backup-restore.jpg" width="240" alt="Backup &amp; Restore" /><br />
+      <sub><b>Backup &amp; Restore</b><br />Live snapshot &amp; selective .lawnchair restore</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/12-about-credits.jpg" width="240" alt="About &amp; Credits" /><br />
+      <sub><b>About &amp; Credits</b><br />Developer profile, GitHub repo &amp; credits</sub>
     </td>
   </tr>
 </table>
@@ -144,9 +146,10 @@ Wallpaper-first multi-page workspace with locked dead-center wallpaper alignment
   - **Edge-to-Edge Scrim & Fluid Opening Animations**: Full-screen backdrop scrim with selectable **Folder opening animations** (**Spring Zoom**, **Fluid Expand**, **Glide Up**, **Soft Fade**, **Instant**).
 - **Lawnchair 16-dev Floating Home Popup & Context Menus**:
   - Long-pressing empty home space anchors a themed floating popup right at your finger without shrinking the workspace; customize visible shortcuts and choose **Long-press popup menu animations** (**Spring Pop**, **Glide Reveal**, **Soft Fade**, **Instant**).
-- **Interactive AppWidgets**:
+- **Interactive AppWidgets & Tight-Bounds Glass Frames**:
   - Open the async **Widget Drawer** and long-press to drag widgets directly onto any Home page.
   - Long-press a placed widget and lift to open the full-pane **WidgetResizeOverlay** with unclipped `46dp` handle hit targets on all 4 edges, live grid span badge (`cols×rows`), smart auto-positioned toolbar, and an in-widget **Edit** button for reconfigurable widgets.
+  - **Analytical Tight-Bounds Widget Glass & Frosted Backdrops** (`WidgetSilhouetteEngine.kt`): Measures each widget's live visible content bounds (`WidgetBoundsExtractor`) with zero persistent bitmap memory and draws a crisp native-DPI 3-layer vector frame with a symmetrical `7dp` translucent glass cushion around both compact non-square widgets (Clock, Weather) and full card widgets (NPR, Calendar, Watchlist).
   - Customize widget corner roundness (`0–32dp`), outer padding (`0–20dp`), **space between widgets** (`0–28dp`), and optional subtle card backdrop, with dynamic aspect-ratio widget previews on both cover and unfolded inner screens.
   - Raw screen-coordinate touch tracking inside `LauncherAppWidgetHostView` ensures swiping Home pages or scrolling inside list widgets (Outlook, Gmail, NPR) never misfires long-presses.
 - **Page Swipe & App Opening Animations**:
@@ -172,6 +175,8 @@ Located in **Settings → Theme & Icon Pack** (switching Design Systems automati
   - **Material 3 Frosted (marodriguezd + Haze 2)**: Real-time Haze 2 `hazeBlur` tonal frosted acrylic surfaces, Android 12+ cross-window live wallpaper blur (`FLAG_BLUR_BEHIND`) on overlays, subtle frosted noise grain, and **Reduce transparency** opaque fallback (decoupled from OEM `isCrossWindowBlurEnabled` so in-app glass/frost always works reliably on Samsung One UI). Tunable **Frost opacity**, **Frosted blur radius**, and **Frost sheen & hairline edge**.
   - **Material 3 Expressive**: Tunable spring bounce intensity, bold headlines, and tonal accent chrome.
   - **Material You Lite**: Uniform `16dp` corners with zero blur/shadows for maximum frame smoothness.
+- **Material 3 `1.5.0` Expressive UI & Motion (`M3ExpressiveComponents.kt`, `M3ExpressiveMotion.kt`)**:
+  - Powered by official `MaterialExpressiveTheme`, `MotionScheme.expressive()` canonical 6-spring Spatial/Effects physics, Android 16 segmented Settings rows (`24dp` outer / `6dp` inner / `2dp` gaps), `ExpressiveMenuShapes` segmented popup menus (`12dp` / `4dp`), `ExpressiveSwitch`, `16dp` pill-track `ExpressiveSlider`, `ExpressiveConnectedButtonGroup`, `ExpressiveFloatingToolbar`, morphing `ContainedLoadingIndicator`, and genuine `RoundedPolygon` contrasting shapes (`Cookie9Sided`, `Cookie12Sided`, `Clover4Leaf`, `SoftBurst`, `Sunny`, `Gem`).
 - **Accent Color & Color Style**: 10 curated Accent Colors (including Dynamic Wallpaper) + 6 Color Styles (**Tonal Spot**, **Vibrant**, **Expressive**, **Soft Pastel**, **Monochrome**, **Pitch Black AMOLED**), plus Light/Dark/System theme mode and wallpaper dim scrim.
 - **Icon Packs & Shapes**: **Material You Themed** (Android 13+ monochrome layers), **System Default**, **Monochrome Ink**, or third-party ADW/Nova/Apex icon pack APKs, with 8 shapes (**System**, **Circle**, **Squircle**, **Rounded square**, **Clover**, **Cookie**, **Pill**, **Gem**) and continuous sizing (`40dp–68dp`).
 
@@ -203,7 +208,7 @@ Located in **Settings → App drawer**:
 ---
 
 ### 9. Backup & Restore (`.lawnchair` Archives) & About
-- **Backup & Restore** (**Settings → Backup & restore**): Export and selectively restore `.lawnchair` ZIP archives (including official Lawnchair backups with SQLite/XML workspace icons & folders) covering **Settings**, **Home Layout, Folders & Custom Icons**, **Widgets**, and **Wallpaper**.
+- **Backup & Restore** (**Settings → Backup & restore**): Export and selectively restore `.lawnchair` ZIP archives (including official Lawnchair backups with SQLite WAL/SHM & XML workspace icons, folders, and widgets) covering **Settings**, **Home Layout, Folders & Custom Icons**, **Widgets** (with interactive `ACTION_APPWIDGET_BIND` binding queue and `WidgetProviderMatcher` fallback across Android 10–17 devices), and **Wallpaper**.
 - **About & Credits** (**Settings → About**): Displays developer GitHub profile avatar, direct repository link, version info, and upstream credits, navigated with smooth Material 3 Expressive & Shared-Axis X/Y settings transitions.
 
 ---
@@ -242,11 +247,14 @@ app/src/main/java/com/example/motofoldcher/
     │   └── WidgetPickerSheet.kt        # Async Widget Drawer, LauncherAppWidgetHostView & full-pane WidgetResizeOverlay
     └── theme/
         ├── Color.kt
-        ├── ExpressiveTheme.kt          # Liquid Glass / Material 3 Frosted / Expressive / Lite tokens, ThemedPanel & accent palettes
+        ├── ExpressiveTheme.kt          # MaterialExpressiveTheme, Liquid Glass / M3 Frosted / Expressive / Lite tokens & ThemedPanel
         ├── LiquidGlassEngine.kt        # QWEA0 API 33+ AGSL SDF optical rim, chromatic dispersion & 60 fps gravity-sensor lighting
+        ├── M3ExpressiveComponents.kt   # ExpressiveSwitch, ExpressiveSlider, ConnectedButtonGroup, FloatingToolbar, SegmentedRows & RoundedPolygons
+        ├── M3ExpressiveMotion.kt       # Canonical M3E 6-spring Spatial & Effects physics specs and press-morph helpers
         ├── Material3FrostedEngine.kt   # Haze 2 hazeBlur/hazeGlass modifiers, Android 12+ WindowBlurEffect & accessibility fallbacks
         ├── Theme.kt
-        └── Type.kt
+        ├── Type.kt
+        └── WidgetSilhouetteEngine.kt   # Live visible widget content-bounds extraction & native-DPI analytical glass/frosted frames
 ```
 
 ---
@@ -255,7 +263,7 @@ app/src/main/java/com/example/motofoldcher/
 
 - **Package / Namespace**: `com.rafyvitto.MotoFoldcher`
 - **SDK**: `minSdk = 29` (Android 10), `compileSdk = 37`, `targetSdk = 35`
-- **Toolchain**: AGP `9.5.3`, Kotlin `2.4.20`, Java `17`, Jetpack Compose BOM `2024.11.00`, Haze `2.0.1`
+- **Toolchain**: AGP `9.5.3`, Kotlin `2.4.20`, Java `17`, Jetpack Compose BOM `2026.06.00`, Material 3 `1.5.0`, `graphics-shapes` `1.1.0`, Haze `2.0.1`
 
 ### Build Debug / Release APK & Run Unit Tests
 From the project root:
@@ -272,4 +280,4 @@ On Windows PowerShell:
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
 - Signed R8 Release APK output: `app/build/outputs/apk/release/app-release.apk` (requires local `release.properties` + `release.keystore`, excluded from git)
-- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **31 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips, multi-page drag reordering, widget grid snapping, custom icon maps, Liquid Glass tilt sensor remapping & Material 3 Frosted blur/fallback rules, design-system synchronization (`withLauncherStyle`), and all animation/theme enums.
+- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **34 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips & `WidgetProviderMatcher`, multi-page drag reordering, widget grid snapping, tight-bounds `WidgetBoundsMath`, custom icon maps, Liquid Glass tilt sensor remapping & Material 3 Frosted blur/fallback rules, design-system synchronization (`withLauncherStyle`), and Material 3 `1.5.0` Expressive motion/shape helpers.
