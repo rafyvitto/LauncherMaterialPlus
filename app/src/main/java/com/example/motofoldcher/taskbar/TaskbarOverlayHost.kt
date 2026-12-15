@@ -885,16 +885,36 @@ private fun PersistentTaskbarPillHost(
     AnimatedContent(
         targetState = isExpanded,
         transitionSpec = {
+            val enterAnim = when (settings.taskbarOpenAnimation) {
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SPRING_ZOOM ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.62f, animationSpec = M3ExpressiveMotion.defaultSpatial())
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.MORPH_EXPAND ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.36f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SLIDE_UP ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(animationSpec = M3ExpressiveMotion.defaultSpatial()) { it / 4 } + scaleIn(initialScale = 0.90f, animationSpec = M3ExpressiveMotion.defaultSpatial())
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.FADE ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects())
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.INSTANT ->
+                    fadeIn(M3ExpressiveMotion.fastEffects())
+            }
+
+            val exitAnim = when (settings.taskbarOpenAnimation) {
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SPRING_ZOOM ->
+                    fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(targetScale = 0.72f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.MORPH_EXPAND ->
+                    fadeOut(tween(120)) + scaleOut(targetScale = 0.50f, animationSpec = tween(120))
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SLIDE_UP ->
+                    fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 5 }
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.FADE ->
+                    fadeOut(tween(150))
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.INSTANT ->
+                    fadeOut(tween(40))
+            }
+
             if (targetState) {
-                (slideInVertically(M3ExpressiveMotion.defaultSpatial()) { it / 2 } +
-                    fadeIn(M3ExpressiveMotion.fastEffects()) +
-                    scaleIn(initialScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial())) togetherWith
-                    fadeOut(M3ExpressiveMotion.fastEffects())
+                enterAnim togetherWith fadeOut(M3ExpressiveMotion.fastEffects())
             } else {
-                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith
-                    (slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 2 } +
-                        fadeOut(M3ExpressiveMotion.fastEffects()) +
-                        scaleOut(targetScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial()))
+                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith exitAnim
             }
         },
         label = "PersistentTaskbarExpandTransition",

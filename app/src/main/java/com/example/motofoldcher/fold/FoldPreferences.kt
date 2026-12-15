@@ -725,6 +725,7 @@ object PrefKeys {
     val TASKBAR_RECENT_COUNT = intPreferencesKey("exp_taskbar_recent_count")
     val TASKBAR_BOTTOM_OFFSET_DP = intPreferencesKey("exp_taskbar_bottom_offset_dp")
     val TASKBAR_AUTO_HIDE_SECONDS = intPreferencesKey("exp_taskbar_auto_hide_seconds")
+    val TASKBAR_OPEN_ANIMATION = stringPreferencesKey("taskbar_open_animation")
 }
 
 enum class FolderPopupMode(
@@ -943,6 +944,7 @@ data class LauncherSettings(
     val taskbarRecentCount: Int = 3,
     val taskbarBottomOffsetDp: Int = 8,
     val taskbarAutoHideSeconds: Int = 6,
+    val taskbarOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
     val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
@@ -1329,6 +1331,7 @@ private fun parseLauncherSettings(
             taskbarRecentCount = (prefs[PrefKeys.TASKBAR_RECENT_COUNT] ?: 3).coerceIn(2, 6),
             taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 8).coerceIn(0, 72),
             taskbarAutoHideSeconds = (prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] ?: 6).coerceIn(0, 15),
+            taskbarOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.TASKBAR_OPEN_ANIMATION]),
         )
 }
 
@@ -1455,5 +1458,6 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.TASKBAR_RECENT_COUNT] = updated.taskbarRecentCount.coerceIn(2, 6)
         prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] = updated.taskbarBottomOffsetDp.coerceIn(0, 72)
         prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] = updated.taskbarAutoHideSeconds.coerceIn(0, 15)
+        prefs[PrefKeys.TASKBAR_OPEN_ANIMATION] = updated.taskbarOpenAnimation.key
     }
 }
