@@ -121,7 +121,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
-import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
@@ -949,7 +949,7 @@ private fun PersistentTaskbarPillHost(
                         dispersion = settings.liquidRefractionStrength,
                         rimAlpha = 0.30f,
                     )
-                    .frostedVeil(pillShape, enabled = spec.frosted, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
+                    .frostedAcrylicBevel(pillShape, enabled = spec.frosted, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
                     .pointerInput(collapseThresholdPx) {
                         detectVerticalDragGestures(
                             onDragStart = { collapseDrag = 0f },
@@ -1194,7 +1194,7 @@ private fun FloatingAppDrawerOverlay(
                     dispersion = settings.liquidRefractionStrength,
                     rimAlpha = 0.28f,
                 )
-                .frostedVeil(
+                .frostedAcrylicBevel(
                     shape = cardShape,
                     enabled = useFloatingDrawerFrosted,
                     dark = !isLightDrawerSurface,

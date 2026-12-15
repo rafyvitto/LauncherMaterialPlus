@@ -100,7 +100,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
-import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
@@ -594,7 +594,7 @@ fun LawnchairAppDrawer(
                     containerColor = drawerBaseColor,
                     tintAlpha = (drawerAlpha * 0.34f).coerceIn(0.08f, 0.30f),
                 )
-                .frostedVeil(
+                .frostedAcrylicBevel(
                     shape = drawerSheetShape,
                     enabled = useWidgetCardFrost && glassAvailable,
                     dark = isDarkDrawerSurface,

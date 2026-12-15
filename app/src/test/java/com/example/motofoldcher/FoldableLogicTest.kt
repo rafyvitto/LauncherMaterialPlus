@@ -1311,6 +1311,28 @@ class FoldableLogicTest {
         assertTrue(fullBlur in 1..FrostedGlassMath.MAX_WINDOW_BLUR_BEHIND_PX)
         assertEquals(0, fullBlur % 4)
 
+        // Frosted wallpaper Gaussian blur: radius scales with strength, and blurring a hard
+        // black/white split produces a smooth gradient while preserving overall brightness.
+        val softRadius = FrostedGlassMath.computeWallpaperBlurRadiusPx(0f)
+        val strongRadius = FrostedGlassMath.computeWallpaperBlurRadiusPx(1f)
+        assertTrue(strongRadius > softRadius)
+        val bw = 32
+        val bh = 8
+        val px = IntArray(bw * bh) { i -> if (i % bw < bw / 2) 0xFF000000.toInt() else 0xFFFFFFFF.toInt() }
+        val beforeSum = px.sumOf { it and 0xFF }
+        FrostedGlassMath.gaussianBlurPixels(px, bw, bh, radius = 3)
+        val midLeft = px[bw / 2 - 1] and 0xFF
+        val midRight = px[bw / 2] and 0xFF
+        assertTrue(midLeft in 1..254)
+        assertTrue(midRight in 1..254)
+        assertTrue(midRight >= midLeft)
+        val afterSum = px.sumOf { it and 0xFF }
+        assertTrue(kotlin.math.abs(afterSum - beforeSum) < beforeSum * 0.05)
+        // Vibrancy boost lifts highlights but never overflows channels
+        val boosted = FrostedGlassMath.boostFrostVibrancy(0xFF808080.toInt())
+        assertTrue((boosted and 0xFF) > 0x80)
+        assertEquals(0xFF, (FrostedGlassMath.boostFrostVibrancy(0xFFFFFFFF.toInt()) and 0xFF))
+
         // Cross-window blur respects both systemBlurEnabled and reduceTransparency, while
         // in-app Liquid Glass / Material 3 Frosted stay active on OEMs where isCrossWindowBlurEnabled=false
         // unless the user explicitly enables Reduce Transparency.

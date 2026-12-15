@@ -1,23 +1,56 @@
 package com.rafyvitto.MotoFoldcher.ui.theme
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -29,19 +62,24 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
-import dev.chrisbanes.haze.blur.material3.Material3
 import dev.chrisbanes.haze.glass.GlassAccessibilitySettings
 import dev.chrisbanes.haze.glass.GlassOptics
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.OpticalSizeValue
 import dev.chrisbanes.haze.glass.SurfaceProfile
 import dev.chrisbanes.haze.glass.hazeGlass
-import dev.chrisbanes.haze.glass.material3.material3
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.function.Consumer
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Tracks whether in-app translucent glass/frosted rendering (Haze 2 + QWEA0 AGSL optics) is active.
+ * Tracks whether in-app translucent glass/frosted rendering (Haze 2 + AGSL optics) is active.
  * Driven strictly by the user's in-app `Reduce transparency` accessibility toggle so OEM cross-window
  * blur flags (e.g. Samsung One UI `isCrossWindowBlurEnabled == false`) NEVER kill Liquid Glass or
  * Material 3 Frosted on the Dock, Google Search Bar, App Drawer, or Popup Menus.
@@ -68,17 +106,64 @@ val LocalHomeHazeState = compositionLocalOf<HazeState?> { null }
  */
 val LocalDrawerHazeState = compositionLocalOf<HazeState?> { null }
 
+/** Origin of the live frosted wallpaper backdrop. */
+enum class WallpaperFrostSource {
+    /** Directly sampled from Android's `WallpaperManager` static wallpaper. */
+    LIVE_SYSTEM,
+    /** Loaded from the app's private cached wallpaper (synced via Photo Picker or backup restore). */
+    CACHED_CUSTOM,
+    /** Fallback luminous ambient bloom generated from zero-permission `WallpaperColors`. */
+    COLORS_ONLY,
+}
+
+/**
+ * Pre-blurred screen-aligned wallpaper snapshot + live `WallpaperColors` palette shared across
+ * every Material 3 Frosted surface on screen for locked 120 FPS frosted glass backdrops.
+ */
+@Immutable
+data class BlurredWallpaperSnapshot(
+    val blurredBitmap: Bitmap?,
+    val rootWidthPx: Int,
+    val rootHeightPx: Int,
+    val primaryColor: Color,
+    val secondaryColor: Color,
+    val tertiaryColor: Color,
+    val sourceType: WallpaperFrostSource,
+)
+
+/**
+ * Provides the pre-blurred live wallpaper snapshot so Dock, Google Search Bar, Home Folders,
+ * Widget Card Backdrops, Popup Menus, and App Drawer blur the real wallpaper pixel-for-pixel
+ * inside their rounded borders even on transparent `FLAG_SHOW_WALLPAPER` launcher windows.
+ */
+val LocalBlurredWallpaper = compositionLocalOf<BlurredWallpaperSnapshot?> { null }
+
 /** Pure deterministic calculations for Material 3 Frosted blur, fallbacks, and AOSP caps. */
 object FrostedGlassMath {
     /** AOSP guidance from material-3-frosted: cap window blur-behind cleanly at 80 px. */
     const val MAX_WINDOW_BLUR_BEHIND_PX = 80
-    const val MIN_HAZE_BLUR_DP = 8f
-    const val MAX_HAZE_BLUR_DP = 30f
+    const val MIN_HAZE_BLUR_DP = 14f
+    const val MAX_HAZE_BLUR_DP = 44f
+    const val WALLPAPER_SAMPLE_WIDTH_PX = 280
 
-    /** Maps normalized `glassBlurStrength` (0f..1f) into a crisp Haze blur radius in dp. */
+    /** Maps normalized `glassBlurStrength` (0f..1f) into a rich, creamy Haze blur radius in dp. */
     fun computeBlurRadiusDp(blurStrength: Float): Float {
         val clamped = blurStrength.coerceIn(0f, 1f)
         return MIN_HAZE_BLUR_DP + clamped * (MAX_HAZE_BLUR_DP - MIN_HAZE_BLUR_DP)
+    }
+
+    /**
+     * Maps normalized `glassBlurStrength` (0f..1f) into a Gaussian blur radius on the downsampled
+     * wallpaper buffer (~280px wide, so radius 18px ≈ 70px full-screen silky bloom).
+     */
+    fun computeWallpaperBlurRadiusPx(
+        blurStrength: Float,
+        sampleWidthPx: Int = WALLPAPER_SAMPLE_WIDTH_PX,
+    ): Int {
+        val clamped = blurStrength.coerceIn(0f, 1f)
+        val scale = (sampleWidthPx.coerceAtLeast(64) / WALLPAPER_SAMPLE_WIDTH_PX.toFloat())
+        val raw = ((8f + clamped * 20f) * scale).roundToInt()
+        return raw.coerceIn(4, 42)
     }
 
     /**
@@ -88,7 +173,7 @@ object FrostedGlassMath {
     fun computeWindowBlurBehindPx(
         progress: Float,
         blurStrength: Float,
-        maxRadiusPx: Int = 52,
+        maxRadiusPx: Int = 56,
     ): Int {
         val p = progress.coerceIn(0f, 1f)
         if (p <= 0.02f) return 0
@@ -106,6 +191,699 @@ object FrostedGlassMath {
 
     /** True when in-app Liquid Glass / Material 3 Frosted shaders & Haze 2 effects should render. */
     fun shouldRenderInAppGlass(reduceTransparency: Boolean): Boolean = !reduceTransparency
+
+    /**
+     * Gently boosts chroma vibrancy and highlight luminosity of blurred wallpaper pixels so bright
+     * areas glow luminously through frosted acrylic instead of washing out to muddy gray.
+     */
+    fun boostFrostVibrancy(argb: Int, saturationBoost: Float = 1.18f, lift: Float = 0.055f): Int {
+        val a = (argb ushr 24) and 0xFF
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val nr = (luma + (r - luma) * saturationBoost + lift).coerceIn(0f, 1f)
+        val ng = (luma + (g - luma) * saturationBoost + lift).coerceIn(0f, 1f)
+        val nb = (luma + (b - luma) * saturationBoost + lift).coerceIn(0f, 1f)
+        return (a shl 24) or
+            ((nr * 255f).roundToInt().coerceIn(0, 255) shl 16) or
+            ((ng * 255f).roundToInt().coerceIn(0, 255) shl 8) or
+            (nb * 255f).roundToInt().coerceIn(0, 255)
+    }
+
+    /**
+     * Fast O(W*H) 3-pass separable box blur approximating a true silky Gaussian bloom in-place
+     * on an ARGB_8888 pixel buffer. Pure Kotlin for deterministic JVM testing and < 4ms execution
+     * off-thread on downsampled wallpaper buffers.
+     */
+    fun gaussianBlurPixels(pixels: IntArray, width: Int, height: Int, radius: Int) {
+        if (width <= 1 || height <= 1 || radius <= 0 || pixels.size < width * height) return
+        val r = radius.coerceIn(1, max(width, height))
+        val scratch = IntArray(width * height)
+        // Three box-blur passes converge closely to a smooth Gaussian kernel (sigma ≈ 0.85 * r)
+        repeat(3) {
+            boxBlurHorizontal(pixels, scratch, width, height, r)
+            boxBlurVertical(scratch, pixels, width, height, r)
+        }
+    }
+
+    private fun boxBlurHorizontal(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
+        val window = r * 2 + 1
+        val lastX = w - 1
+        for (y in 0 until h) {
+            val row = y * w
+            val firstPx = src[row]
+            var sumR = ((firstPx ushr 16) and 0xFF) * (r + 1)
+            var sumG = ((firstPx ushr 8) and 0xFF) * (r + 1)
+            var sumB = (firstPx and 0xFF) * (r + 1)
+            for (i in 1..r) {
+                val px = src[row + min(i, lastX)]
+                sumR += (px ushr 16) and 0xFF
+                sumG += (px ushr 8) and 0xFF
+                sumB += px and 0xFF
+            }
+            for (x in 0 until w) {
+                dst[row + x] = (0xFF shl 24) or
+                    ((sumR / window) shl 16) or
+                    ((sumG / window) shl 8) or
+                    (sumB / window)
+                val addPx = src[row + min(x + r + 1, lastX)]
+                val remPx = src[row + max(x - r, 0)]
+                sumR += ((addPx ushr 16) and 0xFF) - ((remPx ushr 16) and 0xFF)
+                sumG += ((addPx ushr 8) and 0xFF) - ((remPx ushr 8) and 0xFF)
+                sumB += (addPx and 0xFF) - (remPx and 0xFF)
+            }
+        }
+    }
+
+    private fun boxBlurVertical(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int) {
+        val window = r * 2 + 1
+        val lastY = h - 1
+        for (x in 0 until w) {
+            val firstPx = src[x]
+            var sumR = ((firstPx ushr 16) and 0xFF) * (r + 1)
+            var sumG = ((firstPx ushr 8) and 0xFF) * (r + 1)
+            var sumB = (firstPx and 0xFF) * (r + 1)
+            for (i in 1..r) {
+                val px = src[min(i, lastY) * w + x]
+                sumR += (px ushr 16) and 0xFF
+                sumG += (px ushr 8) and 0xFF
+                sumB += px and 0xFF
+            }
+            for (y in 0 until h) {
+                dst[y * w + x] = (0xFF shl 24) or
+                    ((sumR / window) shl 16) or
+                    ((sumG / window) shl 8) or
+                    (sumB / window)
+                val addPx = src[min(y + r + 1, lastY) * w + x]
+                val remPx = src[max(y - r, 0) * w + x]
+                sumR += ((addPx ushr 16) and 0xFF) - ((remPx ushr 16) and 0xFF)
+                sumG += ((addPx ushr 8) and 0xFF) - ((remPx ushr 8) and 0xFF)
+                sumB += (addPx and 0xFF) - (remPx and 0xFF)
+            }
+        }
+    }
+}
+
+/**
+ * Manages an optional app-private cached wallpaper copy so Android 13–17 devices that restrict
+ * `WallpaperManager.getDrawable()` can still render pixel-exact Gaussian-blurred frosted backdrops
+ * via the permissionless system Photo Picker or `.lawnchair` backup restore.
+ */
+object WallpaperFrostCache {
+    private const val CACHE_FILENAME = "frosted_wallpaper_cache.jpg"
+
+    val versionFlow = MutableStateFlow(0)
+
+    private fun cacheFile(context: Context): File = File(context.filesDir, CACHE_FILENAME)
+
+    fun hasCachedCustomWallpaper(context: Context): Boolean =
+        runCatching { cacheFile(context).let { it.exists() && it.length() > 1024L } }.getOrDefault(false)
+
+    suspend fun saveCustomWallpaperFromUri(
+        context: Context,
+        uri: Uri,
+        alsoApplyAsSystemWallpaper: Boolean = false,
+    ): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return@withContext false
+            if (rawBytes.isEmpty()) return@withContext false
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val maxDim = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+            val sampleSize = (maxDim / 1440).coerceAtLeast(1)
+            val decoded = BitmapFactory.decodeByteArray(
+                rawBytes,
+                0,
+                rawBytes.size,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            ) ?: return@withContext false
+
+            FileOutputStream(cacheFile(context)).use { fos ->
+                decoded.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+            }
+            if (alsoApplyAsSystemWallpaper) {
+                runCatching {
+                    WallpaperManager.getInstance(context).setBitmap(decoded)
+                }
+            }
+            decoded.recycle()
+            versionFlow.value = versionFlow.value + 1
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun saveWallpaperBytes(context: Context, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) return@withContext
+        runCatching {
+            FileOutputStream(cacheFile(context)).use { fos ->
+                fos.write(bytes)
+            }
+            versionFlow.value = versionFlow.value + 1
+        }
+    }
+
+    fun clearCustomWallpaper(context: Context) {
+        runCatching {
+            cacheFile(context).delete()
+        }
+        versionFlow.value = versionFlow.value + 1
+    }
+
+    internal fun loadCachedBitmap(context: Context): Bitmap? {
+        val file = cacheFile(context)
+        if (!file.exists() || file.length() <= 1024L) return null
+        return runCatching {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            val maxSide = max(opts.outWidth, opts.outHeight).coerceAtLeast(1)
+            val sample = (maxSide / 720).coerceAtLeast(1)
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sample
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            )
+        }.getOrNull()
+    }
+}
+
+/**
+ * Loads, center-crops (matching Android's static `(0.5f, 0.5f)` wallpaper alignment), and pre-blurs
+ * the active wallpaper off-thread whenever Frosted Glass is active, wallpaper changes, or screen
+ * dimensions change (fold/unfold). Falls back seamlessly to zero-permission `WallpaperColors`.
+ */
+@Composable
+fun rememberBlurredWallpaperSnapshot(
+    enabled: Boolean,
+    blurStrength: Float,
+    syncSignal: Int,
+    rootWidthPx: Int,
+    rootHeightPx: Int,
+): BlurredWallpaperSnapshot? {
+    val context = LocalContext.current
+    val cacheVersion by WallpaperFrostCache.versionFlow.collectAsState()
+    // Quantize blur strength to 5% buckets so slider drags feel fluid without thrashing IO
+    val blurBucket = (blurStrength.coerceIn(0f, 1f) * 20f).roundToInt()
+    var snapshot by remember { mutableStateOf<BlurredWallpaperSnapshot?>(null) }
+
+    LaunchedEffect(enabled, blurBucket, syncSignal, cacheVersion, rootWidthPx, rootHeightPx) {
+        if (!enabled || rootWidthPx <= 32 || rootHeightPx <= 32) {
+            if (!enabled) snapshot = null
+            return@LaunchedEffect
+        }
+        val computed = withContext(Dispatchers.IO) {
+            buildBlurredWallpaperSnapshot(
+                context = context,
+                blurStrength = blurBucket / 20f,
+                rootWidthPx = rootWidthPx,
+                rootHeightPx = rootHeightPx,
+            )
+        }
+        snapshot = computed
+    }
+
+    return snapshot
+}
+
+// Wallpaper pixel reads are best-effort: Android 13+ may throw SecurityException (caught via
+// runCatching) and we fall back to the cached Photo Picker copy or WallpaperColors ambient bloom.
+@SuppressLint("MissingPermission")
+private fun buildBlurredWallpaperSnapshot(
+    context: Context,
+    blurStrength: Float,
+    rootWidthPx: Int,
+    rootHeightPx: Int,
+): BlurredWallpaperSnapshot {
+    val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+    val colors = runCatching {
+        wm?.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+    }.getOrNull()
+    val primary = colors?.primaryColor?.toArgb()?.let { Color(it) } ?: Color(0xFF8B9DFF)
+    val secondary = colors?.secondaryColor?.toArgb()?.let { Color(it) } ?: Color(0xFF9DF2FF)
+    val tertiary = colors?.tertiaryColor?.toArgb()?.let { Color(it) } ?: Color(0xFFE4A9FF)
+
+    var sourceType = WallpaperFrostSource.COLORS_ONLY
+    var rawBitmap: Bitmap? = WallpaperFrostCache.loadCachedBitmap(context)
+    var ownsRawBitmap = rawBitmap != null
+    if (rawBitmap != null) {
+        sourceType = WallpaperFrostSource.CACHED_CUSTOM
+    } else if (wm != null && wm.wallpaperInfo == null) {
+        val drawable = runCatching { wm.fastDrawable }.getOrNull()
+            ?: runCatching { wm.drawable }.getOrNull()
+        if (drawable != null) {
+            rawBitmap = when (drawable) {
+                is BitmapDrawable -> drawable.bitmap
+                else -> runCatching {
+                    val dw = drawable.intrinsicWidth.coerceIn(64, 1080)
+                    val dh = drawable.intrinsicHeight.coerceIn(64, 1920)
+                    val bmp = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888)
+                    val c = Canvas(bmp)
+                    drawable.setBounds(0, 0, dw, dh)
+                    drawable.draw(c)
+                    ownsRawBitmap = true
+                    bmp
+                }.getOrNull()
+            }
+            if (rawBitmap != null) {
+                sourceType = WallpaperFrostSource.LIVE_SYSTEM
+            }
+        }
+    }
+
+    if (rawBitmap == null || rawBitmap.isRecycled || rawBitmap.width <= 4 || rawBitmap.height <= 4) {
+        return BlurredWallpaperSnapshot(
+            blurredBitmap = null,
+            rootWidthPx = rootWidthPx,
+            rootHeightPx = rootHeightPx,
+            primaryColor = primary,
+            secondaryColor = secondary,
+            tertiaryColor = tertiary,
+            sourceType = WallpaperFrostSource.COLORS_ONLY,
+        )
+    }
+
+    // Center-crop raw wallpaper to match Android's dead-center (0.5f, 0.5f) static aspect ratio
+    val sampleW = FrostedGlassMath.WALLPAPER_SAMPLE_WIDTH_PX
+    val sampleH = ((sampleW.toFloat() * rootHeightPx.toFloat()) / rootWidthPx.toFloat())
+        .roundToInt()
+        .coerceIn(120, 640)
+
+    val cropped = Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(cropped)
+    val srcW = rawBitmap.width.toFloat()
+    val srcH = rawBitmap.height.toFloat()
+    val scale = max(sampleW / srcW, sampleH / srcH)
+    val drawW = srcW * scale
+    val drawH = srcH * scale
+    val dx = (sampleW - drawW) * 0.5f
+    val dy = (sampleH - drawH) * 0.5f
+    val matrix = Matrix().apply {
+        setScale(scale, scale)
+        postTranslate(dx, dy)
+    }
+    canvas.drawBitmap(rawBitmap, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
+    if (ownsRawBitmap) {
+        rawBitmap.recycle()
+    }
+
+    val pixels = IntArray(sampleW * sampleH)
+    cropped.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
+    val blurRadius = FrostedGlassMath.computeWallpaperBlurRadiusPx(blurStrength, sampleW)
+    FrostedGlassMath.gaussianBlurPixels(pixels, sampleW, sampleH, blurRadius)
+    for (i in pixels.indices) {
+        pixels[i] = FrostedGlassMath.boostFrostVibrancy(pixels[i])
+    }
+    cropped.setPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
+
+    return BlurredWallpaperSnapshot(
+        blurredBitmap = cropped,
+        rootWidthPx = rootWidthPx,
+        rootHeightPx = rootHeightPx,
+        primaryColor = primary,
+        secondaryColor = secondary,
+        tertiaryColor = tertiary,
+        sourceType = sourceType,
+    )
+}
+
+private class RootPosRef(var x: Float = 0f, var y: Float = 0f)
+
+/**
+ * Renders the pixel-exact pre-blurred live wallpaper backdrop (or a luminous screen-aligned
+ * `WallpaperColors` ambient frost bloom when raw wallpaper read is restricted) strictly inside
+ * [shape], followed by a luminous milky frost veil so frosted glass matches the reference look
+ * across Dock, Google Search Bar, Folders, Widget Frames, Popups, and the App Drawer.
+ */
+fun Modifier.frostedWallpaperBackdrop(
+    shape: Shape,
+    enabled: Boolean,
+    dark: Boolean = false,
+    frostOpacity: Float = 0.44f,
+    tintColor: Color? = null,
+    suppressFallbackWhenLiveHazeActive: Boolean = false,
+): Modifier {
+    if (!enabled) return this
+    return composed {
+        val glassAvailable = LocalGlassAvailable.current
+        if (!glassAvailable) return@composed Modifier
+        val snapshot = LocalBlurredWallpaper.current
+        val posRef = remember { RootPosRef() }
+        val shaderCache = remember(snapshot?.blurredBitmap) {
+            snapshot?.blurredBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
+                BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+        }
+        val shaderMatrix = remember { Matrix() }
+        val bmpPaint = remember {
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        }
+        val veilPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+        val bloomPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+
+        Modifier
+            .onGloballyPositioned { coords ->
+                val p = coords.positionInRoot()
+                posRef.x = p.x
+                posRef.y = p.y
+            }
+            .drawWithContent {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                val clipPath = Path().apply { addOutline(outline) }.asAndroidPath()
+                val opacity = frostOpacity.coerceIn(0.16f, 0.88f)
+                val baseTint = tintColor ?: if (dark) Color(0xFFCBD6EE) else Color(0xFFF6F8FF)
+
+                drawIntoCanvas { canvas ->
+                    val nc = canvas.nativeCanvas
+                    val saveCount = nc.save()
+                    nc.clipPath(clipPath)
+
+                    val bmp = snapshot?.blurredBitmap
+                    if (shaderCache != null && bmp != null && !bmp.isRecycled && snapshot.rootWidthPx > 0 && snapshot.rootHeightPx > 0) {
+                        val sx = snapshot.rootWidthPx.toFloat() / bmp.width.toFloat()
+                        val sy = snapshot.rootHeightPx.toFloat() / bmp.height.toFloat()
+                        shaderMatrix.reset()
+                        shaderMatrix.setScale(sx, sy)
+                        shaderMatrix.postTranslate(-posRef.x, -posRef.y)
+                        shaderCache.setLocalMatrix(shaderMatrix)
+                        bmpPaint.shader = shaderCache
+                        bmpPaint.alpha = 255
+                        nc.drawRect(0f, 0f, size.width, size.height, bmpPaint)
+
+                        // Luminous milky frost veil over the blurred wallpaper
+                        val veilColor = if (dark) {
+                            lerp(Color(0xFF1F2636), lerp(baseTint, Color.White, 0.42f), 0.56f)
+                                .copy(alpha = (opacity * 0.44f).coerceIn(0.14f, 0.46f))
+                        } else {
+                            lerp(Color.White, baseTint, 0.25f)
+                                .copy(alpha = (opacity * 0.46f).coerceIn(0.16f, 0.52f))
+                        }
+                        veilPaint.color = veilColor.toArgb()
+                        nc.drawRect(0f, 0f, size.width, size.height, veilPaint)
+                    } else if (!suppressFallbackWhenLiveHazeActive) {
+                        // Zero-permission luminous screen-aligned ambient frost bloom from live WallpaperColors
+                        val c1 = snapshot?.primaryColor ?: Color(0xFF8C9EFF)
+                        val c2 = snapshot?.secondaryColor ?: Color(0xFF8CEEFF)
+                        val c3 = snapshot?.tertiaryColor ?: Color(0xFFE4A8FF)
+                        val rootW = (snapshot?.rootWidthPx?.takeIf { it > 0 } ?: 1080).toFloat()
+                        val rootH = (snapshot?.rootHeightPx?.takeIf { it > 0 } ?: 2340).toFloat()
+
+                        // Base milky luminous translucent fill
+                        val baseMilky = if (dark) {
+                            lerp(Color(0xFF2A3244), lerp(c1, Color.White, 0.45f), 0.34f)
+                                .copy(alpha = (opacity * 0.68f).coerceIn(0.24f, 0.62f))
+                        } else {
+                            lerp(Color(0xFFF4F7FF), c1, 0.14f)
+                                .copy(alpha = (opacity * 0.66f).coerceIn(0.26f, 0.66f))
+                        }
+                        veilPaint.color = baseMilky.toArgb()
+                        nc.drawRect(0f, 0f, size.width, size.height, veilPaint)
+
+                        // Soft diffused wallpaper-color glow orbs anchored in screen coordinates
+                        val glowRadius = max(size.width, size.height).coerceAtLeast(160f) * 1.05f
+                        val cx1 = (rootW * 0.38f) - posRef.x
+                        val cy1 = (rootH * 0.30f) - posRef.y
+                        val glow1Alpha = if (dark) 0.24f else 0.30f
+                        bloomPaint.shader = RadialGradient(
+                            cx1.coerceIn(-glowRadius * 0.4f, size.width + glowRadius * 0.4f),
+                            cy1.coerceIn(-glowRadius * 0.4f, size.height + glowRadius * 0.4f),
+                            glowRadius,
+                            intArrayOf(
+                                lerp(c2, Color.White, 0.45f).copy(alpha = glow1Alpha).toArgb(),
+                                c1.copy(alpha = glow1Alpha * 0.42f).toArgb(),
+                                android.graphics.Color.TRANSPARENT,
+                            ),
+                            floatArrayOf(0f, 0.52f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                        nc.drawRect(0f, 0f, size.width, size.height, bloomPaint)
+
+                        val cx2 = (rootW * 0.78f) - posRef.x
+                        val cy2 = (rootH * 0.74f) - posRef.y
+                        bloomPaint.shader = RadialGradient(
+                            cx2.coerceIn(-glowRadius * 0.4f, size.width + glowRadius * 0.4f),
+                            cy2.coerceIn(-glowRadius * 0.4f, size.height + glowRadius * 0.4f),
+                            glowRadius * 0.95f,
+                            intArrayOf(
+                                lerp(c3, Color.White, 0.38f).copy(alpha = glow1Alpha * 0.85f).toArgb(),
+                                android.graphics.Color.TRANSPARENT,
+                            ),
+                            floatArrayOf(0f, 1f),
+                            Shader.TileMode.CLAMP,
+                        )
+                        nc.drawRect(0f, 0f, size.width, size.height, bloomPaint)
+                    }
+                    nc.restoreToCount(saveCount)
+                }
+
+                drawContent()
+            }
+    }
+}
+
+/**
+ * API 33+ AGSL Frosted Acrylic SDF Shader:
+ * Recreates the studio frosted-glass look with:
+ * 1. Airy luminous top-to-bottom milky frost scatter,
+ * 2. Velvety ~9.5dp inner frosted bevel glow strongest along the top edge & curved top corners,
+ * 3. Crisp ~1.4dp translucent ice-white outer hairline rim softly tapering down the sides,
+ * 4. Subtle bead-blasted frosted micro-grain.
+ */
+private const val FROSTED_ACRYLIC_AGSL = """
+uniform float2 uResolution;
+uniform float4 uCornerRadii;
+uniform float uSheenStrength;
+uniform float uIsDark;
+uniform float uDensity;
+
+float sdRoundedBox4(float2 p, float2 b, float4 r) {
+    float rad = (p.x > 0.0)
+        ? ((p.y > 0.0) ? r.z : r.y)
+        : ((p.y > 0.0) ? r.w : r.x);
+    float2 q = abs(p) - b + rad;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;
+}
+
+float hash21(float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+half4 main(float2 fragCoord) {
+    float2 size = max(uResolution, float2(2.0, 2.0));
+    float2 halfSize = size * 0.5;
+    float2 p = fragCoord - halfSize;
+    float maxR = min(halfSize.x, halfSize.y);
+    float4 r = clamp(uCornerRadii, float4(0.0), float4(maxR));
+
+    float dist = sdRoundedBox4(p, halfSize, r);
+    if (dist > 0.5) {
+        return half4(0.0);
+    }
+
+    float depth = max(-dist, 0.0);
+    float2 uv = clamp(fragCoord / size, float2(0.0), float2(1.0));
+    float s = clamp(uSheenStrength, 0.0, 1.5);
+    float dp = max(uDensity, 1.0);
+
+    // 1. Airy top-to-bottom milky frost scatter
+    float topGrad = pow(1.0 - uv.y, 1.45);
+    float veilAlpha = mix(0.0, 0.08, topGrad) * mix(1.0, 0.68, uIsDark) * (0.45 + 0.55 * s);
+
+    // 2. Signature thick velvety inner frost light-trap bevel (~9.5dp inward, brightest on top & corners)
+    float bevelWidth = min(9.5 * dp, maxR * 0.22);
+    float innerBevel = exp(-depth / max(bevelWidth, 1.0));
+    float topLight = mix(0.24, 1.0, pow(1.0 - uv.y, 1.25));
+    float edgeX = abs(uv.x * 2.0 - 1.0);
+    float cornerBoost = 1.0 + 0.28 * pow(edgeX, 2.4) * pow(1.0 - uv.y, 0.8);
+    float bevelAlpha = innerBevel * topLight * cornerBoost * mix(0.44, 0.34, uIsDark) * (0.55 + 0.45 * s);
+
+    // 3. Crisp translucent ice-white outer hairline rim (~1.4dp)
+    float rimWidth = 1.45 * dp;
+    float outerRim = smoothstep(rimWidth, 0.0, depth);
+    float rimLight = mix(0.28, 1.0, pow(1.0 - uv.y, 0.85));
+    float rimAlpha = outerRim * rimLight * mix(0.86, 0.70, uIsDark) * (0.60 + 0.40 * s);
+
+    // 4. Delicate bead-blasted frosted micro-grain
+    float grain = (hash21(fragCoord) - 0.5) * mix(0.034, 0.026, uIsDark);
+
+    float3 frostColor = mix(
+        float3(0.95, 0.97, 1.0),
+        float3(1.0, 1.0, 1.0),
+        clamp(outerRim + innerBevel * 0.65, 0.0, 1.0)
+    );
+    float totalAlpha = clamp(veilAlpha + bevelAlpha + rimAlpha + grain, 0.0, 0.92);
+
+    return half4(half3(frostColor * totalAlpha), half(totalAlpha));
+}
+"""
+
+/**
+ * Applies the frosted acrylic luminous bevel, crisp top-lit hairline rim, and micro-grain overlay.
+ * Uses GPU AGSL [RuntimeShader] on Android 13+ (API 33+) and a crisp multi-layer native Canvas
+ * bevel fallback on Android 10–12.
+ */
+fun Modifier.frostedAcrylicBevel(
+    shape: Shape,
+    enabled: Boolean,
+    dark: Boolean = false,
+    sheenStrength: Float = 0.85f,
+): Modifier {
+    if (!enabled) return this
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        this.frostedAcrylicBevelApi33(
+            shape = shape,
+            dark = dark,
+            sheenStrength = sheenStrength,
+        )
+    } else {
+        this.frostedAcrylicBevelFallback(
+            shape = shape,
+            dark = dark,
+            sheenStrength = sheenStrength,
+        )
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun Modifier.frostedAcrylicBevelApi33(
+    shape: Shape,
+    dark: Boolean,
+    sheenStrength: Float,
+): Modifier = composed {
+    val shader = remember {
+        runCatching { RuntimeShader(FROSTED_ACRYLIC_AGSL) }.getOrNull()
+    }
+    if (shader == null) {
+        return@composed Modifier.frostedAcrylicBevelFallback(
+            shape = shape,
+            dark = dark,
+            sheenStrength = sheenStrength,
+        )
+    }
+    val brush = remember(shader) { ShaderBrush(shader) }
+    Modifier.drawWithContent {
+        drawContent()
+        val w = size.width
+        val h = size.height
+        if (w <= 2f || h <= 2f) return@drawWithContent
+
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val (rTL, rTR, rBR, rBL) = when (outline) {
+            is Outline.Rounded -> {
+                val rr: RoundRect = outline.roundRect
+                floatArrayOf(
+                    rr.topLeftCornerRadius.x,
+                    rr.topRightCornerRadius.x,
+                    rr.bottomRightCornerRadius.x,
+                    rr.bottomLeftCornerRadius.x,
+                )
+            }
+            is Outline.Rectangle -> floatArrayOf(0f, 0f, 0f, 0f)
+            is Outline.Generic -> {
+                val r = min(w, h) * 0.30f
+                floatArrayOf(r, r, r, r)
+            }
+        }
+        shader.setFloatUniform("uResolution", w, h)
+        shader.setFloatUniform("uCornerRadii", rTL, rTR, rBR, rBL)
+        shader.setFloatUniform("uSheenStrength", sheenStrength.coerceIn(0f, 1.5f))
+        shader.setFloatUniform("uIsDark", if (dark) 1f else 0f)
+        shader.setFloatUniform("uDensity", density)
+        drawRect(brush = brush)
+    }
+}
+
+private fun Modifier.frostedAcrylicBevelFallback(
+    shape: Shape,
+    dark: Boolean,
+    sheenStrength: Float,
+): Modifier = this.drawWithCache {
+    val path = Path().apply {
+        addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+    }.asAndroidPath()
+    val s = sheenStrength.coerceIn(0f, 1.4f)
+    val h = size.height.coerceAtLeast(1f)
+
+    // 1. Luminous top-to-bottom milky veil
+    val topAlpha = ((if (dark) 0.06f else 0.10f) * s).coerceIn(0f, 0.16f)
+    val midAlpha = ((if (dark) 0.02f else 0.04f) * s).coerceIn(0f, 0.08f)
+    val botAlpha = 0f
+    val frostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(
+                android.graphics.Color.argb((topAlpha * 255f).toInt(), 255, 255, 255),
+                android.graphics.Color.argb((midAlpha * 255f).toInt(), 245, 248, 255),
+                android.graphics.Color.argb((botAlpha * 255f).toInt(), 234, 240, 252),
+            ),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    // 2. Soft inner frost bevel glow (~6dp stroke clipped inside the rounded perimeter)
+    val innerGlowWidth = 7.dp.toPx()
+    val innerGlowTop = ((if (dark) 0.24f else 0.36f) * (0.55f + 0.45f * s)).coerceIn(0.08f, 0.50f)
+    val innerGlowBot = innerGlowTop * 0.22f
+    val innerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = innerGlowWidth
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(
+                android.graphics.Color.argb((innerGlowTop * 255f).toInt(), 255, 255, 255),
+                android.graphics.Color.argb((innerGlowBot * 255f).toInt(), 255, 255, 255),
+            ),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    // 3. Crisp top-lit white outer hairline border
+    val stroke = 1.25.dp.toPx()
+    val borderTop = ((if (dark) 0.64f else 0.82f) * (0.60f + 0.40f * s)).coerceIn(0.18f, 0.90f)
+    val borderBot = borderTop * 0.30f
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = stroke
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(
+                android.graphics.Color.argb((borderTop * 255f).toInt(), 255, 255, 255),
+                android.graphics.Color.argb((borderTop * 0.58f * 255f).toInt(), 255, 255, 255),
+                android.graphics.Color.argb((borderBot * 255f).toInt(), 255, 255, 255),
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    val k = 1f - stroke / size.width.coerceAtLeast(1f)
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    onDrawWithContent {
+        drawContent()
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            val saveCount = nc.save()
+            nc.clipPath(path)
+            nc.drawPath(path, frostPaint)
+            nc.drawPath(path, innerGlowPaint)
+            nc.restoreToCount(saveCount)
+
+            nc.save()
+            nc.scale(k, k, cx, cy)
+            nc.drawPath(path, borderPaint)
+            nc.restore()
+        }
+    }
 }
 
 /**
@@ -193,10 +971,7 @@ fun LauncherWindowBlurEffect(
                 }
             }
         }
-        onDispose {
-            // Note: we avoid resetting to 0 on every intermediate drag step; only reset when
-            // leaving composition completely if effectiveRadius is already 0 or Activity detaches.
-        }
+        onDispose {}
     }
 
     // Ensure clean removal if the composable leaves the tree altogether
@@ -276,8 +1051,8 @@ fun buildGlassAccessibilitySettings(reduceTransparency: Boolean): GlassAccessibi
 
 /**
  * Applies `marodriguezd/material-3-frosted`'s real-time Haze 2 frosted blur (`hazeBlur`) over
- * [hazeState], using live Material 3 `surfaceContainer` tonal tinting, subtle acrylic noise grain,
- * and automatic opaque fallback when [LocalGlassAvailable] is false.
+ * [hazeState], using creamy wide-radius Gaussian blur (`14dp..44dp`), luminous milky tinting,
+ * subtle acrylic noise grain, and automatic opaque fallback when [LocalGlassAvailable] is false.
  */
 fun Modifier.material3FrostedBackdrop(
     hazeState: HazeState?,
@@ -285,7 +1060,7 @@ fun Modifier.material3FrostedBackdrop(
     blurStrength: Float = 0.75f,
     tintColor: Color? = null,
     tintAlpha: Float = 0.24f,
-    noiseFactor: Float = 0.08f,
+    noiseFactor: Float = 0.06f,
 ): Modifier {
     if (!enabled || hazeState == null) return this
     return composed {
@@ -294,27 +1069,30 @@ fun Modifier.material3FrostedBackdrop(
 
         val cs = MaterialTheme.colorScheme
         val isDark = cs.surface.luminance() < 0.5f
-        val baseTint = tintColor ?: cs.surfaceContainer
+        val baseTint = tintColor ?: if (isDark) {
+            lerp(cs.surfaceContainerHigh, Color(0xFFDDE6FF), 0.28f)
+        } else {
+            lerp(Color.White, cs.surfaceContainerLowest, 0.25f)
+        }
         val blurDp: Dp = FrostedGlassMath.computeBlurRadiusDp(blurStrength).dp
         // CRITICAL for transparent wallpaper-backed launcher windows:
-        // Haze fills transparent areas of `hazeSource` with `backgroundColor`. Using a translucent
-        // backgroundColor lets the live blurred Android wallpaper shine right through instead of
-        // turning empty home-screen areas into a 100% opaque solid card!
+        // Keep backgroundColor lightly translucent so our blurred wallpaper layer or real wallpaper
+        // shines luminously right through while icons/widgets behind blur smoothly into a creamy haze!
         val style = HazeBlurStyle {
             blurEnabled(true)
             blurRadius(blurDp)
-            noiseFactor(noiseFactor.coerceIn(0f, 0.2f))
-            backgroundColor(baseTint.copy(alpha = (tintAlpha * 0.55f).coerceIn(0.08f, 0.34f)))
+            noiseFactor(noiseFactor.coerceIn(0f, 0.16f))
+            backgroundColor(baseTint.copy(alpha = (tintAlpha * 0.42f).coerceIn(0.06f, 0.26f)))
             colorEffects(
                 listOf(
                     HazeColorEffect.tint(
-                        baseTint.copy(alpha = tintAlpha.coerceIn(0.10f, 0.58f)),
+                        baseTint.copy(alpha = tintAlpha.coerceIn(0.08f, 0.46f)),
                     ),
                 ),
             )
             fallbackColorEffect(
                 HazeColorEffect.tint(
-                    baseTint.copy(alpha = if (isDark) 0.86f else 0.90f),
+                    baseTint.copy(alpha = if (isDark) 0.84f else 0.90f),
                 ),
             )
         }
@@ -350,8 +1128,8 @@ fun Modifier.liquidGlassHazeBackdrop(
 
         val cs = MaterialTheme.colorScheme
         val baseContainer = containerColor ?: cs.surfaceContainerLow
-        val blurDp: Dp = (FrostedGlassMath.computeBlurRadiusDp(blurStrength) * 0.78f)
-            .coerceIn(6f, 22f).dp
+        val blurDp: Dp = (FrostedGlassMath.computeBlurRadiusDp(blurStrength) * 0.65f)
+            .coerceIn(8f, 24f).dp
         val clampedRefract = LiquidLightMath.clampRefractionStrength(refractionStrength)
         val clampedChroma = (clampedRefract * 0.22f).coerceIn(0f, 0.22f)
         val roundedShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(24.dp)
