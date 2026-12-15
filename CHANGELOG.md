@@ -2,6 +2,23 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.0] - 2026-12-15
+
+Introduces the persistent floating taskbar for foldable screens, a new Liquid Glass AGSL aesthetic across the Dock, Search Bar, and App Drawer, and pixel-exact frosted wallpaper backdrops powered by Haze 2.
+
+### New Features
+- **Persistent Floating Taskbar (`TaskbarOverlayHost.kt`)**: Added a true One UI-style persistent floating taskbar that stays visible across apps. Includes real-time recents, animated dock translation, and its own blurred wallpaper snapshot to theme seamlessly.
+- **Liquid Glass Aesthetic & Frosted Wallpapers (`Material3FrostedEngine.kt`)**: 
+  - Overhauled Frosted Glass rendering with a 3-pass separable Gaussian wallpaper blur and an AGSL acrylic shader (scattering, frosted bevel, and translucent ice-white rim).
+  - Automatically loads and caches a fallback custom wallpaper using the Photo Picker if `WallpaperManager` restricts reads on Android 13+.
+- **Liquid Glass App Drawer (`LawnchairAppDrawer.kt`)**: Re-tuned the App Drawer to support the `Liquid Glass` translucent plate look, ensuring app labels remain legible over busy wallpapers while maintaining a rich frosted backdrop.
+- **Taskbar App Drawer (`LawnchairAppDrawer.kt`)**: Integrated a screen-aligned, floating, blurred App Drawer inside the Taskbar overlay window, matching the main Launcher UI exactly.
+
+### Bug Fixes
+- Decoupled in-app Liquid Glass & Frosted Glass from the OEM `isCrossWindowBlurEnabled` flag so the Dock, Google Search Bar, and Popups always theme beautifully even when system-wide window blur is disabled (e.g. on Samsung One UI).
+- Hidden the persistent taskbar on the lock screen, over the cover screen, and when the screen turns off.
+- Fixed taskbar app drawer label contrast issues and eliminated random taskbar hiding bugs.
+
 ## [v1.5.0] - 2026-12-14
 
 Full **Material 3 Expressive** UI, component, shape, typography, and motion transformation built on official Material 3 `1.5.0` (`MaterialExpressiveTheme` + `MotionScheme.expressive()`) and `androidx.graphics:graphics-shapes:1.1.0`, following [`canine-labs/m3-expressive-design-md`](https://github.com/canine-labs/m3-expressive-design-md/blob/main/DESIGN.md) and [`edenkollcinaku/ExpressiveUI`](https://github.com/edenkollcinaku/ExpressiveUI).
