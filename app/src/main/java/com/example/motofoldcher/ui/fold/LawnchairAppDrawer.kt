@@ -101,6 +101,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
@@ -576,13 +577,22 @@ fun LawnchairAppDrawer(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(drawerSheetShape)
+                // Real screen-aligned blurred wallpaper + milky veil (opacity slider drives the veil),
+                // with Haze 2 creamy blur of Home icons/widgets layered on top of it.
+                .frostedWallpaperBackdrop(
+                    shape = drawerSheetShape,
+                    enabled = useWidgetCardFrost && glassAvailable,
+                    dark = isDarkDrawerSurface,
+                    frostOpacity = drawerAlpha,
+                    tintColor = drawerBaseColor,
+                )
                 .material3FrostedBackdrop(
                     hazeState = homeHazeState,
                     enabled = useWidgetCardFrost && glassAvailable,
                     blurStrength = settings.glassBlurStrength,
                     tintColor = drawerBaseColor,
-                    tintAlpha = (drawerAlpha * 0.56f).coerceIn(0.10f, 0.62f),
-                    noiseFactor = 0.08f,
+                    tintAlpha = (drawerAlpha * 0.30f).coerceIn(0.06f, 0.34f),
+                    noiseFactor = 0.05f,
                 )
                 .liquidGlassHazeBackdrop(
                     hazeState = homeHazeState,

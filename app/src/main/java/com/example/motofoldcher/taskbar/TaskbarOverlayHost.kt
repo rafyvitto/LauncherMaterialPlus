@@ -122,6 +122,10 @@ import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalBlurredWallpaper
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberBlurredWallpaperSnapshot
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberFullDisplaySizePx
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
@@ -756,7 +760,21 @@ private fun TaskbarThemedRoot(
         colorScheme = colorScheme,
         settings = settings,
     ) {
-        content(settings)
+        // The taskbar lives in its own overlay window, outside MainActivity's composition, so it
+        // builds its own screen-aligned blurred wallpaper snapshot for Material 3 Frosted surfaces.
+        val anyFrosted = settings.launcherStyle == com.rafyvitto.MotoFoldcher.fold.LauncherStyle.FROSTED_GLASS ||
+            settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
+        val (screenW, screenH) = rememberFullDisplaySizePx()
+        val blurredWallpaper = rememberBlurredWallpaperSnapshot(
+            enabled = anyFrosted && !settings.frostedReduceTransparency,
+            blurStrength = settings.glassBlurStrength,
+            syncSignal = 0,
+            rootWidthPx = screenW,
+            rootHeightPx = screenH,
+        )
+        CompositionLocalProvider(LocalBlurredWallpaper provides blurredWallpaper) {
+            content(settings)
+        }
     }
 }
 
@@ -923,8 +941,8 @@ private fun PersistentTaskbarPillHost(
             var collapseDrag by remember { mutableStateOf(0f) }
             Surface(
                 shape = pillShape,
-                color = pillColor,
-                tonalElevation = if (spec.lite) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
+                color = if (spec.frosted) Color.Transparent else pillColor,
+                tonalElevation = if (spec.lite || spec.frosted) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
                 shadowElevation = if (spec.lite) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
                 border = if (spec.isTranslucent) null else BorderStroke(
                     width = 1.dp,
@@ -941,6 +959,12 @@ private fun PersistentTaskbarPillHost(
                     )
                     .widthIn(max = maxPillWidthDp)
                     .clip(pillShape)
+                    .frostedWallpaperBackdrop(
+                        shape = pillShape,
+                        enabled = spec.frosted,
+                        dark = darkSurface,
+                        frostOpacity = (settings.glassOpacity + 0.12f).coerceIn(0.30f, 0.66f),
+                    )
                     .liquidGlassLensRim(
                         shape = pillShape,
                         enabled = spec.glass,
@@ -1169,7 +1193,7 @@ private fun FloatingAppDrawerOverlay(
             settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
         Surface(
             shape = cardShape,
-            color = cardBg,
+            color = if (useFloatingDrawerFrosted) cardBg.copy(alpha = (drawerAlpha * 0.24f).coerceIn(0.04f, 0.30f)) else cardBg,
             contentColor = drawerContentColor,
             tonalElevation = if (spec.lite) 0.dp else 10.dp,
             shadowElevation = if (spec.lite) 0.dp else 18.dp,
@@ -1186,6 +1210,13 @@ private fun FloatingAppDrawerOverlay(
                 .fillMaxWidth()
                 .fillMaxHeight(0.82f)
                 .clip(cardShape)
+                .frostedWallpaperBackdrop(
+                    shape = cardShape,
+                    enabled = useFloatingDrawerFrosted,
+                    dark = !isLightDrawerSurface,
+                    frostOpacity = drawerAlpha,
+                    tintColor = drawerBaseColor,
+                )
                 .liquidGlassLensRim(
                     shape = cardShape,
                     enabled = useFloatingDrawerLiquid,

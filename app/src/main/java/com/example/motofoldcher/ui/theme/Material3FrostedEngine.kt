@@ -50,7 +50,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -516,6 +517,30 @@ private fun buildBlurredWallpaperSnapshot(
 private class RootPosRef(var x: Float = 0f, var y: Float = 0f)
 
 /**
+ * Full physical display size in px (re-evaluated on configuration changes such as fold/unfold),
+ * used by overlay windows (floating taskbar) that don't span the whole screen themselves.
+ */
+@Composable
+fun rememberFullDisplaySizePx(): Pair<Int, Int> {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(context, configuration) {
+        val fromMetrics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val bounds = context.getSystemService(WindowManager::class.java)!!.maximumWindowMetrics.bounds
+                bounds.width() to bounds.height()
+            }.getOrNull()
+        } else {
+            null
+        }
+        fromMetrics ?: run {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+    }
+}
+
+/**
  * Renders the pixel-exact pre-blurred live wallpaper backdrop (or a luminous screen-aligned
  * `WallpaperColors` ambient frost bloom when raw wallpaper read is restricted) strictly inside
  * [shape], followed by a luminous milky frost veil so frosted glass matches the reference look
@@ -549,7 +574,9 @@ fun Modifier.frostedWallpaperBackdrop(
 
         Modifier
             .onGloballyPositioned { coords ->
-                val p = coords.positionInRoot()
+                // Screen coordinates so the frosted wallpaper stays aligned both in the launcher
+                // window and in separate overlay windows (floating taskbar & its App Drawer).
+                val p = runCatching { coords.positionOnScreen() }.getOrNull() ?: return@onGloballyPositioned
                 posRef.x = p.x
                 posRef.y = p.y
             }
