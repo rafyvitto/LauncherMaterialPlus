@@ -1199,7 +1199,7 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         settings.searchBarLook == com.rafyvitto.MotoFoldcher.fold.SearchBarLook.FROSTED_GLASS
     val blurredWallpaper = rememberBlurredWallpaperSnapshot(
-        enabled = anyFrostedSurface && !settings.frostedReduceTransparency,
+        enabled = (anyFrostedSurface || drawerHasGlassEffect) && !settings.frostedReduceTransparency,
         blurStrength = settings.glassBlurStrength,
         syncSignal = wallpaperSyncSignal,
         rootWidthPx = rootWidthPx.toInt(),

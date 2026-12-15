@@ -306,8 +306,14 @@ fun LawnchairAppDrawer(
     val effectiveDrawerAlpha = if (!glassAvailable && (useWidgetCardFrost || useDrawerLiquidGlass)) {
         drawerAlpha.coerceAtLeast(0.92f)
     } else if (useLiveHazeOnDrawer && homeHazeState != null) {
-        // Keep Surface fill very light when live Haze 2 renders the real blurred/refracted backdrop!
-        (drawerAlpha * 0.24f).coerceIn(0.04f, 0.34f)
+        if (useDrawerLiquidGlass) {
+            // Liquid Glass drawer needs a real tinted glass plate so app labels stay readable
+            // over busy wallpapers (the opacity slider still scales it).
+            (drawerAlpha * 0.70f).coerceIn(0.34f, 0.86f)
+        } else {
+            // Keep Surface fill very light when live Haze 2 renders the real blurred backdrop!
+            (drawerAlpha * 0.24f).coerceIn(0.04f, 0.34f)
+        }
     } else {
         drawerAlpha
     }
@@ -581,9 +587,9 @@ fun LawnchairAppDrawer(
                 // with Haze 2 creamy blur of Home icons/widgets layered on top of it.
                 .frostedWallpaperBackdrop(
                     shape = drawerSheetShape,
-                    enabled = useWidgetCardFrost && glassAvailable,
+                    enabled = (useWidgetCardFrost || useDrawerLiquidGlass) && glassAvailable,
                     dark = isDarkDrawerSurface,
-                    frostOpacity = drawerAlpha,
+                    frostOpacity = if (useDrawerLiquidGlass) 0.18f else drawerAlpha,
                     tintColor = drawerBaseColor,
                 )
                 .material3FrostedBackdrop(
