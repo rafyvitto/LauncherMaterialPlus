@@ -204,7 +204,8 @@ import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.PopupWindowBlurEffect
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
-import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
@@ -4196,7 +4197,13 @@ private fun HomeFolderTile(
             modifier = Modifier
                 .size(iconSizeDp.dp)
                 .clip(shape)
-                .background(bgColor)
+                .frostedWallpaperBackdrop(
+                    shape = shape,
+                    enabled = spec.frosted,
+                    dark = isDarkFolder,
+                    frostOpacity = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f),
+                )
+                .background(if (spec.frosted) Color.Transparent else bgColor)
                 .liquidGlassLensRim(
                     shape = shape,
                     enabled = spec.glass,
@@ -4205,7 +4212,7 @@ private fun HomeFolderTile(
                     dispersion = settings.liquidRefractionStrength,
                     rimAlpha = 0.28f,
                 )
-                .frostedVeil(
+                .frostedAcrylicBevel(
                     shape = shape,
                     enabled = spec.frosted,
                     dark = isDarkFolder,

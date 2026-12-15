@@ -853,6 +853,7 @@ private fun ThemeDesignSettingsContent(
                 checked = settings.frostedReduceTransparency,
                 onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
             )
+            FrostedWallpaperSourceCard()
         } else if (settings.launcherStyle == LauncherStyle.EXPRESSIVE) {
             HorizontalDivider()
             Text("Material 3 Expressive options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

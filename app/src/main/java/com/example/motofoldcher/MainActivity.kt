@@ -137,12 +137,14 @@ import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLauncherTheme
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LauncherWindowBlurEffect
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalBlurredWallpaper
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberBlurredWallpaperSnapshot
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -408,6 +410,7 @@ fun ExpressiveFoldableHome(
     val drawerProgress = remember { Animatable(0f) }
     var isInteractiveDrawerDrag by remember { mutableStateOf(false) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
+    var rootWidthPx by remember { mutableFloatStateOf(0f) }
     var isOverviewMode by remember { mutableStateOf(false) }
     var homeOptionsAnchor by remember { mutableStateOf<Offset?>(null) }
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
@@ -1189,8 +1192,23 @@ fun ExpressiveFoldableHome(
         enabled = needHomeHazeSource,
     )
 
+    // Pre-blurred screen-aligned wallpaper snapshot shared by every Material 3 Frosted surface so the
+    // Dock, QSB, folders, widget frames and popups show the real wallpaper softly frosted behind them.
+    val anyFrostedSurface = themeSpec.frosted ||
+        settings.dockSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
+        settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
+        settings.searchBarLook == com.rafyvitto.MotoFoldcher.fold.SearchBarLook.FROSTED_GLASS
+    val blurredWallpaper = rememberBlurredWallpaperSnapshot(
+        enabled = (anyFrostedSurface || drawerHasGlassEffect) && !settings.frostedReduceTransparency,
+        blurStrength = settings.glassBlurStrength,
+        syncSignal = wallpaperSyncSignal,
+        rootWidthPx = rootWidthPx.toInt(),
+        rootHeightPx = rootHeightPx.toInt(),
+    )
+
     CompositionLocalProvider(
         LocalHomeHazeState provides homeHazeState,
+        LocalBlurredWallpaper provides blurredWallpaper,
         LocalOpenAppWidgets provides { pkg ->
             isDrawerOpen = false
             homeOptionsAnchor = null
@@ -1202,7 +1220,10 @@ fun ExpressiveFoldableHome(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { if (it.height > 0) rootHeightPx = it.height.toFloat() }
+            .onSizeChanged {
+                if (it.height > 0) rootHeightPx = it.height.toFloat()
+                if (it.width > 0) rootWidthPx = it.width.toFloat()
+            }
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
             .wallpaperDepthAndTopShadow(
                 showTopShadow = settings.wallpaperTopShadow,

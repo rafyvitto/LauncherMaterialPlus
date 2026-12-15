@@ -450,21 +450,32 @@ fun ThemedPanel(
                 val defaultFrostAlpha = (settings.glassOpacity + 0.14f).coerceIn(0.32f, 0.84f)
                 val baseAlpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.24f, 0.88f)
                 val useLiveHaze = hazeState != null
+                // Layering (matches the studio frosted-glass reference):
+                // 1. real screen-aligned Gaussian-blurred wallpaper + luminous milky veil
+                // 2. optional Haze 2 creamy blur of Home icons/widgets behind the surface
+                // 3. AGSL velvety inner bevel glow + crisp top-lit ice-white hairline rim
                 Surface(
                     shape = shape,
-                    color = if (useLiveHaze) Color.Transparent else frostPlate.copy(alpha = baseAlpha),
+                    color = Color.Transparent,
                     contentColor = if (dark) Color.White else Color(0xFF141821),
                     modifier = modifier
                         .clip(shape)
+                        .frostedWallpaperBackdrop(
+                            shape = shape,
+                            enabled = true,
+                            dark = dark,
+                            frostOpacity = baseAlpha,
+                            tintColor = frostPlate,
+                        )
                         .material3FrostedBackdrop(
                             hazeState = hazeState,
                             enabled = useLiveHaze,
                             blurStrength = settings.glassBlurStrength,
                             tintColor = frostPlate,
-                            tintAlpha = (baseAlpha * 0.62f).coerceIn(0.16f, 0.56f),
-                            noiseFactor = 0.08f,
+                            tintAlpha = (baseAlpha * 0.36f).coerceIn(0.08f, 0.30f),
+                            noiseFactor = 0.05f,
                         )
-                        .frostedVeil(
+                        .frostedAcrylicBevel(
                             shape = shape,
                             enabled = true,
                             dark = dark,

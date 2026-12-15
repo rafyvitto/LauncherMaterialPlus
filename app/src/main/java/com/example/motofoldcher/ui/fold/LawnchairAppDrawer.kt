@@ -100,7 +100,8 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
-import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
@@ -305,8 +306,14 @@ fun LawnchairAppDrawer(
     val effectiveDrawerAlpha = if (!glassAvailable && (useWidgetCardFrost || useDrawerLiquidGlass)) {
         drawerAlpha.coerceAtLeast(0.92f)
     } else if (useLiveHazeOnDrawer && homeHazeState != null) {
-        // Keep Surface fill very light when live Haze 2 renders the real blurred/refracted backdrop!
-        (drawerAlpha * 0.24f).coerceIn(0.04f, 0.34f)
+        if (useDrawerLiquidGlass) {
+            // Liquid Glass drawer needs a real tinted glass plate so app labels stay readable
+            // over busy wallpapers (the opacity slider still scales it).
+            (drawerAlpha * 0.70f).coerceIn(0.34f, 0.86f)
+        } else {
+            // Keep Surface fill very light when live Haze 2 renders the real blurred backdrop!
+            (drawerAlpha * 0.24f).coerceIn(0.04f, 0.34f)
+        }
     } else {
         drawerAlpha
     }
@@ -576,13 +583,22 @@ fun LawnchairAppDrawer(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(drawerSheetShape)
+                // Real screen-aligned blurred wallpaper + milky veil (opacity slider drives the veil),
+                // with Haze 2 creamy blur of Home icons/widgets layered on top of it.
+                .frostedWallpaperBackdrop(
+                    shape = drawerSheetShape,
+                    enabled = (useWidgetCardFrost || useDrawerLiquidGlass) && glassAvailable,
+                    dark = isDarkDrawerSurface,
+                    frostOpacity = if (useDrawerLiquidGlass) 0.18f else drawerAlpha,
+                    tintColor = drawerBaseColor,
+                )
                 .material3FrostedBackdrop(
                     hazeState = homeHazeState,
                     enabled = useWidgetCardFrost && glassAvailable,
                     blurStrength = settings.glassBlurStrength,
                     tintColor = drawerBaseColor,
-                    tintAlpha = (drawerAlpha * 0.56f).coerceIn(0.10f, 0.62f),
-                    noiseFactor = 0.08f,
+                    tintAlpha = (drawerAlpha * 0.30f).coerceIn(0.06f, 0.34f),
+                    noiseFactor = 0.05f,
                 )
                 .liquidGlassHazeBackdrop(
                     hazeState = homeHazeState,
@@ -594,7 +610,7 @@ fun LawnchairAppDrawer(
                     containerColor = drawerBaseColor,
                     tintAlpha = (drawerAlpha * 0.34f).coerceIn(0.08f, 0.30f),
                 )
-                .frostedVeil(
+                .frostedAcrylicBevel(
                     shape = drawerSheetShape,
                     enabled = useWidgetCardFrost && glassAvailable,
                     dark = isDarkDrawerSurface,

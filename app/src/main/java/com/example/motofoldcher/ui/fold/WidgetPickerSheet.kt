@@ -138,7 +138,8 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsExtractor
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetContentBounds
-import com.rafyvitto.MotoFoldcher.ui.theme.frostedVeil
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import kotlinx.coroutines.Dispatchers
@@ -1235,12 +1236,19 @@ fun HostedWidgetCard(
                     if (renderBackdropNow) {
                         Surface(
                             shape = tightCardShape,
-                            color = backdropColor,
+                            color = if (showFrostedBackdrop) Color.Transparent else backdropColor,
                             shadowElevation = if (widgetShowBackground && spec.shadows) 4.dp else 0.dp,
                             border = widgetBorder,
                             modifier = Modifier
                                 .offset(x = cardFrame.leftDp.dp, y = cardFrame.topDp.dp)
-                                .size(width = cardFrame.widthDp.dp, height = cardFrame.heightDp.dp),
+                                .size(width = cardFrame.widthDp.dp, height = cardFrame.heightDp.dp)
+                                .clip(tightCardShape)
+                                .frostedWallpaperBackdrop(
+                                    shape = tightCardShape,
+                                    enabled = showFrostedBackdrop,
+                                    dark = isDarkWidgetSurface,
+                                    frostOpacity = (widgetFrostAlpha + 0.06f).coerceIn(0.30f, 0.62f),
+                                ),
                         ) {}
                     } else if (!isResizing && (isEditMode || isBeingDragged)) {
                         Surface(
@@ -1385,7 +1393,7 @@ fun HostedWidgetCard(
                                     dispersion = widgetLiquidRefraction,
                                     rimAlpha = 0.26f,
                                 )
-                                .frostedVeil(
+                                .frostedAcrylicBevel(
                                     shape = tightCardShape,
                                     enabled = showFrostedBackdrop,
                                     dark = isDarkWidgetSurface,
