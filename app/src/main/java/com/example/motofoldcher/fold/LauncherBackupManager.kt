@@ -219,6 +219,7 @@ object LauncherBackupManager {
         put("showSearchVoice", settings.showSearchVoice)
         put("showSearchLens", settings.showSearchLens)
         put("showSearchAppPair", settings.showSearchAppPair)
+        put("enableGoogleFeed", settings.enableGoogleFeed)
         put("showPageIndicator", settings.showPageIndicator)
         put("lockDesktop", settings.lockDesktop)
         put("showDock", settings.showDock)
@@ -295,6 +296,7 @@ object LauncherBackupManager {
         showSearchVoice = json.optBoolean("showSearchVoice", base.showSearchVoice),
         showSearchLens = json.optBoolean("showSearchLens", base.showSearchLens),
         showSearchAppPair = json.optBoolean("showSearchAppPair", base.showSearchAppPair),
+        enableGoogleFeed = json.optBoolean("enableGoogleFeed", base.enableGoogleFeed),
         showPageIndicator = json.optBoolean("showPageIndicator", base.showPageIndicator),
         lockDesktop = json.optBoolean("lockDesktop", base.lockDesktop),
         showDock = json.optBoolean("showDock", base.showDock),
