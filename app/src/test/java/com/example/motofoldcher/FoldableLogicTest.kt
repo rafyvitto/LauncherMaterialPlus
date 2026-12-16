@@ -275,6 +275,7 @@ class FoldableLogicTest {
             showSearchVoice = false,
             showSearchLens = false,
             showSearchAppPair = true,
+            enableGoogleFeed = false,
             showPageIndicator = false,
             lockDesktop = true,
             showDock = true,
@@ -356,6 +357,7 @@ class FoldableLogicTest {
         assertFalse(restored.showSearchVoice)
         assertFalse(restored.showSearchLens)
         assertTrue(restored.showSearchAppPair)
+        assertFalse(restored.enableGoogleFeed)
         assertEquals(listOf("com.cover.one", "com.cover.two", "com.cover.three"), restored.coverHomePackages)
         assertEquals(
             listOf(listOf("com.cover.one", "com.cover.two"), listOf("com.cover.three")),

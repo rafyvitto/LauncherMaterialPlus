@@ -25,6 +25,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -1120,129 +1121,109 @@ private fun HomeScreenSettingsContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Movable icons & widgets", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Movable icons & widgets",
-            subtitle = "Long-press & drag icons between home slots and dock, or move widgets",
-            checked = settings.allowMovableItems,
-            onCheckedChange = { checked -> onUpdate { it.copy(allowMovableItems = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Allow widget resizing",
-            subtitle = if (isFoldableDevice) {
-                "Show height +/- and pane swap controls when editing home widgets"
-            } else {
-                "Show height +/- controls when editing home widgets"
-            },
-            checked = settings.allowWidgetResizing,
-            onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Show grid guides in Edit mode",
-            subtitle = "Outline icon drop slots while long-press overview is active",
-            checked = settings.showEditGridGuides,
-            onCheckedChange = { checked -> onUpdate { it.copy(showEditGridGuides = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Drag haptic feedback",
-            subtitle = "Vibrate lightly when picking up and dropping icons",
-            checked = settings.dragHapticsEnabled,
-            onCheckedChange = { checked -> onUpdate { it.copy(dragHapticsEnabled = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Lock desktop layout",
-            subtitle = "Prevent moving, pinning, or removing home & dock items",
-            checked = settings.lockDesktop,
-            onCheckedChange = { checked -> onUpdate { it.copy(lockDesktop = checked) } },
-        )
-        FilledTonalButton(
-            onClick = onResetLayoutOrder,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Reset home & dock icon order")
+        SettingsCategoryCard(title = "Google Feed & Gestures", icon = Icons.Default.Home) {
+            SwitchPreferenceRow(
+                title = "Swipe right for Google app / feed",
+                subtitle = "Swipe right from the main home page to open the Google app",
+                checked = settings.enableGoogleFeed,
+                onCheckedChange = { checked -> onUpdate { it.copy(enableGoogleFeed = checked) } },
+            )
         }
 
-        HorizontalDivider()
-        Text("Home Search Bar (Lawnchair QSB)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Show search bar on home screen",
-            subtitle = "Enable or hide the Google / Launcher search bar pill",
-            checked = settings.showSearchBar,
-            onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
-        )
-        if (settings.showSearchBar) {
-            // Live interactive preview of the active Search Bar look
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+        SettingsCategoryCard(title = "Movable Icons & Widgets", icon = Icons.Default.Gesture) {
+            SwitchPreferenceRow(
+                title = "Movable icons & widgets",
+                subtitle = "Long-press & drag icons between home slots and dock, or move widgets",
+                checked = settings.allowMovableItems,
+                onCheckedChange = { checked -> onUpdate { it.copy(allowMovableItems = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Allow widget resizing",
+                subtitle = if (isFoldableDevice) {
+                    "Show height +/- and pane swap controls when editing home widgets"
+                } else {
+                    "Show height +/- controls when editing home widgets"
+                },
+                checked = settings.allowWidgetResizing,
+                onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Show grid guides in Edit mode",
+                subtitle = "Outline icon drop slots while long-press overview is active",
+                checked = settings.showEditGridGuides,
+                onCheckedChange = { checked -> onUpdate { it.copy(showEditGridGuides = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Drag haptic feedback",
+                subtitle = "Vibrate lightly when picking up and dropping icons",
+                checked = settings.dragHapticsEnabled,
+                onCheckedChange = { checked -> onUpdate { it.copy(dragHapticsEnabled = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Lock desktop layout",
+                subtitle = "Prevent moving, pinning, or removing home & dock items",
+                checked = settings.lockDesktop,
+                onCheckedChange = { checked -> onUpdate { it.copy(lockDesktop = checked) } },
+            )
+            FilledTonalButton(
+                onClick = onResetLayoutOrder,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Live search bar preview",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    LawnchairQsbBar(
-                        settings = settings,
-                        onOpenSearch = {},
-                        onLaunchAppPair = {},
-                        isFoldableDevice = isFoldableDevice,
-                    )
-                }
+                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Reset home & dock icon order")
             }
+        }
 
-            Text("Google Search widget look", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SearchBarLook.entries.forEach { look ->
-                val selected = settings.searchBarLook == look
+        SettingsCategoryCard(title = "Home Search Bar (Lawnchair QSB)", icon = Icons.Default.Search) {
+            SwitchPreferenceRow(
+                title = "Show search bar on home screen",
+                subtitle = "Enable or hide the Google / Launcher search bar pill",
+                checked = settings.showSearchBar,
+                onCheckedChange = { checked -> onUpdate { it.copy(showSearchBar = checked) } },
+            )
+            if (settings.showSearchBar) {
+                // Live interactive preview of the active Search Bar look
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onUpdate {
-                                it.copy(
-                                    searchBarLook = look,
-                                    searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
-                                        SearchBarCornerStyle.GLASS
-                                    } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
-                                        SearchBarCornerStyle.PILL
-                                    } else {
-                                        it.searchBarCornerStyle
-                                    },
-                                )
-                            }
-                        },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(look.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                look.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = {
+                        Text(
+                            text = "Live search bar preview",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        LawnchairQsbBar(
+                            settings = settings,
+                            onOpenSearch = {},
+                            onLaunchAppPair = {},
+                            isFoldableDevice = isFoldableDevice,
+                        )
+                    }
+                }
+
+                Text("Google Search widget look", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                SearchBarLook.entries.forEach { look ->
+                    val selected = settings.searchBarLook == look
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
                                 onUpdate {
                                     it.copy(
                                         searchBarLook = look,
@@ -1256,263 +1237,281 @@ private fun HomeScreenSettingsContent(
                                     )
                                 }
                             },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(look.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    look.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            RadioButton(
+                                selected = selected,
+                                onClick = {
+                                    onUpdate {
+                                        it.copy(
+                                            searchBarLook = look,
+                                            searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
+                                                SearchBarCornerStyle.GLASS
+                                            } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
+                                                SearchBarCornerStyle.PILL
+                                            } else {
+                                                it.searchBarCornerStyle
+                                            },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Text("Search provider", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                SearchBarProvider.entries.forEach { provider ->
+                    RadioOptionRow(
+                        label = "${provider.label} — ${provider.subtitle}",
+                        selected = settings.searchBarProvider == provider,
+                        onClick = { onUpdate { it.copy(searchBarProvider = provider) } },
+                    )
+                }
+                Text("Search bar position", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                SearchBarPlacement.entries.forEach { placement ->
+                    val placementLabel = if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
+                        "Above dock — Classic bottom search bar above the dock"
+                    } else {
+                        "${placement.label} — ${placement.description}"
+                    }
+                    RadioOptionRow(
+                        label = placementLabel,
+                        selected = settings.searchBarPlacement == placement,
+                        onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
+                    )
+                }
+                Text("Search bar shape & surface", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                SearchBarCornerStyle.entries.forEach { style ->
+                    RadioOptionRow(
+                        label = style.label,
+                        selected = settings.searchBarCornerStyle == style,
+                        onClick = { onUpdate { it.copy(searchBarCornerStyle = style) } },
+                    )
+                }
+                SwitchPreferenceRow(
+                    title = "Gemini / Voice button",
+                    subtitle = "Show microphone shortcut to invoke Gemini / Voice Assistant",
+                    checked = settings.showSearchVoice,
+                    onCheckedChange = { checked -> onUpdate { it.copy(showSearchVoice = checked) } },
+                )
+                SwitchPreferenceRow(
+                    title = "Google Lens button",
+                    subtitle = "Show Lens camera shortcut next to the microphone",
+                    checked = settings.showSearchLens,
+                    onCheckedChange = { checked -> onUpdate { it.copy(showSearchLens = checked) } },
+                )
+                if (isFoldableDevice) {
+                    SwitchPreferenceRow(
+                        title = "App Pair quick button",
+                        subtitle = "Show foldable split-screen shortcut inside the search bar",
+                        checked = settings.showSearchAppPair,
+                        onCheckedChange = { checked -> onUpdate { it.copy(showSearchAppPair = checked) } },
+                    )
+                }
+            }
+        }
+
+        SettingsCategoryCard(title = "Display Elements", icon = Icons.Default.Apps) {
+            SwitchPreferenceRow(
+                title = "Page indicator dots",
+                subtitle = "Show dots below multi-page home screens",
+                checked = settings.showPageIndicator,
+                onCheckedChange = { checked -> onUpdate { it.copy(showPageIndicator = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Show icon labels",
+                subtitle = "Display app titles underneath home screen icons",
+                checked = settings.showLabels,
+                onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
+            )
+        }
+
+        SettingsCategoryCard(title = "Animations & Wallpaper", icon = Icons.Default.Palette) {
+            Text("Page swipe animation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            HomeSwipeAnimation.entries.forEach { anim ->
+                val selected = settings.homeSwipeAnimation == anim
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(homeSwipeAnimation = anim) } },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                anim.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onUpdate { it.copy(homeSwipeAnimation = anim) } },
                         )
                     }
                 }
             }
 
-            Text("Search provider", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SearchBarProvider.entries.forEach { provider ->
-                RadioOptionRow(
-                    label = "${provider.label} — ${provider.subtitle}",
-                    selected = settings.searchBarProvider == provider,
-                    onClick = { onUpdate { it.copy(searchBarProvider = provider) } },
-                )
-            }
-            Text("Search bar position", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SearchBarPlacement.entries.forEach { placement ->
-                val placementLabel = if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
-                    "Above dock — Classic bottom search bar above the dock"
-                } else {
-                    "${placement.label} — ${placement.description}"
+            Text("App opening animation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            AppOpenAnimation.entries.forEach { anim ->
+                val selected = settings.appOpenAnimation == anim
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(appOpenAnimation = anim) } },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                anim.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onUpdate { it.copy(appOpenAnimation = anim) } },
+                        )
+                    }
                 }
-                RadioOptionRow(
-                    label = placementLabel,
-                    selected = settings.searchBarPlacement == placement,
-                    onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
-                )
             }
-            Text("Search bar shape & surface", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            SearchBarCornerStyle.entries.forEach { style ->
-                RadioOptionRow(
-                    label = style.label,
-                    selected = settings.searchBarCornerStyle == style,
-                    onClick = { onUpdate { it.copy(searchBarCornerStyle = style) } },
-                )
-            }
+
             SwitchPreferenceRow(
-                title = "Gemini / Voice button",
-                subtitle = "Show microphone shortcut to invoke Gemini / Voice Assistant",
-                checked = settings.showSearchVoice,
-                onCheckedChange = { checked -> onUpdate { it.copy(showSearchVoice = checked) } },
+                title = "Wallpaper depth effect",
+                subtitle = "Subtle parallax shift and depth zoom when swiping pages or opening overlays",
+                checked = settings.wallpaperDepthEffect,
+                onCheckedChange = { checked -> onUpdate { it.copy(wallpaperDepthEffect = checked) } },
             )
             SwitchPreferenceRow(
-                title = "Google Lens button",
-                subtitle = "Show Lens camera shortcut next to the microphone",
-                checked = settings.showSearchLens,
-                onCheckedChange = { checked -> onUpdate { it.copy(showSearchLens = checked) } },
+                title = "Top wallpaper shadow",
+                subtitle = "Smooth dark gradient at the top so the status bar stays readable",
+                checked = settings.wallpaperTopShadow,
+                onCheckedChange = { checked -> onUpdate { it.copy(wallpaperTopShadow = checked) } },
+            )
+            if (settings.wallpaperTopShadow) {
+                Column {
+                    Text(
+                        text = "Top shadow intensity: ${(settings.wallpaperTopShadowStrength * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Slider(
+                        value = settings.wallpaperTopShadowStrength,
+                        onValueChange = { value -> onUpdate { it.copy(wallpaperTopShadowStrength = value) } },
+                        valueRange = 0.15f..0.85f,
+                    )
+                }
+            }
+        }
+
+        SettingsCategoryCard(title = "Home Long-Press Popup Menu", icon = Icons.Default.Info) {
+            SwitchPreferenceRow(
+                title = "Wallpaper & style",
+                subtitle = "Quick shortcut to change system wallpaper",
+                checked = settings.popupShowWallpaper,
+                onCheckedChange = { checked -> onUpdate { it.copy(popupShowWallpaper = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Widgets",
+                subtitle = "Open the drag-and-drop Widget Drawer",
+                checked = settings.popupShowWidgets,
+                onCheckedChange = { checked -> onUpdate { it.copy(popupShowWidgets = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Home settings",
+                subtitle = "Open MotoFoldcher settings (always shown if all other items are hidden)",
+                checked = settings.popupShowHomeSettings,
+                onCheckedChange = { checked -> onUpdate { it.copy(popupShowHomeSettings = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "App drawer",
+                subtitle = "Add a quick App Drawer shortcut to the popup menu",
+                checked = settings.popupShowAppDrawer,
+                onCheckedChange = { checked -> onUpdate { it.copy(popupShowAppDrawer = checked) } },
             )
             if (isFoldableDevice) {
                 SwitchPreferenceRow(
-                    title = "App Pair quick button",
-                    subtitle = "Show foldable split-screen shortcut inside the search bar",
-                    checked = settings.showSearchAppPair,
-                    onCheckedChange = { checked -> onUpdate { it.copy(showSearchAppPair = checked) } },
+                    title = "Foldable settings",
+                    subtitle = "Jump directly to foldable screen layout & transition settings",
+                    checked = settings.popupShowFoldableSettings,
+                    onCheckedChange = { checked -> onUpdate { it.copy(popupShowFoldableSettings = checked) } },
                 )
             }
-        }
-
-        HorizontalDivider()
-        Text("Home elements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Page indicator dots",
-            subtitle = "Show dots below multi-page home screens",
-            checked = settings.showPageIndicator,
-            onCheckedChange = { checked -> onUpdate { it.copy(showPageIndicator = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Show icon labels",
-            subtitle = "Display app titles underneath home screen icons",
-            checked = settings.showLabels,
-            onCheckedChange = { checked -> onUpdate { it.copy(showLabels = checked) } },
-        )
-
-        HorizontalDivider()
-        Text("Page swipe animation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        HomeSwipeAnimation.entries.forEach { anim ->
-            val selected = settings.homeSwipeAnimation == anim
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(homeSwipeAnimation = anim) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            anim.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(homeSwipeAnimation = anim) } },
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider()
-        Text("App opening animation", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = "Choose the transition played when launching apps from Home, Dock, folders, or the App Drawer.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        AppOpenAnimation.entries.forEach { anim ->
-            val selected = settings.appOpenAnimation == anim
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(appOpenAnimation = anim) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            anim.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(appOpenAnimation = anim) } },
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider()
-        Text("Wallpaper depth & top shadow", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Wallpaper depth effect",
-            subtitle = "Subtle parallax shift and depth zoom when swiping pages or opening overlays",
-            checked = settings.wallpaperDepthEffect,
-            onCheckedChange = { checked -> onUpdate { it.copy(wallpaperDepthEffect = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Top wallpaper shadow",
-            subtitle = "Smooth dark gradient at the top so the status bar stays readable",
-            checked = settings.wallpaperTopShadow,
-            onCheckedChange = { checked -> onUpdate { it.copy(wallpaperTopShadow = checked) } },
-        )
-        if (settings.wallpaperTopShadow) {
-            Column {
-                Text(
-                    text = "Top shadow intensity: ${(settings.wallpaperTopShadowStrength * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Slider(
-                    value = settings.wallpaperTopShadowStrength,
-                    onValueChange = { value -> onUpdate { it.copy(wallpaperTopShadowStrength = value) } },
-                    valueRange = 0.15f..0.85f,
-                )
-            }
-        }
-
-        HorizontalDivider()
-        Text("Home long-press popup menu", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = "Choose which shortcuts appear when long-pressing an empty spot on the home screen.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        SwitchPreferenceRow(
-            title = "Wallpaper & style",
-            subtitle = "Quick shortcut to change system wallpaper",
-            checked = settings.popupShowWallpaper,
-            onCheckedChange = { checked -> onUpdate { it.copy(popupShowWallpaper = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Widgets",
-            subtitle = "Open the drag-and-drop Widget Drawer",
-            checked = settings.popupShowWidgets,
-            onCheckedChange = { checked -> onUpdate { it.copy(popupShowWidgets = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Home settings",
-            subtitle = "Open MotoFoldcher settings (always shown if all other items are hidden)",
-            checked = settings.popupShowHomeSettings,
-            onCheckedChange = { checked -> onUpdate { it.copy(popupShowHomeSettings = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "App drawer",
-            subtitle = "Add a quick App Drawer shortcut to the popup menu",
-            checked = settings.popupShowAppDrawer,
-            onCheckedChange = { checked -> onUpdate { it.copy(popupShowAppDrawer = checked) } },
-        )
-        if (isFoldableDevice) {
             SwitchPreferenceRow(
-                title = "Foldable settings",
-                subtitle = "Jump directly to foldable screen layout & transition settings",
-                checked = settings.popupShowFoldableSettings,
-                onCheckedChange = { checked -> onUpdate { it.copy(popupShowFoldableSettings = checked) } },
+                title = "Lock / Unlock layout",
+                subtitle = "Quickly toggle desktop layout lock from the home popup",
+                checked = settings.popupShowLockLayout,
+                onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
             )
-        }
-        SwitchPreferenceRow(
-            title = "Lock / Unlock layout",
-            subtitle = "Quickly toggle desktop layout lock from the home popup",
-            checked = settings.popupShowLockLayout,
-            onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
-        )
-        Text(
-            text = "Long-press popup menu animation",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        PopupMenuAnimation.entries.forEach { anim ->
-            val selected = settings.popupMenuAnimation == anim
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(popupMenuAnimation = anim) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Text(
+                text = "Long-press popup menu animation",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            PopupMenuAnimation.entries.forEach { anim ->
+                val selected = settings.popupMenuAnimation == anim
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(popupMenuAnimation = anim) } },
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            anim.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                anim.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onUpdate { it.copy(popupMenuAnimation = anim) } },
                         )
                     }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(popupMenuAnimation = anim) } },
-                    )
                 }
             }
         }
@@ -2920,6 +2919,50 @@ private fun TaskbarPermissionCard(
                     Text(actionLabel)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCategoryCard(
+    title: String? = null,
+    icon: ImageVector? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 1.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (title != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(bottom = 2.dp),
+                ) {
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            content()
         }
     }
 }

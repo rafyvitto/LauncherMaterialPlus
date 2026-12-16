@@ -1,5 +1,6 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -16,6 +17,11 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -805,6 +811,13 @@ fun LawnchairHomeOptionsPopup(
     isFoldableDevice: Boolean = true,
 ) {
     val visible = anchorInRoot != null
+    val popupState = remember { MutableTransitionState(false) }
+    popupState.targetState = visible
+
+    if (!popupState.currentState && !popupState.targetState) {
+        return
+    }
+
     val density = LocalDensity.current
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
@@ -816,66 +829,77 @@ fun LawnchairHomeOptionsPopup(
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var popupSize by remember { mutableStateOf(IntSize.Zero) }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(130)),
-        modifier = modifier.fillMaxSize(),
+    val bgAlpha by animateFloatAsState(
+        targetValue = if (visible) 0.16f else 0f,
+        animationSpec = tween(150),
+        label = "HomeOptionsPopupBgAlpha",
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = bgAlpha))
+            .onSizeChanged { containerSize = it }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
     ) {
-        Box(
+        val popupWidthPx = if (popupSize.width > 0) popupSize.width else with(density) { 244.dp.roundToPx() }
+        val popupHeightPx = if (popupSize.height > 0) popupSize.height else with(density) { 196.dp.roundToPx() }
+        val marginX = with(density) { 16.dp.roundToPx() }
+        val marginTop = with(density) { 56.dp.roundToPx() }
+        val marginBottom = with(density) { 96.dp.roundToPx() }
+
+        val maxX = (containerSize.width - popupWidthPx - marginX).coerceAtLeast(marginX)
+        val maxY = (containerSize.height - popupHeightPx - marginBottom).coerceAtLeast(marginTop)
+        val clampedX = (lastAnchor.x.roundToInt() - popupWidthPx / 2).coerceIn(marginX, maxX)
+        val clampedY = (lastAnchor.y.roundToInt() - popupHeightPx / 2).coerceIn(marginTop, maxY)
+
+        val pivotX = if (popupWidthPx > 0) {
+            ((lastAnchor.x - clampedX) / popupWidthPx.toFloat()).coerceIn(0.1f, 0.9f)
+        } else 0.5f
+        val pivotY = if (popupHeightPx > 0) {
+            ((lastAnchor.y - clampedY) / popupHeightPx.toFloat()).coerceIn(0.1f, 0.9f)
+        } else 0.5f
+        val popupPivot = TransformOrigin(pivotX, pivotY)
+
+        val shape = RoundedCornerShape(spec.uniformCorner ?: ExpressiveShapeMath.MENU_GROUP_OUTER_DP.dp)
+        val popupEnter = when (settings.popupMenuAnimation) {
+            PopupMenuAnimation.SPRING_POP -> fadeIn(tween(140)) + scaleIn(
+                initialScale = 0.50f,
+                transformOrigin = popupPivot,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+            )
+            PopupMenuAnimation.GLIDE_REVEAL -> fadeIn(tween(200)) + slideInVertically(
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                initialOffsetY = { it / 2 },
+            ) + scaleIn(initialScale = 0.90f, transformOrigin = popupPivot, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            PopupMenuAnimation.FADE -> fadeIn(tween(240, easing = LinearOutSlowInEasing))
+            PopupMenuAnimation.INSTANT -> fadeIn(tween(20))
+        }
+        val popupExit = when (settings.popupMenuAnimation) {
+            PopupMenuAnimation.SPRING_POP -> fadeOut(tween(100)) + scaleOut(
+                targetScale = 0.70f,
+                transformOrigin = popupPivot,
+                animationSpec = spring(stiffness = Spring.StiffnessHigh),
+            )
+            PopupMenuAnimation.GLIDE_REVEAL -> fadeOut(tween(140)) + slideOutVertically(
+                animationSpec = tween(140),
+            ) { it / 3 }
+            PopupMenuAnimation.FADE -> fadeOut(tween(160, easing = FastOutLinearInEasing))
+            PopupMenuAnimation.INSTANT -> fadeOut(tween(20))
+        }
+
+        AnimatedVisibility(
+            visibleState = popupState,
+            enter = popupEnter,
+            exit = popupExit,
             modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.16f))
-                .onSizeChanged { containerSize = it }
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
+                .offset { IntOffset(clampedX, clampedY) }
+                .onSizeChanged { popupSize = it },
         ) {
-            val popupWidthPx = if (popupSize.width > 0) popupSize.width else with(density) { 244.dp.roundToPx() }
-            val popupHeightPx = if (popupSize.height > 0) popupSize.height else with(density) { 196.dp.roundToPx() }
-            val marginX = with(density) { 16.dp.roundToPx() }
-            val marginTop = with(density) { 56.dp.roundToPx() }
-            val marginBottom = with(density) { 96.dp.roundToPx() }
-
-            val maxX = (containerSize.width - popupWidthPx - marginX).coerceAtLeast(marginX)
-            val maxY = (containerSize.height - popupHeightPx - marginBottom).coerceAtLeast(marginTop)
-            val clampedX = (lastAnchor.x.roundToInt() - popupWidthPx / 2).coerceIn(marginX, maxX)
-            val clampedY = (lastAnchor.y.roundToInt() - popupHeightPx / 2).coerceIn(marginTop, maxY)
-
-            val shape = RoundedCornerShape(spec.uniformCorner ?: ExpressiveShapeMath.MENU_GROUP_OUTER_DP.dp)
-            val popupEnter = when (settings.popupMenuAnimation) {
-                PopupMenuAnimation.SPRING_POP -> fadeIn(M3ExpressiveMotion.fastEffects()) + scaleIn(
-                    initialScale = 0.84f,
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                )
-                PopupMenuAnimation.GLIDE_REVEAL -> fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(
-                    animationSpec = M3ExpressiveMotion.defaultSpatial(),
-                    initialOffsetY = { it / 5 },
-                ) + scaleIn(initialScale = 0.94f, animationSpec = M3ExpressiveMotion.defaultSpatial())
-                PopupMenuAnimation.FADE -> fadeIn(M3ExpressiveMotion.defaultEffects())
-                PopupMenuAnimation.INSTANT -> fadeIn(M3ExpressiveMotion.fastEffects())
-            }
-            val popupExit = when (settings.popupMenuAnimation) {
-                PopupMenuAnimation.SPRING_POP -> fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(
-                    targetScale = 0.90f,
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                )
-                PopupMenuAnimation.GLIDE_REVEAL -> fadeOut(M3ExpressiveMotion.fastEffects()) + slideOutVertically(
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                ) { it / 6 }
-                PopupMenuAnimation.FADE -> fadeOut(M3ExpressiveMotion.fastEffects())
-                PopupMenuAnimation.INSTANT -> fadeOut(M3ExpressiveMotion.fastEffects())
-            }
-            AnimatedVisibility(
-                visible = visible,
-                enter = popupEnter,
-                exit = popupExit,
-                modifier = Modifier
-                    .offset { IntOffset(clampedX, clampedY) }
-                    .onSizeChanged { popupSize = it },
-            ) {
                 val anyVisible = settings.popupShowWallpaper ||
                     settings.popupShowWidgets ||
                     settings.popupShowHomeSettings ||
@@ -951,7 +975,6 @@ fun LawnchairHomeOptionsPopup(
             }
         }
     }
-}
 
 @Composable
 private fun LawnchairOptionPopupRow(
@@ -1047,6 +1070,7 @@ fun LawnchairWorkspace(
     onFinishResizeWidget: () -> Unit = {},
     onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit = { id, _, _, h, _, _ -> onResizeWidget(id, h) },
 ) {
+    val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val spec = LocalThemeSpec.current
@@ -1274,6 +1298,7 @@ fun LawnchairWorkspace(
                             .homeEdgeBoundaryHaptics(
                                 pagerState = coverPagerState,
                                 enabled = !isDragging && resizingWidgetId == null,
+                                onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                             ),
                     ) { pageIndex ->
                         val pageCardShape = RoundedCornerShape(26.dp)
@@ -1442,6 +1467,7 @@ fun LawnchairWorkspace(
                                     .homeEdgeBoundaryHaptics(
                                         pagerState = mirrorPagerState,
                                         enabled = !isDragging && resizingWidgetId == null,
+                                        onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                                     ),
                             ) { pageIdx ->
                                 if (pageIdx >= coverPages.size) {
@@ -1609,6 +1635,7 @@ fun LawnchairWorkspace(
                                     .homeEdgeBoundaryHaptics(
                                         pagerState = pagerState,
                                         enabled = !isDragging && resizingWidgetId == null,
+                                        onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                                     ),
                             ) { pageIdx ->
                                 if (pageIdx >= expandedPages.size) {
@@ -1783,6 +1810,7 @@ fun LawnchairWorkspace(
                                 .homeEdgeBoundaryHaptics(
                                     pagerState = spreadPagerState,
                                     enabled = !isDragging && resizingWidgetId == null,
+                                    onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                                 ),
                         ) { spreadIdx ->
                             if (spreadIdx >= baseSpreadCount) {
@@ -2569,17 +2597,35 @@ private fun NewPageDropZone(
     }
 }
 
+fun launchGoogleFeed(context: Context) {
+    try {
+        val intent = context.packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } else {
+            val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(searchIntent)
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+    }
+}
+
 /**
  * Triggers a crisp boundary haptic bump whenever the user overscrolls past the first (left)
- * or last (right) page of the home screen.
+ * or last (right) page of the home screen, and optionally launches Google Feed when swiping right on page 0.
  */
 @Composable
 private fun Modifier.homeEdgeBoundaryHaptics(
     pagerState: PagerState,
     enabled: Boolean,
+    onSwipeRightFromFirstPage: (() -> Unit)? = null,
 ): Modifier {
     val view = LocalView.current
-    val connection = remember(pagerState, view, enabled) {
+    val connection = remember(pagerState, view, enabled, onSwipeRightFromFirstPage) {
         var hitBoundaryThisGesture = false
         var lastBumpMs = 0L
         object : NestedScrollConnection {
@@ -2606,6 +2652,9 @@ private fun Modifier.homeEdgeBoundaryHaptics(
                             HapticFeedbackConstants.LONG_PRESS
                         }
                         view.performHapticFeedback(feedback)
+                        if (atLeftEdge && onSwipeRightFromFirstPage != null) {
+                            onSwipeRightFromFirstPage()
+                        }
                     }
                 }
                 return Offset.Zero
@@ -4375,43 +4424,40 @@ fun HomeFolderPopupOverlay(
         }
     }
 
-    val scrimEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.INSTANT -> fadeIn(M3ExpressiveMotion.fastEffects())
-        else -> fadeIn(M3ExpressiveMotion.defaultEffects())
-    }
-    val scrimExit = fadeOut(M3ExpressiveMotion.fastEffects())
     val cardEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(
-            initialScale = 0.62f,
+        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(180)) + scaleIn(
+            initialScale = 0.50f,
             transformOrigin = morphOrigin,
-            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
         )
-        FolderOpenAnimation.MORPH_EXPAND -> fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(
-            initialScale = 0.36f,
+        FolderOpenAnimation.MORPH_EXPAND -> fadeIn(tween(140)) + scaleIn(
+            initialScale = 0.15f,
             transformOrigin = morphOrigin,
-            animationSpec = M3ExpressiveMotion.fastSpatial(),
+            animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.65f),
         )
-        FolderOpenAnimation.SLIDE_UP -> fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(
-            animationSpec = M3ExpressiveMotion.defaultSpatial(),
-            initialOffsetY = { it / 4 },
-        ) + scaleIn(initialScale = 0.90f, transformOrigin = morphOrigin, animationSpec = M3ExpressiveMotion.defaultSpatial())
-        FolderOpenAnimation.FADE -> fadeIn(M3ExpressiveMotion.defaultEffects())
-        FolderOpenAnimation.INSTANT -> fadeIn(M3ExpressiveMotion.fastEffects())
+        FolderOpenAnimation.SLIDE_UP -> fadeIn(tween(200)) + slideInVertically(
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            initialOffsetY = { it / 2 },
+        )
+        FolderOpenAnimation.FADE -> fadeIn(tween(250, easing = FastOutSlowInEasing))
+        FolderOpenAnimation.INSTANT -> fadeIn(tween(20))
     }
     val cardExit = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(
-            targetScale = 0.72f,
+        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(120)) + scaleOut(
+            targetScale = 0.70f,
             transformOrigin = morphOrigin,
-            animationSpec = M3ExpressiveMotion.fastSpatial(),
+            animationSpec = spring(stiffness = Spring.StiffnessHigh),
         )
         FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(120)) + scaleOut(
-            targetScale = 0.50f,
+            targetScale = 0.20f,
             transformOrigin = morphOrigin,
             animationSpec = tween(120),
         )
-        FolderOpenAnimation.SLIDE_UP -> fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 5 }
-        FolderOpenAnimation.FADE -> fadeOut(tween(150))
-        FolderOpenAnimation.INSTANT -> fadeOut(tween(40))
+        FolderOpenAnimation.SLIDE_UP -> fadeOut(tween(140)) + slideOutVertically(
+            animationSpec = tween(140),
+        ) { it / 3 }
+        FolderOpenAnimation.FADE -> fadeOut(tween(160, easing = FastOutLinearInEasing))
+        FolderOpenAnimation.INSTANT -> fadeOut(tween(20))
     }
 
     val renderFolderTile: @Composable (AppInfo) -> Unit = { app ->
@@ -4460,30 +4506,36 @@ fun HomeFolderPopupOverlay(
         }
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = scrimEnter,
-        exit = scrimExit,
+    val folderState = remember { MutableTransitionState(false) }
+    folderState.targetState = visible
+
+    if (!folderState.currentState && !folderState.targetState) {
+        return
+    }
+
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (visible) 0.36f else 0f,
+        animationSpec = tween(180),
+        label = "FolderScrimAlpha",
+    )
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .zIndex(30f),
+            .background(Color.Black.copy(alpha = scrimAlpha))
+            .zIndex(30f)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.36f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-            contentAlignment = Alignment.Center,
+        AnimatedVisibility(
+            visibleState = folderState,
+            enter = cardEnter,
+            exit = cardExit,
         ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = cardEnter,
-                exit = cardExit,
-            ) {
                 val homeHazeState = LocalHomeHazeState.current
                 ThemedPanel(
                     shape = shape,
@@ -4677,7 +4729,6 @@ fun HomeFolderPopupOverlay(
             }
         }
     }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -4858,34 +4909,37 @@ fun ThemedContextMenu(
         LaunchedEffect(Unit) { entered = true }
         val animMode = settings.popupMenuAnimation
         val startScale = when (animMode) {
-            PopupMenuAnimation.SPRING_POP -> 0.82f
-            PopupMenuAnimation.GLIDE_REVEAL -> 0.94f
+            PopupMenuAnimation.SPRING_POP -> 0.50f
+            PopupMenuAnimation.GLIDE_REVEAL -> 0.90f
             PopupMenuAnimation.FADE, PopupMenuAnimation.INSTANT -> 1f
         }
         val startOffsetYPx = with(LocalDensity.current) {
-            if (animMode == PopupMenuAnimation.GLIDE_REVEAL) 16.dp.toPx() else 0f
+            if (animMode == PopupMenuAnimation.GLIDE_REVEAL) 36.dp.toPx() else 0f
         }
         val scale by animateFloatAsState(
             targetValue = if (entered) 1f else startScale,
             animationSpec = when (animMode) {
-                PopupMenuAnimation.SPRING_POP -> M3ExpressiveMotion.fastSpatial()
-                PopupMenuAnimation.GLIDE_REVEAL -> M3ExpressiveMotion.defaultSpatial()
-                PopupMenuAnimation.FADE -> M3ExpressiveMotion.defaultEffects()
-                PopupMenuAnimation.INSTANT -> M3ExpressiveMotion.fastEffects()
+                PopupMenuAnimation.SPRING_POP -> spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy)
+                PopupMenuAnimation.GLIDE_REVEAL -> spring(stiffness = Spring.StiffnessMediumLow)
+                PopupMenuAnimation.FADE -> tween(240, easing = LinearOutSlowInEasing)
+                PopupMenuAnimation.INSTANT -> tween(20)
             },
             label = "ContextMenuScale",
         )
         val translateY by animateFloatAsState(
             targetValue = if (entered) 0f else startOffsetYPx,
-            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+            animationSpec = when (animMode) {
+                PopupMenuAnimation.GLIDE_REVEAL -> spring(stiffness = Spring.StiffnessMediumLow)
+                else -> tween(180)
+            },
             label = "ContextMenuTranslateY",
         )
         val alpha by animateFloatAsState(
             targetValue = if (entered) 1f else 0f,
             animationSpec = when (animMode) {
-                PopupMenuAnimation.INSTANT -> M3ExpressiveMotion.fastEffects()
-                PopupMenuAnimation.FADE -> M3ExpressiveMotion.defaultEffects()
-                else -> M3ExpressiveMotion.fastEffects()
+                PopupMenuAnimation.INSTANT -> tween(20)
+                PopupMenuAnimation.FADE -> tween(240, easing = LinearOutSlowInEasing)
+                else -> tween(140)
             },
             label = "ContextMenuAlpha",
         )

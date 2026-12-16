@@ -656,6 +656,7 @@ object PrefKeys {
     val SEARCH_BAR_VOICE = booleanPreferencesKey("lc_search_voice")
     val SEARCH_BAR_LENS = booleanPreferencesKey("lc_search_lens")
     val SEARCH_BAR_APP_PAIR = booleanPreferencesKey("lc_search_app_pair")
+    val GOOGLE_FEED = booleanPreferencesKey("lc_enable_google_feed")
     val SHOW_PAGE_INDICATOR = booleanPreferencesKey("lc_show_page_indicator")
     val LOCK_DESKTOP = booleanPreferencesKey("lc_lock_desktop")
     val ONBOARDING_COMPLETED = booleanPreferencesKey("lc_onboarding_completed")
@@ -880,6 +881,7 @@ data class LauncherSettings(
     val showSearchVoice: Boolean = true,
     val showSearchLens: Boolean = true,
     val showSearchAppPair: Boolean = false,
+    val enableGoogleFeed: Boolean = true,
     val showPageIndicator: Boolean = true,
     val lockDesktop: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
@@ -1273,6 +1275,7 @@ private fun parseLauncherSettings(
             showSearchVoice = prefs[PrefKeys.SEARCH_BAR_VOICE] ?: true,
             showSearchLens = prefs[PrefKeys.SEARCH_BAR_LENS] ?: true,
             showSearchAppPair = prefs[PrefKeys.SEARCH_BAR_APP_PAIR] ?: false,
+            enableGoogleFeed = prefs[PrefKeys.GOOGLE_FEED] ?: true,
             showPageIndicator = prefs[PrefKeys.SHOW_PAGE_INDICATOR] ?: true,
             lockDesktop = prefs[PrefKeys.LOCK_DESKTOP] ?: false,
             hasCompletedOnboarding = prefs[PrefKeys.ONBOARDING_COMPLETED] ?: false,
@@ -1393,6 +1396,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.SEARCH_BAR_VOICE] = updated.showSearchVoice
         prefs[PrefKeys.SEARCH_BAR_LENS] = updated.showSearchLens
         prefs[PrefKeys.SEARCH_BAR_APP_PAIR] = updated.showSearchAppPair
+        prefs[PrefKeys.GOOGLE_FEED] = updated.enableGoogleFeed
         prefs[PrefKeys.SHOW_PAGE_INDICATOR] = updated.showPageIndicator
         prefs[PrefKeys.LOCK_DESKTOP] = updated.lockDesktop
         prefs[PrefKeys.ONBOARDING_COMPLETED] = updated.hasCompletedOnboarding
