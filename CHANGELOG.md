@@ -7,6 +7,9 @@ All notable changes to **MotoFoldcher** are documented in this file.
 Introduces an embedded Icon Pack picker sub-page with live 4-icon sample previews, Google Feed overscroll gesture support, decluttered Home & Search Bar settings sub-menus, fixed Compose popup animation lifecycles, and guarded foldable controls.
 
 ### New Features
+- **Smooth IME-Animated Bottom App Drawer Search Bar (`LawnchairAppDrawer.kt`)**:
+  - When a bottom search bar position is selected (`settings.drawerSearchAtBottom` or `settings.searchBarPlacement != SearchBarPlacement.TOP`), the App Drawer search bar smoothly animates upward above the software keyboard using a spring-loaded IME inset tracker (`animateDpAsState` with `WindowInsets.ime`).
+  - Simultaneously animates the scrollable app grid's bottom content clearance so search results remain fully visible and accessible above the search bar.
 - **Embedded Icon Pack Sub-Menu with Live 4-Icon Previews (`AppIconCache.kt`, `LawnchairSettingsScreen.kt`)**:
   - Embedded the Icon Pack selector directly as a sub-page within Theme & Icon Pack settings.
   - Automatically loads and displays a **live 4-icon sample grid** (`loadIconPackSampleIcons`) for installed third-party icon packs so users can preview icon aesthetics before applying.
