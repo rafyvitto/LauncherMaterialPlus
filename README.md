@@ -6,7 +6,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.5.3`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.5.3.apk`](releases/MotoFoldcher-v1.5.3.apk).
+- **Latest Release (`v1.6.0`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.6.0.apk`](releases/MotoFoldcher-v1.6.0.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -280,4 +280,4 @@ On Windows PowerShell:
 
 - Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`
 - Signed R8 Release APK output: `app/build/outputs/apk/release/app-release.apk` (requires local `release.properties` + `release.keystore`, excluded from git)
-- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **34 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips & `WidgetProviderMatcher`, multi-page drag reordering, widget grid snapping, tight-bounds `WidgetBoundsMath`, custom icon maps, Liquid Glass tilt sensor remapping & Material 3 Frosted blur/fallback rules, design-system synchronization (`withLauncherStyle`), and Material 3 `1.5.0` Expressive motion/shape helpers.
+- Unit tests (`app/src/test/java/com/example/motofoldcher/FoldableLogicTest.kt`): **36 unit tests** covering dock slot merging, page pair ordering, clamshell vs. book foldable classification, non-foldable gating, persistent taskbar visibility / lock-screen / physical panel classification & recents deduplication, `PinnedWidgetEntry` & `HomeFolderEntry` serialization, `.lawnchair` backup round-trips with `enableGoogleFeed` & `WidgetProviderMatcher`, multi-page drag reordering, widget grid snapping, tight-bounds `WidgetBoundsMath`, custom icon maps, Liquid Glass tilt sensor remapping & Material 3 Frosted blur/fallback rules, design-system synchronization (`withLauncherStyle`), and Material 3 `1.5.0` Expressive motion/shape helpers.
