@@ -1189,12 +1189,178 @@ private fun ThemeDesignSettingsContent(
 }
 
 @Composable
+private fun SubMenuOptionRow(
+    title: String,
+    subtitle: String,
+    currentValueLabel: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = currentValueLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionSelectorCard(
+    title: String,
+    subtitle: String,
+    options: List<T>,
+    selectedOption: T,
+    getLabel: (T) -> String,
+    getDescription: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close sub-menu", modifier = Modifier.size(18.dp))
+                }
+            }
+            options.forEach { option ->
+                val isSelected = option == selectedOption
+                val label = getLabel(option)
+                val desc = getDescription(option)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onSelect(option)
+                            onDismiss()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            if (desc.isNotBlank()) {
+                                Text(
+                                    desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                onSelect(option)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class HomeSubMenu {
+    SEARCH_LOOK,
+    SEARCH_PROVIDER,
+    SEARCH_POSITION,
+    SEARCH_STYLE,
+    PAGE_SWIPE_ANIM,
+    APP_OPEN_ANIM,
+    POPUP_ANIM,
+    FOLDER_MODE,
+    FOLDER_OPEN_ANIM,
+}
+
+@Composable
 private fun HomeScreenSettingsContent(
     settings: LauncherSettings,
     isFoldableDevice: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
 ) {
+    var activeSubMenu by remember { mutableStateOf<HomeSubMenu?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1288,96 +1454,107 @@ private fun HomeScreenSettingsContent(
                     }
                 }
 
-                Text("Google Search widget look", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarLook.entries.forEach { look ->
-                    val selected = settings.searchBarLook == look
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onUpdate {
-                                    it.copy(
-                                        searchBarLook = look,
-                                        searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
-                                            SearchBarCornerStyle.GLASS
-                                        } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
-                                            SearchBarCornerStyle.PILL
-                                        } else {
-                                            it.searchBarCornerStyle
-                                        },
-                                    )
-                                }
-                            },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(look.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    look.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                SubMenuOptionRow(
+                    title = "Google Search widget look",
+                    subtitle = "Surface material, blur & gloss style of the search pill",
+                    currentValueLabel = settings.searchBarLook.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_LOOK) null else HomeSubMenu.SEARCH_LOOK },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_LOOK) {
+                    OptionSelectorCard(
+                        title = "Google Search widget look",
+                        subtitle = "Select search bar pill style",
+                        options = SearchBarLook.entries,
+                        selectedOption = settings.searchBarLook,
+                        getLabel = { it.label },
+                        getDescription = { it.description },
+                        onSelect = { look ->
+                            onUpdate {
+                                it.copy(
+                                    searchBarLook = look,
+                                    searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
+                                        SearchBarCornerStyle.GLASS
+                                    } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
+                                        SearchBarCornerStyle.PILL
+                                    } else {
+                                        it.searchBarCornerStyle
+                                    },
                                 )
                             }
-                            RadioButton(
-                                selected = selected,
-                                onClick = {
-                                    onUpdate {
-                                        it.copy(
-                                            searchBarLook = look,
-                                            searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
-                                                SearchBarCornerStyle.GLASS
-                                            } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
-                                                SearchBarCornerStyle.PILL
-                                            } else {
-                                                it.searchBarCornerStyle
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
+                        },
+                        onDismiss = { activeSubMenu = null },
+                    )
                 }
 
-                Text("Search provider", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarProvider.entries.forEach { provider ->
-                    RadioOptionRow(
-                        label = "${provider.label} — ${provider.subtitle}",
-                        selected = settings.searchBarProvider == provider,
-                        onClick = { onUpdate { it.copy(searchBarProvider = provider) } },
+                SubMenuOptionRow(
+                    title = "Search provider",
+                    subtitle = "Search engine or application launched when tapping search",
+                    currentValueLabel = settings.searchBarProvider.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_PROVIDER) null else HomeSubMenu.SEARCH_PROVIDER },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_PROVIDER) {
+                    OptionSelectorCard(
+                        title = "Search provider",
+                        subtitle = "Choose search provider",
+                        options = SearchBarProvider.entries,
+                        selectedOption = settings.searchBarProvider,
+                        getLabel = { it.label },
+                        getDescription = { it.subtitle },
+                        onSelect = { provider -> onUpdate { it.copy(searchBarProvider = provider) } },
+                        onDismiss = { activeSubMenu = null },
                     )
                 }
-                Text("Search bar position", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarPlacement.entries.forEach { placement ->
-                    val placementLabel = if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
-                        "Above dock — Classic bottom search bar above the dock"
-                    } else {
-                        "${placement.label} — ${placement.description}"
-                    }
-                    RadioOptionRow(
-                        label = placementLabel,
-                        selected = settings.searchBarPlacement == placement,
-                        onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
+
+                SubMenuOptionRow(
+                    title = "Search bar position",
+                    subtitle = "Placement on the home screen layout",
+                    currentValueLabel = settings.searchBarPlacement.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_POSITION) null else HomeSubMenu.SEARCH_POSITION },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_POSITION) {
+                    OptionSelectorCard(
+                        title = "Search bar position",
+                        subtitle = "Choose search bar placement",
+                        options = SearchBarPlacement.entries,
+                        selectedOption = settings.searchBarPlacement,
+                        getLabel = { placement ->
+                            if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
+                                "Above dock"
+                            } else {
+                                placement.label
+                            }
+                        },
+                        getDescription = { placement ->
+                            if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
+                                "Classic bottom search bar above the dock"
+                            } else {
+                                placement.description
+                            }
+                        },
+                        onSelect = { placement -> onUpdate { it.copy(searchBarPlacement = placement) } },
+                        onDismiss = { activeSubMenu = null },
                     )
                 }
-                Text("Search bar shape & surface", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarCornerStyle.entries.forEach { style ->
-                    RadioOptionRow(
-                        label = style.label,
-                        selected = settings.searchBarCornerStyle == style,
-                        onClick = { onUpdate { it.copy(searchBarCornerStyle = style) } },
+
+                SubMenuOptionRow(
+                    title = "Search bar shape & surface",
+                    subtitle = "Corner roundness and border contour",
+                    currentValueLabel = settings.searchBarCornerStyle.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_STYLE) null else HomeSubMenu.SEARCH_STYLE },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_STYLE) {
+                    OptionSelectorCard(
+                        title = "Search bar shape & surface",
+                        subtitle = "Select corner shape",
+                        options = SearchBarCornerStyle.entries,
+                        selectedOption = settings.searchBarCornerStyle,
+                        getLabel = { it.label },
+                        getDescription = { "" },
+                        onSelect = { style -> onUpdate { it.copy(searchBarCornerStyle = style) } },
+                        onDismiss = { activeSubMenu = null },
                     )
                 }
+
                 SwitchPreferenceRow(
                     title = "Gemini / Voice button",
                     subtitle = "Show microphone shortcut to invoke Gemini / Voice Assistant",
@@ -1417,74 +1594,42 @@ private fun HomeScreenSettingsContent(
         }
 
         SettingsCategoryCard(title = "Animations & Wallpaper", icon = Icons.Default.Palette) {
-            Text("Page swipe animation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            HomeSwipeAnimation.entries.forEach { anim ->
-                val selected = settings.homeSwipeAnimation == anim
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(homeSwipeAnimation = anim) } },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                anim.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onUpdate { it.copy(homeSwipeAnimation = anim) } },
-                        )
-                    }
-                }
+            SubMenuOptionRow(
+                title = "Page swipe animation",
+                subtitle = "Transition motion when scrolling multi-page home screens",
+                currentValueLabel = settings.homeSwipeAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM) null else HomeSubMenu.PAGE_SWIPE_ANIM },
+            )
+            if (activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM) {
+                OptionSelectorCard(
+                    title = "Page swipe animation",
+                    subtitle = "Select page scroll transition effect",
+                    options = HomeSwipeAnimation.entries,
+                    selectedOption = settings.homeSwipeAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(homeSwipeAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
 
-            Text("App opening animation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            AppOpenAnimation.entries.forEach { anim ->
-                val selected = settings.appOpenAnimation == anim
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(appOpenAnimation = anim) } },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                anim.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onUpdate { it.copy(appOpenAnimation = anim) } },
-                        )
-                    }
-                }
+            SubMenuOptionRow(
+                title = "App opening animation",
+                subtitle = "Transition motion when launching apps from Home or Drawer",
+                currentValueLabel = settings.appOpenAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.APP_OPEN_ANIM) null else HomeSubMenu.APP_OPEN_ANIM },
+            )
+            if (activeSubMenu == HomeSubMenu.APP_OPEN_ANIM) {
+                OptionSelectorCard(
+                    title = "App opening animation",
+                    subtitle = "Select app launch animation",
+                    options = AppOpenAnimation.entries,
+                    selectedOption = settings.appOpenAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(appOpenAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
 
             SwitchPreferenceRow(
@@ -1553,126 +1698,67 @@ private fun HomeScreenSettingsContent(
                 checked = settings.popupShowLockLayout,
                 onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
             )
-            Text(
-                text = "Long-press popup menu animation",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 6.dp),
+
+            SubMenuOptionRow(
+                title = "Long-press popup menu animation",
+                subtitle = "Opening motion when long-pressing an empty spot on Home",
+                currentValueLabel = settings.popupMenuAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.POPUP_ANIM) null else HomeSubMenu.POPUP_ANIM },
             )
-            PopupMenuAnimation.entries.forEach { anim ->
-                val selected = settings.popupMenuAnimation == anim
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(popupMenuAnimation = anim) } },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                anim.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onUpdate { it.copy(popupMenuAnimation = anim) } },
-                        )
-                    }
-                }
+            if (activeSubMenu == HomeSubMenu.POPUP_ANIM) {
+                OptionSelectorCard(
+                    title = "Long-press popup menu animation",
+                    subtitle = "Select popup opening animation",
+                    options = PopupMenuAnimation.entries,
+                    selectedOption = settings.popupMenuAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(popupMenuAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
         }
 
-        HorizontalDivider()
-        Text("Folder options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = "Choose how open home screen folders display their apps. Long-press any folder on Home to edit its name, apps, or page.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FolderPopupMode.entries.forEach { mode ->
-            val selected = settings.folderPopupMode == mode
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(folderPopupMode = mode) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            mode.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(folderPopupMode = mode) } },
-                    )
-                }
+        SettingsCategoryCard(title = "Folder Display Options", icon = Icons.Default.Apps) {
+            SubMenuOptionRow(
+                title = "Folder popup display mode",
+                subtitle = "Choose how open home screen folders display their apps",
+                currentValueLabel = settings.folderPopupMode.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.FOLDER_MODE) null else HomeSubMenu.FOLDER_MODE },
+            )
+            if (activeSubMenu == HomeSubMenu.FOLDER_MODE) {
+                OptionSelectorCard(
+                    title = "Folder popup display mode",
+                    subtitle = "Select folder layout mode",
+                    options = FolderPopupMode.entries,
+                    selectedOption = settings.folderPopupMode,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { mode -> onUpdate { it.copy(folderPopupMode = mode) } },
+                    onDismiss = { activeSubMenu = null },
+                )
+            }
+
+            SubMenuOptionRow(
+                title = "Folder opening animation",
+                subtitle = "Transition animation when tapping to open a folder",
+                currentValueLabel = settings.folderOpenAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM) null else HomeSubMenu.FOLDER_OPEN_ANIM },
+            )
+            if (activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM) {
+                OptionSelectorCard(
+                    title = "Folder opening animation",
+                    subtitle = "Select folder open transition effect",
+                    options = FolderOpenAnimation.entries,
+                    selectedOption = settings.folderOpenAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(folderOpenAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
         }
-        Text(
-            text = "Folder opening animation",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        FolderOpenAnimation.entries.forEach { anim ->
-            val selected = settings.folderOpenAnimation == anim
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(folderOpenAnimation = anim) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            anim.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(folderOpenAnimation = anim) } },
-                    )
-                }
-            }
-        }
+
         val customIconCount = (settings.customAppLabels.keys + settings.customAppIcons.keys).size
         if (customIconCount > 0) {
             OutlinedButton(
@@ -1689,83 +1775,9 @@ private fun HomeScreenSettingsContent(
                 Text("Reset customized icons & labels ($customIconCount)")
             }
         }
-
-        HorizontalDivider()
-        Text("Widget options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Allow interactive widget resizing",
-            subtitle = "Long-press a widget to show Lawnchair 16 resize handles and Edit button",
-            checked = settings.allowWidgetResizing,
-            onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Subtle widget card backdrop",
-            subtitle = "Add a soft tonal Material You surface behind transparent widgets",
-            checked = settings.widgetShowBackground,
-            onCheckedChange = { checked -> onUpdate { it.copy(widgetShowBackground = checked) } },
-        )
-        Column {
-            Text(
-                text = "Widget corner roundness: ${settings.widgetCornerRadiusDp.roundToInt()} dp",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.widgetCornerRadiusDp,
-                onValueChange = { value -> onUpdate { it.copy(widgetCornerRadiusDp = value) } },
-                valueRange = 0f..32f,
-            )
-        }
-        Column {
-            Text(
-                text = "Widget outer padding: ${settings.widgetPaddingDp.roundToInt()} dp",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.widgetPaddingDp,
-                onValueChange = { value -> onUpdate { it.copy(widgetPaddingDp = value) } },
-                valueRange = 0f..20f,
-            )
-        }
-        Column {
-            Text(
-                text = "Space between widgets: ${settings.widgetSpacingDp.roundToInt()} dp",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = "Adds breathing room vertically and horizontally so adjacent widgets never sit edge-to-edge",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Slider(
-                value = settings.widgetSpacingDp,
-                onValueChange = { value -> onUpdate { it.copy(widgetSpacingDp = value) } },
-                valueRange = 0f..28f,
-            )
-        }
-
-        HorizontalDivider()
-        Text("Desktop grid", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = if (isFoldableDevice) "Cover screen columns: ${settings.coverColumns}" else "Home screen columns: ${settings.coverColumns}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Slider(
-            value = settings.coverColumns.toFloat(),
-            onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
-            valueRange = 3f..5f,
-            steps = 1,
-        )
-        if (isFoldableDevice) {
-            Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.unfoldedColumns.toFloat(),
-                onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
-                valueRange = 3f..5f,
-                steps = 1,
-            )
-        }
     }
 }
+
 
 @Composable
 private fun DockSettingsContent(
