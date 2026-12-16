@@ -2,6 +2,27 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.0] - 2026-12-16
+
+Introduces an embedded Icon Pack picker sub-page with live 4-icon sample previews, Google Feed overscroll gesture support, decluttered Home & Search Bar settings sub-menus, fixed Compose popup animation lifecycles, and guarded foldable controls.
+
+### New Features
+- **Embedded Icon Pack Sub-Menu with Live 4-Icon Previews (`AppIconCache.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Embedded the Icon Pack selector directly as a sub-page within Theme & Icon Pack settings.
+  - Automatically loads and displays a **live 4-icon sample grid** (`loadIconPackSampleIcons`) for installed third-party icon packs so users can preview icon aesthetics before applying.
+- **Decluttered Home & Search Bar Settings Sub-Menus (`LawnchairSettingsScreen.kt`)**:
+  - Replaced long expanded radio-button lists (`searchBarLook`, `searchBarProvider`, `searchBarPlacement`, `searchBarCornerStyle`, `homeSwipeAnimation`, `appOpenAnimation`, `popupMenuAnimation`, `folderPopupMode`, `folderOpenAnimation`) with compact `SubMenuOptionRow` controls showing the current option label & chevron.
+  - Tapping opens a sleek `OptionSelectorCard` that dismisses automatically upon selecting an option.
+- **Google Feed Overscroll Swipe Gesture (`FoldPreferences.kt`, `LawnchairHomeComponents.kt`, `LauncherBackupManager.kt`)**:
+  - Added an `enableGoogleFeed` preference saved to DataStore and backed up in `.lawnchair` files.
+  - Swiping right past page 0 on the main home screen automatically triggers the Google App / Feed (`com.google.android.googlequicksearchbox`).
+- **Foldable Feature Guards (`LawnchairSettingsScreen.kt`)**:
+  - Guarded foldable-specific UI options (split-screen app pairs, unfolded column grid sliders, dual-pane options) behind `isFoldableDevice` to ensure clean layout presentation across both foldable and standard phone displays.
+
+### Bug Fixes
+- **Compose AnimatedVisibility Initial State Suppression Fix (`LawnchairHomeComponents.kt`)**:
+  - Initialized `LawnchairHomeOptionsPopup` and `HomeFolderPopupOverlay` using `remember { MutableTransitionState(false) }` to prevent Jetpack Compose from suppressing initial enter transitions when opening popups or folders.
+
 ## [v1.5.3] - 2026-12-15
 
 Fixes an issue where the inner-screen foldable opening animation could randomly play on the outer cover screen when unlocking the device.
