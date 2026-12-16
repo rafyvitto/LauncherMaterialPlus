@@ -1908,8 +1908,10 @@ fun ExpressiveFoldableHome(
             isFoldableDevice = isFoldableDevice,
         )
 
-        // Light Wave transition overlay
-        WaveFoldOverlay(transition = transitionState)
+        // Light Wave transition overlay (inner unfolded screen only)
+        if (screenState.isLargeScreen) {
+            WaveFoldOverlay(transition = transitionState)
+        }
 
         // Interactive 1:1 Finger-Following App Drawer (pure GPU Draw-phase slide + fade)
         if (drawerProgress.value > 0.002f || isDrawerOpen || isInteractiveDrawerDrag) {
@@ -2018,7 +2020,15 @@ fun ExpressiveFoldableHome(
                 },
                 onTryFoldAnimation = {
                     isSettingsOpen = false
-                    replayTrigger += 1
+                    if (screenState.isLargeScreen) {
+                        replayTrigger += 1
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Unfold to the inner screen to preview the opening animation",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 },
                 onClose = { isSettingsOpen = false },
                 isFoldableDevice = isFoldableDevice,

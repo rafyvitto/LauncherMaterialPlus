@@ -47,6 +47,7 @@ import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.encodeHomePages
 import com.rafyvitto.MotoFoldcher.fold.encodeStringMap
 import com.rafyvitto.MotoFoldcher.fold.isFoldableHardwareAvailable
+import com.rafyvitto.MotoFoldcher.fold.shouldStartFoldOpeningAnimation
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
@@ -1605,5 +1606,98 @@ class FoldableLogicTest {
         val checkedMid = ExpressiveShapeMath.connectedButtonCorners(1, 3, heightDp = 44f, checked = true, pressed = false)
         assertEquals(22f, checkedMid.startDp, 0.01f)
         assertEquals(22f, checkedMid.endDp, 0.01f)
+    }
+
+    @Test
+    fun foldOpeningAnimation_neverStartsOnOuterScreenOrWhileLocked() {
+        // Folding shut / unlocking on outer screen after previously using inner screen
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = true,
+                isLargeScreen = false,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Unlocking directly on outer screen
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = false,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Explicit replay must still never run on outer cover screen
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = false,
+                isReplay = true,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // First composition on inner screen must not animate
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = null,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Background/stopped or lockscreen-covered unfold must not queue a frozen animation
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = false,
+                isKeyguardLocked = false,
+            ),
+        )
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = true,
+            ),
+        )
+        // Unlocking while already unfolded on inner screen must not replay opening animation
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = true,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Genuine foreground unfold from outer -> inner screen DOES play
+        assertTrue(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Explicit "Try it" replay on inner screen DOES play
+        assertTrue(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = true,
+                isLargeScreen = true,
+                isReplay = true,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
     }
 }

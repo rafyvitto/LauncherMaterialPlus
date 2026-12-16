@@ -1,5 +1,7 @@
 package com.rafyvitto.MotoFoldcher.fold
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -10,10 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,6 +35,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.exp
@@ -51,6 +58,36 @@ class FoldTransitionState {
         internal set
 }
 
+/**
+ * Pure decision helper determining whether the inner-screen foldable opening animation should start.
+ *
+ * The opening animation belongs strictly to the unfolded inner display (`isLargeScreen == true`):
+ * - Never runs on the outer cover screen (`!isLargeScreen`), including when folding closed or
+ *   when unlocking onto the outer screen after last viewing the inner screen.
+ * - Never runs on the first composition (`previousLargeScreen == null`).
+ * - Never runs while the launcher is stopped (`!isLifecycleStarted`) or covered by the lock screen
+ *   (`isKeyguardLocked`), preventing paused mid-flight animations from replaying randomly on unlock.
+ * - Runs only on a genuine unfold (`previousLargeScreen == false && isLargeScreen == true`) or
+ *   an explicit Settings "Try it" replay on the inner screen (`isReplay && isLargeScreen`).
+ */
+internal fun shouldStartFoldOpeningAnimation(
+    previousLargeScreen: Boolean?,
+    isLargeScreen: Boolean,
+    isReplay: Boolean,
+    isLifecycleStarted: Boolean = true,
+    isKeyguardLocked: Boolean = false,
+): Boolean {
+    if (!isLargeScreen) return false
+    if (!isLifecycleStarted || isKeyguardLocked) return false
+    if (previousLargeScreen == null) return false
+    return isReplay || !previousLargeScreen
+}
+
+private fun isDeviceKeyguardLocked(context: Context): Boolean {
+    val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+    return runCatching { km.isKeyguardLocked }.getOrDefault(false)
+}
+
 @Composable
 fun rememberFoldTransitionState(
     screenState: FoldScreenState,
@@ -59,11 +96,36 @@ fun rememberFoldTransitionState(
     replayTrigger: Int,
 ): FoldTransitionState {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val state = remember { FoldTransitionState() }
     var previousLargeScreen by remember { mutableStateOf<Boolean?>(null) }
+    var lastHandledReplayTrigger by remember { mutableIntStateOf(replayTrigger) }
+    var isLifecycleStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     val animatable = remember { Animatable(1f) }
     var lastHingeMovedMs by remember { mutableStateOf(0L) }
     var lastAngle by remember { mutableFloatStateOf(-1f) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    isLifecycleStarted = true
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isLifecycleStarted = false
+                    state.isAnimating = false
+                    state.progress = 1f
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val reducedMotion = remember(context, screenState.isLargeScreen, replayTrigger) {
         try {
@@ -77,20 +139,30 @@ fun rememberFoldTransitionState(
         }
     }
 
-    // Detect posture transitions or explicit Settings "Try it" replay
-    LaunchedEffect(screenState.isLargeScreen, replayTrigger) {
+    // Detect inner-screen unfold transitions or explicit Settings "Try it" replay
+    LaunchedEffect(screenState.isLargeScreen, replayTrigger, isLifecycleStarted) {
         val prev = previousLargeScreen
         previousLargeScreen = screenState.isLargeScreen
 
-        val isReplay = replayTrigger > 0 && prev == screenState.isLargeScreen
-        if (prev == null) {
+        val isReplay = replayTrigger != lastHandledReplayTrigger
+        lastHandledReplayTrigger = replayTrigger
+
+        val shouldAnimate = shouldStartFoldOpeningAnimation(
+            previousLargeScreen = prev,
+            isLargeScreen = screenState.isLargeScreen,
+            isReplay = isReplay,
+            isLifecycleStarted = isLifecycleStarted,
+            isKeyguardLocked = isDeviceKeyguardLocked(context),
+        )
+
+        if (!shouldAnimate) {
+            animatable.snapTo(1f)
             state.progress = 1f
             state.isAnimating = false
             return@LaunchedEffect
         }
 
-        val unfolding = if (isReplay) true else screenState.isLargeScreen
-        state.isUnfolding = unfolding
+        state.isUnfolding = true
         state.isMovingHalfLeft = screenState.isMovingHalfLeftNow
         state.isHorizontalHinge = screenState.hingeOrientation == HingeOrientation.HORIZONTAL
         state.activeStyle = if (reducedMotion) FoldTransitionStyle.SIMPLE else settings.transitionStyle
@@ -115,10 +187,10 @@ fun rememberFoldTransitionState(
             animatable.snapTo(mapAngleToProgress(hingeAngleState.angle))
             state.progress = animatable.value
         } else {
-            val duration = when {
-                reducedMotion -> FoldTunables.REDUCED_MOTION_DURATION_MILLIS
-                unfolding -> FoldTunables.UNFOLD_DURATION_MILLIS
-                else -> FoldTunables.FOLD_DURATION_MILLIS
+            val duration = if (reducedMotion) {
+                FoldTunables.REDUCED_MOTION_DURATION_MILLIS
+            } else {
+                FoldTunables.UNFOLD_DURATION_MILLIS
             }
             animatable.snapTo(0f)
             state.progress = 0f
@@ -135,8 +207,22 @@ fun rememberFoldTransitionState(
         }
     }
 
-    // Continuous hinge angle tracking when enabled & moving
-    LaunchedEffect(hingeAngleState.angle, state.isAnimating, settings.trackHingeAngle) {
+    // Continuous hinge angle tracking when enabled & moving on the inner display
+    LaunchedEffect(
+        hingeAngleState.angle,
+        state.isAnimating,
+        settings.trackHingeAngle,
+        screenState.isLargeScreen,
+        isLifecycleStarted,
+    ) {
+        if (!screenState.isLargeScreen || !isLifecycleStarted) {
+            if (state.isAnimating) {
+                animatable.snapTo(1f)
+                state.progress = 1f
+                state.isAnimating = false
+            }
+            return@LaunchedEffect
+        }
         if (!state.isAnimating || !settings.trackHingeAngle || !hingeAngleState.isContinuous || reducedMotion) {
             return@LaunchedEffect
         }
@@ -163,7 +249,7 @@ fun rememberFoldTransitionState(
         // If hinge pauses mid-gesture for HINGE_IDLE_MILLIS, settle cleanly to 1f
         val snapshotTime = lastHingeMovedMs
         delay(FoldTunables.HINGE_IDLE_MILLIS)
-        if (state.isAnimating && lastHingeMovedMs == snapshotTime) {
+        if (state.isAnimating && screenState.isLargeScreen && isLifecycleStarted && lastHingeMovedMs == snapshotTime) {
             animatable.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(FoldTunables.SETTLE_DURATION_MILLIS, easing = FoldTunables.STANDARD_DECELERATE),
