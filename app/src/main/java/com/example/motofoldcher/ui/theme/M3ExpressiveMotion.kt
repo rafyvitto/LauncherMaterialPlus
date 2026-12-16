@@ -394,6 +394,7 @@ val M3ExpressiveShapes = Shapes(
 fun ExpressiveLauncherTheme(
     colorScheme: ColorScheme,
     settings: LauncherSettings,
+    enableSensorLighting: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val typography = remember { buildM3ExpressiveTypography() }
@@ -405,6 +406,7 @@ fun ExpressiveLauncherTheme(
     ) {
         ProvideExpressiveTheme(
             settings = settings,
+            enableSensorLighting = enableSensorLighting,
             content = content,
         )
     }

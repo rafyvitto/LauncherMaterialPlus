@@ -516,6 +516,7 @@ fun ThemedPanel(
 @Composable
 fun ProvideExpressiveTheme(
     settings: LauncherSettings,
+    enableSensorLighting: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val spec = remember(settings.launcherStyle) { LauncherThemes.of(settings.launcherStyle) }
@@ -529,7 +530,7 @@ fun ProvideExpressiveTheme(
         settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS ||
         settings.searchBarLook == SearchBarLook.LIQUID_GLASS
     val lightState = rememberLiquidLightDirection(
-        enabled = anyLiquidGlassSurface && settings.liquidSensorLighting,
+        enabled = enableSensorLighting && anyLiquidGlassSurface && settings.liquidSensorLighting,
     )
     val accessibility = remember(settings.frostedReduceTransparency) {
         buildGlassAccessibilitySettings(settings.frostedReduceTransparency)

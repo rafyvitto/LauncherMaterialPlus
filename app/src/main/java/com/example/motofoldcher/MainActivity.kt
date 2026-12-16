@@ -160,8 +160,10 @@ class MainActivity : ComponentActivity() {
     private var homeReturnSignal by mutableIntStateOf(0)
     private var widgetConfigVersion by mutableIntStateOf(0)
     private var appsRefreshSignal by mutableIntStateOf(0)
+    private var resumeSyncSignal by mutableIntStateOf(0)
     private var wallpaperSyncSignal by mutableIntStateOf(0)
     private var configuringWidgetId: Int = -1
+    private var launcherAppsCallbackRegistered: Boolean = false
     private lateinit var widgetController: LauncherWidgetController
 
     fun markConfiguringWidget(appWidgetId: Int) {
@@ -224,7 +226,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         LauncherForegroundTracker.setLauncherForeground(true)
-        appsRefreshSignal++
+        if (!launcherAppsCallbackRegistered) {
+            appsRefreshSignal++
+        }
+        resumeSyncSignal++
         wallpaperSyncSignal++
     }
 
@@ -273,7 +278,11 @@ class MainActivity : ComponentActivity() {
 
         widgetController = LauncherWidgetController(this).also { it.startListening() }
         launcherAppsService = getSystemService(LauncherApps::class.java)
-        runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
+        launcherAppsCallbackRegistered = runCatching {
+            val service = launcherAppsService ?: return@runCatching false
+            service.registerCallback(launcherAppsCallback)
+            true
+        }.getOrDefault(false)
 
         setContent {
             val context = LocalContext.current
@@ -293,7 +302,7 @@ class MainActivity : ComponentActivity() {
             }.collectAsState(initial = null)
             val settings = loadedSettings ?: return@setContent
 
-            LaunchedEffect(settings.taskbarEnabled, wallpaperSyncSignal) {
+            LaunchedEffect(settings.taskbarEnabled, resumeSyncSignal) {
                 PersistentTaskbarController.syncServiceState(context, settings)
             }
 
@@ -1172,6 +1181,14 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
     val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
+    val isHomeHazeConsumerActive = drawerProgress.value > 0.002f ||
+        isDrawerOpen ||
+        isInteractiveDrawerDrag ||
+        homeOptionsAnchor != null ||
+        openFolderId != null ||
+        isWidgetPickerOpen ||
+        editingAppIcon != null ||
+        editingFolderId != null
     val overlayBlurProgress = maxOf(
         if (drawerHasGlassEffect) drawerProgress.value else 0f,
         if (themeSpec.isTranslucent && (
@@ -1194,6 +1211,8 @@ fun ExpressiveFoldableHome(
 
     // Pre-blurred screen-aligned wallpaper snapshot shared by every Material 3 Frosted surface so the
     // Dock, QSB, folders, widget frames and popups show the real wallpaper softly frosted behind them.
+    // Recomputes only on actual wallpaper changes (WallpaperManager.OnColorsChangedListener / custom cache),
+    // blur-strength changes, or display dimension changes — never redundantly on focus/resume.
     val anyFrostedSurface = themeSpec.frosted ||
         settings.dockSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
@@ -1201,7 +1220,7 @@ fun ExpressiveFoldableHome(
     val blurredWallpaper = rememberBlurredWallpaperSnapshot(
         enabled = (anyFrostedSurface || drawerHasGlassEffect) && !settings.frostedReduceTransparency,
         blurStrength = settings.glassBlurStrength,
-        syncSignal = wallpaperSyncSignal,
+        syncSignal = 0,
         rootWidthPx = rootWidthPx.toInt(),
         rootHeightPx = rootHeightPx.toInt(),
     )
@@ -1574,7 +1593,7 @@ fun ExpressiveFoldableHome(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (needHomeHazeSource) {
+                    if (needHomeHazeSource && isHomeHazeConsumerActive) {
                         Modifier.hazeSource(state = homeHazeState)
                     } else {
                         Modifier

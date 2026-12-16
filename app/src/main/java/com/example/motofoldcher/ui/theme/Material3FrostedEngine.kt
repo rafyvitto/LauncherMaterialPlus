@@ -17,6 +17,8 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +31,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -390,11 +393,26 @@ fun rememberBlurredWallpaperSnapshot(
 ): BlurredWallpaperSnapshot? {
     val context = LocalContext.current
     val cacheVersion by WallpaperFrostCache.versionFlow.collectAsState()
+    var systemWallpaperVersion by remember { mutableIntStateOf(0) }
     // Quantize blur strength to 5% buckets so slider drags feel fluid without thrashing IO
     val blurBucket = (blurStrength.coerceIn(0f, 1f) * 20f).roundToInt()
     var snapshot by remember { mutableStateOf<BlurredWallpaperSnapshot?>(null) }
 
-    LaunchedEffect(enabled, blurBucket, syncSignal, cacheVersion, rootWidthPx, rootHeightPx) {
+    DisposableEffect(context, enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+        val listener = WallpaperManager.OnColorsChangedListener { _, which ->
+            if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                systemWallpaperVersion++
+            }
+        }
+        runCatching { wm?.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper())) }
+        onDispose {
+            runCatching { wm?.removeOnColorsChangedListener(listener) }
+        }
+    }
+
+    LaunchedEffect(enabled, blurBucket, syncSignal, cacheVersion, systemWallpaperVersion, rootWidthPx, rootHeightPx) {
         if (!enabled || rootWidthPx <= 32 || rootHeightPx <= 32) {
             if (!enabled) snapshot = null
             return@LaunchedEffect

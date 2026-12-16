@@ -63,6 +63,12 @@ val LocalLiquidLightState = compositionLocalOf<State<LiquidLightVector>> {
 object LiquidLightMath {
     const val DEAD_ZONE = 0.12f
     const val LOW_PASS_ALPHA = 0.28f
+    const val ACTIVE_EMIT_INTERVAL_MS = 33L
+    const val IDLE_CHECK_INTERVAL_MS = 250L
+    const val STILL_RAW_DELTA_THRESHOLD = 0.14f
+    const val WAKE_RAW_DELTA_THRESHOLD = 0.24f
+    const val EMIT_DELTA_THRESHOLD = 0.014f
+    const val STILL_TIMEOUT_MS = 1_200L
 
     /**
      * Maps raw Android gravity/accelerometer X/Y values (sensor coordinates) into screen-space
@@ -131,16 +137,64 @@ object LiquidLightMath {
         }
     }
 
+    /**
+     * Returns true when raw gravity/accelerometer tilt changed enough to represent intentional
+     * device movement rather than resting sensor noise or micro-tremor.
+     */
+    fun hasSignificantRawMotion(
+        prevRawX: Float,
+        prevRawY: Float,
+        rawX: Float,
+        rawY: Float,
+        isIdle: Boolean,
+    ): Boolean {
+        if (prevRawX.isNaN() || prevRawY.isNaN()) return true
+        val delta = kotlin.math.abs(rawX - prevRawX) + kotlin.math.abs(rawY - prevRawY)
+        val threshold = if (isIdle) WAKE_RAW_DELTA_THRESHOLD else STILL_RAW_DELTA_THRESHOLD
+        return delta >= threshold
+    }
+
+    /**
+     * Returns true when the smoothed light direction moved enough to justify invalidating the
+     * GPU draw layer (prevents sub-pixel sensor jitter from forcing constant 60 fps redraws).
+     */
+    fun shouldEmitVectorUpdate(
+        current: LiquidLightVector,
+        next: LiquidLightVector,
+    ): Boolean = kotlin.math.abs(next.x - current.x) > EMIT_DELTA_THRESHOLD ||
+        kotlin.math.abs(next.y - current.y) > EMIT_DELTA_THRESHOLD
+
+    /**
+     * Returns true once the device has been still for [STILL_TIMEOUT_MS] and the smoothed vector
+     * has converged near the target, allowing the sensor to drop to low-power idle cadence and
+     * letting LTPO displays step down to 1–10 Hz.
+     */
+    fun shouldEnterIdle(
+        nowMs: Long,
+        lastMotionMs: Long,
+        current: LiquidLightVector,
+        targetX: Float,
+        targetY: Float,
+    ): Boolean {
+        if (nowMs - lastMotionMs < STILL_TIMEOUT_MS) return false
+        val converged = kotlin.math.abs(targetX - current.x) <= EMIT_DELTA_THRESHOLD * 1.5f &&
+            kotlin.math.abs(targetY - current.y) <= EMIT_DELTA_THRESHOLD * 1.5f
+        return converged
+    }
+
     /** Clamps the user-configurable refraction/dispersion intensity cleanly to [0, 1]. */
     fun clampRefractionStrength(value: Float): Float = value.coerceIn(0f, 1f)
 }
 
 /**
  * Lifecycle-aware gravity/accelerometer light source controller ported from
- * QWEA0/Liquid-Glass-Android (`LightSourceController.kt`).
+ * QWEA0/Liquid-Glass-Android (`LightSourceController.kt`), optimized for low battery usage:
  *
- * Only registers the hardware sensor while [enabled] is true AND the host lifecycle is RESUMED,
- * avoiding any background battery impact when Liquid Glass is inactive or the screen is off.
+ * - Only registers the hardware sensor while [enabled] is true AND the host lifecycle is RESUMED.
+ * - Uses [SensorManager.SENSOR_DELAY_UI] (~30 Hz active updates) instead of `SENSOR_DELAY_GAME`.
+ * - Automatically transitions into a low-power still/idle state ([SensorManager.SENSOR_DELAY_NORMAL]
+ *   with hardware FIFO batching and zero GPU draw invalidations) after 1.2s of stillness so LTPO
+ *   displays can drop to 1–10 Hz on the Home screen, waking immediately when tilted again.
  */
 @Composable
 fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
@@ -165,14 +219,70 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
 
         val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         var registered = false
+        var isIdleMode = false
         var lastEmitMs = 0L
+        var lastMotionMs = System.currentTimeMillis()
+        var lastRawX = Float.NaN
+        var lastRawY = Float.NaN
 
-        val listener = object : SensorEventListener {
+        var listener: SensorEventListener? = null
+
+        fun registerWithRate(idle: Boolean) {
+            val activeListener = listener ?: return
+            if (registered) {
+                sensorManager.unregisterListener(activeListener)
+                registered = false
+            }
+            registered = if (idle) {
+                sensorManager.registerListener(
+                    activeListener,
+                    sensor,
+                    SensorManager.SENSOR_DELAY_NORMAL,
+                    250_000,
+                )
+            } else {
+                sensorManager.registerListener(
+                    activeListener,
+                    sensor,
+                    SensorManager.SENSOR_DELAY_UI,
+                )
+            }
+        }
+
+        listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
                 val now = System.currentTimeMillis()
-                // 60 Hz draw-phase updates (~16 ms) with zero recomposition!
-                if (now - lastEmitMs < 16L) return
+                val minInterval = if (isIdleMode) {
+                    LiquidLightMath.IDLE_CHECK_INTERVAL_MS
+                } else {
+                    LiquidLightMath.ACTIVE_EMIT_INTERVAL_MS
+                }
+                if (now - lastEmitMs < minInterval) return
                 lastEmitMs = now
+
+                val rawX = event.values[0]
+                val rawY = event.values[1]
+                val moved = LiquidLightMath.hasSignificantRawMotion(
+                    prevRawX = lastRawX,
+                    prevRawY = lastRawY,
+                    rawX = rawX,
+                    rawY = rawY,
+                    isIdle = isIdleMode,
+                )
+
+                if (isIdleMode) {
+                    if (!moved) return
+                    // Intentional tilt detected: wake back up to responsive UI rate
+                    isIdleMode = false
+                    lastMotionMs = now
+                    lastRawX = rawX
+                    lastRawY = rawY
+                    registerWithRate(false)
+                } else if (moved) {
+                    lastMotionMs = now
+                    lastRawX = rawX
+                    lastRawY = rawY
+                }
 
                 @Suppress("DEPRECATION")
                 val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -184,14 +294,19 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
                 }
 
                 val (tx, ty) = LiquidLightMath.remapToScreenLight(
-                    rawX = event.values[0],
-                    rawY = event.values[1],
+                    rawX = rawX,
+                    rawY = rawY,
                     rotation = rotation,
                 )
                 val cur = lightState.value
                 val next = LiquidLightMath.smoothAndNormalize(cur.x, cur.y, tx, ty)
-                if (kotlin.math.abs(next.x - cur.x) > 0.004f || kotlin.math.abs(next.y - cur.y) > 0.004f) {
+                if (LiquidLightMath.shouldEmitVectorUpdate(cur, next)) {
                     lightState.value = next
+                } else if (LiquidLightMath.shouldEnterIdle(now, lastMotionMs, cur, tx, ty)) {
+                    isIdleMode = true
+                    lastRawX = rawX
+                    lastRawY = rawY
+                    registerWithRate(true)
                 }
             }
 
@@ -200,14 +315,20 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
 
         fun startSensor() {
             if (!registered) {
-                registered = sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                isIdleMode = false
+                lastMotionMs = System.currentTimeMillis()
+                lastEmitMs = 0L
+                lastRawX = Float.NaN
+                lastRawY = Float.NaN
+                registerWithRate(false)
             }
         }
 
         fun stopSensor() {
             if (registered) {
-                sensorManager.unregisterListener(listener)
+                listener?.let { sensorManager.unregisterListener(it) }
                 registered = false
+                isIdleMode = false
             }
         }
 

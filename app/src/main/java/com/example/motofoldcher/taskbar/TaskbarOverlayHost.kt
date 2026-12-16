@@ -136,6 +136,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -459,18 +460,21 @@ class TaskbarOverlayHost(
             }
         }
 
-        // Fast lock-screen safety poll while visible/locked so Keyguard / AOD / display posture stay synced
+        // Event-driven safety check ONLY while the taskbar overlay is actively visible over an app.
+        // When locked, screen-off, or hidden on Home, this coroutine suspends completely (0 wakeups),
+        // relying on SCREEN_ON/OFF/USER_PRESENT broadcasts, DisplayListener, and Accessibility events.
         scope.launch {
-            var tick = 0
-            while (true) {
-                delay(if (isBarVisibleFlow.value || isLockedFlow.value) 500L else 1_500L)
-                tick++
-                refreshLockState()
-                if (isBarVisibleFlow.value) {
-                    refreshDisplayMetrics()
-                    if (tick % 4 == 0) {
-                        refreshNavigationMode()
-                        if (isExpandedFlow.value || isDrawerOpenFlow.value) {
+            isBarVisibleFlow.collectLatest { visible ->
+                if (!visible) return@collectLatest
+                var tick = 0
+                while (true) {
+                    delay(5_000L)
+                    tick++
+                    refreshLockState()
+                    if (!isBarVisibleFlow.value) break
+                    if (isExpandedFlow.value || isDrawerOpenFlow.value) {
+                        val recentsEveryTicks = if (TaskbarAccessibilityService.isRunning) 3 else 1
+                        if (tick % recentsEveryTicks == 0) {
                             refreshUsageRecents()
                         }
                     }
@@ -766,6 +770,7 @@ private fun TaskbarThemedRoot(
     ExpressiveLauncherTheme(
         colorScheme = colorScheme,
         settings = settings,
+        enableSensorLighting = false,
     ) {
         // The taskbar lives in its own overlay window, outside MainActivity's composition, so it
         // builds its own screen-aligned blurred wallpaper snapshot for Material 3 Frosted surfaces.

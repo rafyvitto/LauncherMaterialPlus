@@ -1700,4 +1700,51 @@ class FoldableLogicTest {
             ),
         )
     }
+
+    @Test
+    fun liquidLightSensor_throttlesAndIdlesWhenStill() {
+        // First sample (NaN previous) always counts as motion
+        assertTrue(LiquidLightMath.hasSignificantRawMotion(Float.NaN, Float.NaN, 0.2f, 5.0f, isIdle = false))
+
+        // Tiny resting hand micro-tremor is ignored in both active and idle states
+        assertFalse(LiquidLightMath.hasSignificantRawMotion(0.2f, 5.0f, 0.24f, 5.03f, isIdle = false))
+        assertFalse(LiquidLightMath.hasSignificantRawMotion(0.2f, 5.0f, 0.30f, 5.08f, isIdle = true))
+
+        // Intentional tilt wakes sensor out of idle mode
+        assertTrue(LiquidLightMath.hasSignificantRawMotion(0.2f, 5.0f, 0.48f, 5.05f, isIdle = true))
+
+        // Sub-threshold vector jitter does not trigger GPU redraws
+        val cur = LiquidLightVector(0.866f, 0.500f)
+        assertFalse(LiquidLightMath.shouldEmitVectorUpdate(cur, LiquidLightVector(0.870f, 0.493f)))
+        assertTrue(LiquidLightMath.shouldEmitVectorUpdate(cur, LiquidLightVector(0.840f, 0.542f)))
+
+        // Enters idle only after STILL_TIMEOUT_MS and convergence near target
+        assertFalse(
+            LiquidLightMath.shouldEnterIdle(
+                nowMs = 1_500L,
+                lastMotionMs = 1_000L,
+                current = cur,
+                targetX = cur.x,
+                targetY = cur.y,
+            ),
+        )
+        assertFalse(
+            LiquidLightMath.shouldEnterIdle(
+                nowMs = 3_000L,
+                lastMotionMs = 1_000L,
+                current = cur,
+                targetX = 0.0f,
+                targetY = 1.0f,
+            ),
+        )
+        assertTrue(
+            LiquidLightMath.shouldEnterIdle(
+                nowMs = 3_000L,
+                lastMotionMs = 1_000L,
+                current = cur,
+                targetX = 0.868f,
+                targetY = 0.497f,
+            ),
+        )
+    }
 }
