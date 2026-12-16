@@ -89,6 +89,11 @@ fun rememberFoldTransitionState(
             return@LaunchedEffect
         }
 
+        if (!isReplay) {
+            // Debounce transient configuration flickers when unlocking the device on the outer screen
+            delay(120L)
+        }
+
         val unfolding = if (isReplay) true else screenState.isLargeScreen
         state.isUnfolding = unfolding
         state.isMovingHalfLeft = screenState.isMovingHalfLeftNow
