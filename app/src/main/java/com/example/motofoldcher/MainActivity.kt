@@ -228,12 +228,8 @@ class MainActivity : ComponentActivity() {
         wallpaperSyncSignal++
     }
 
-    override fun onPause() {
-        LauncherForegroundTracker.setLauncherForeground(false)
-        super.onPause()
-    }
-
     override fun onStop() {
+        LauncherForegroundTracker.setLauncherForeground(false)
         if (::widgetController.isInitialized) {
             widgetController.onHostStop()
         }
