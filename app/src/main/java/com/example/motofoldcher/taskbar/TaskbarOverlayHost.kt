@@ -360,6 +360,9 @@ class TaskbarOverlayHost(
                     detachDrawerWindow()
                     detachBarWindow()
                     onShouldStopFallbackService?.invoke()
+                } else if (!settings.taskbarShowAppDrawer && isDrawerOpenFlow.value) {
+                    isDrawerOpenFlow.value = false
+                    detachDrawerWindow()
                 }
             }
         }
@@ -447,7 +450,7 @@ class TaskbarOverlayHost(
 
         scope.launch {
             isDrawerOpenFlow.collect { open ->
-                if (open && isBarVisibleFlow.value) {
+                if (open && isBarVisibleFlow.value && settingsFlow.value.taskbarShowAppDrawer) {
                     refreshUsageRecents()
                     attachDrawerWindow()
                 } else {
@@ -591,7 +594,11 @@ class TaskbarOverlayHost(
                             }
                         },
                         onToggleDrawer = {
-                            isDrawerOpenFlow.value = !isDrawerOpenFlow.value
+                            if (settingsFlow.value.taskbarShowAppDrawer) {
+                                isDrawerOpenFlow.value = !isDrawerOpenFlow.value
+                            } else {
+                                isDrawerOpenFlow.value = false
+                            }
                         },
                         onLaunchPackage = { pkg ->
                             launchAppFromTaskbar(pkg)
@@ -623,7 +630,7 @@ class TaskbarOverlayHost(
     }
 
     private fun attachDrawerWindow() {
-        if (drawerContainerView != null) return
+        if (!settingsFlow.value.taskbarShowAppDrawer || drawerContainerView != null) return
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -763,7 +770,7 @@ private fun TaskbarThemedRoot(
         // The taskbar lives in its own overlay window, outside MainActivity's composition, so it
         // builds its own screen-aligned blurred wallpaper snapshot for Material 3 Frosted surfaces.
         val anyFrosted = settings.launcherStyle == com.rafyvitto.MotoFoldcher.fold.LauncherStyle.FROSTED_GLASS ||
-            settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
+            (settings.taskbarShowAppDrawer && settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS)
         val (screenW, screenH) = rememberFullDisplaySizePx()
         val blurredWallpaper = rememberBlurredWallpaperSnapshot(
             enabled = anyFrosted && !settings.frostedReduceTransparency,
@@ -962,8 +969,8 @@ private fun PersistentTaskbarPillHost(
             Surface(
                 shape = pillShape,
                 color = if (spec.frosted) Color.Transparent else pillColor,
-                tonalElevation = if (spec.lite || spec.frosted) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
-                shadowElevation = if (spec.lite) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
+                tonalElevation = if (spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
+                shadowElevation = if (spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
                 border = if (spec.isTranslucent) null else BorderStroke(
                     width = 1.dp,
                     color = if (spec.accentChrome) {
@@ -1018,33 +1025,35 @@ private fun PersistentTaskbarPillHost(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (dockedInButtonBar) 5.dp else 6.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isDrawerOpen) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
-                        },
-                        modifier = Modifier
-                            .size(iconSizeDp.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                interactionVersion++
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleDrawer()
+                    if (settings.taskbarShowAppDrawer) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isDrawerOpen) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
                             },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Apps,
-                                contentDescription = "Open App Drawer",
-                                tint = if (isDrawerOpen) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
+                            modifier = Modifier
+                                .size(iconSizeDp.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    interactionVersion++
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleDrawer()
                                 },
-                                modifier = Modifier.size(if (dockedInButtonBar) 19.dp else 22.dp),
-                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Apps,
+                                    contentDescription = "Open App Drawer",
+                                    tint = if (isDrawerOpen) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(if (dockedInButtonBar) 19.dp else 22.dp),
+                                )
+                            }
                         }
                     }
 
@@ -1215,8 +1224,8 @@ private fun FloatingAppDrawerOverlay(
             shape = cardShape,
             color = if (useFloatingDrawerFrosted) cardBg.copy(alpha = (drawerAlpha * 0.24f).coerceIn(0.04f, 0.30f)) else cardBg,
             contentColor = drawerContentColor,
-            tonalElevation = if (spec.lite) 0.dp else 10.dp,
-            shadowElevation = if (spec.lite) 0.dp else 18.dp,
+            tonalElevation = if (spec.lite || useFloatingDrawerFrosted || useFloatingDrawerLiquid) 0.dp else 10.dp,
+            shadowElevation = if (spec.lite || useFloatingDrawerFrosted || useFloatingDrawerLiquid) 0.dp else 18.dp,
             border = if (useFloatingDrawerLiquid || useFloatingDrawerFrosted) {
                 null
             } else {

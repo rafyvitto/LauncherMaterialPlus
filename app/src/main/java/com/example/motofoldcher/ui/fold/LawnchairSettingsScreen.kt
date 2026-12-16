@@ -2797,6 +2797,29 @@ private fun TaskbarSettingsContent(
             )
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Taskbar app drawer",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Show the All Apps button and floating blurred app drawer inside the taskbar overlay",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.taskbarShowAppDrawer,
+                onCheckedChange = { checked -> onUpdate { it.copy(taskbarShowAppDrawer = checked) } },
+            )
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Recent apps shown: ${settings.taskbarRecentCount}",

@@ -657,6 +657,7 @@ class FoldableLogicTest {
             homeButtonAction = HomeButtonAction.APP_DRAWER,
             swipeUpAnywhere = false,
             gestureSensitivity = 1.35f,
+            taskbarShowAppDrawer = false,
         )
         val encoded = LauncherBackupManager.encodeSettingsJson(custom)
         val restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), encoded)
@@ -678,6 +679,7 @@ class FoldableLogicTest {
         assertEquals(HomeButtonAction.APP_DRAWER, restored.homeButtonAction)
         assertFalse(restored.swipeUpAnywhere)
         assertEquals(1.35f, restored.gestureSensitivity, 0.01f)
+        assertFalse(restored.taskbarShowAppDrawer)
     }
 
     @Test

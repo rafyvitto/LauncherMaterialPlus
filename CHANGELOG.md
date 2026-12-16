@@ -2,9 +2,9 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
-## [v1.6.0] - 2026-12-15
+## [v1.5.2] - 2026-12-15
 
-Introduces the persistent floating taskbar for foldable screens, a new Liquid Glass AGSL aesthetic across the Dock, Search Bar, and App Drawer, and pixel-exact frosted wallpaper backdrops powered by Haze 2.
+Introduces the persistent floating taskbar for foldable screens, a toggleable Taskbar App Drawer, a new Liquid Glass AGSL aesthetic across the Dock, Search Bar, and App Drawer, and pixel-exact frosted wallpaper backdrops powered by Haze 2.
 
 ### New Features
 - **Persistent Floating Taskbar (`TaskbarOverlayHost.kt`)**: Added a true One UI-style persistent floating taskbar that stays visible across apps. Includes real-time recents, animated dock translation, and its own blurred wallpaper snapshot to theme seamlessly.
@@ -12,9 +12,10 @@ Introduces the persistent floating taskbar for foldable screens, a new Liquid Gl
   - Overhauled Frosted Glass rendering with a 3-pass separable Gaussian wallpaper blur and an AGSL acrylic shader (scattering, frosted bevel, and translucent ice-white rim).
   - Automatically loads and caches a fallback custom wallpaper using the Photo Picker if `WallpaperManager` restricts reads on Android 13+.
 - **Liquid Glass App Drawer (`LawnchairAppDrawer.kt`)**: Re-tuned the App Drawer to support the `Liquid Glass` translucent plate look, ensuring app labels remain legible over busy wallpapers while maintaining a rich frosted backdrop.
-- **Taskbar App Drawer (`LawnchairAppDrawer.kt`)**: Integrated a screen-aligned, floating, blurred App Drawer inside the Taskbar overlay window, matching the main Launcher UI exactly.
+- **Taskbar App Drawer & Toggle (`TaskbarOverlayHost.kt`, `LawnchairSettingsScreen.kt`, `FoldPreferences.kt`, `LauncherBackupManager.kt`)**: Integrated a screen-aligned, floating, blurred App Drawer inside the Taskbar overlay window matching the main Launcher UI, along with a **Taskbar app drawer** toggle in Taskbar Settings (enabled by default, persisted in DataStore and `.lawnchair` backups) to turn the All Apps button and floating drawer on or off.
 
 ### Bug Fixes
+- Removed the horizontal shadow cutout line below icons in the translucent Frosted Glass and Liquid Glass floating taskbar by disabling `shadowElevation` and `tonalElevation` on translucent taskbar surfaces.
 - Decoupled in-app Liquid Glass & Frosted Glass from the OEM `isCrossWindowBlurEnabled` flag so the Dock, Google Search Bar, and Popups always theme beautifully even when system-wide window blur is disabled (e.g. on Samsung One UI).
 - Hidden the persistent taskbar on the lock screen, over the cover screen, and when the screen turns off.
 - Fixed taskbar app drawer label contrast issues and eliminated random taskbar hiding bugs.

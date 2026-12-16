@@ -260,6 +260,7 @@ object LauncherBackupManager {
         put("folderOpenAnimation", settings.folderOpenAnimation.key)
         put("popupMenuAnimation", settings.popupMenuAnimation.key)
         put("appOpenAnimation", settings.appOpenAnimation.key)
+        put("taskbarShowAppDrawer", settings.taskbarShowAppDrawer)
     }
 
     fun applySettingsJson(base: LauncherSettings, json: JSONObject): LauncherSettings = base.copy(
@@ -335,6 +336,7 @@ object LauncherBackupManager {
         folderOpenAnimation = FolderOpenAnimation.fromKey(json.optString("folderOpenAnimation", base.folderOpenAnimation.key)),
         popupMenuAnimation = PopupMenuAnimation.fromKey(json.optString("popupMenuAnimation", base.popupMenuAnimation.key)),
         appOpenAnimation = AppOpenAnimation.fromKey(json.optString("appOpenAnimation", base.appOpenAnimation.key)),
+        taskbarShowAppDrawer = json.optBoolean("taskbarShowAppDrawer", base.taskbarShowAppDrawer),
     )
 
     fun encodeLayoutAndIconsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {
