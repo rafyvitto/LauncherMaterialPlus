@@ -172,12 +172,6 @@ enum class SettingsDestination(
         icon = Icons.Default.Palette,
         keywords = "theme accent color palette style vibrant pastel monochrome amoled liquid glass expressive material you lite dynamic color icon pack shape size dark light scrim highlight bounce welcome setup",
     ),
-    ICON_PACK(
-        title = "Icon packs",
-        subtitle = "System, Material You, Monochrome Ink & installed third-party icon packs",
-        icon = Icons.Default.Apps,
-        keywords = "icon pack custom theme material you monochrome ink delta whicons viral play store installed",
-    ),
     HOME_SCREEN(
         title = "Home & Search Bar",
         subtitle = "Animations, folders, depth shadow, popup menu, search bar & widgets",
@@ -384,7 +378,6 @@ fun LawnchairSettingsOverlay(
                                 onUpdate = onUpdate,
                                 onResetLayoutOrder = onResetLayoutOrder,
                                 onTryFoldAnimation = onTryFoldAnimation,
-                                onSelectDestination = { activeDestination = it },
                             )
                         }
                     }
@@ -654,19 +647,10 @@ private fun SettingsDetailPane(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
     onTryFoldAnimation: () -> Unit,
-    onSelectDestination: (SettingsDestination) -> Unit = {},
 ) {
     when (destination) {
         SettingsDestination.THEME -> {
             ThemeDesignSettingsContent(
-                settings = settings,
-                onUpdate = onUpdate,
-                onNavigateToIconPack = { onSelectDestination(SettingsDestination.ICON_PACK) },
-            )
-        }
-
-        SettingsDestination.ICON_PACK -> {
-            IconPackSettingsContent(
                 settings = settings,
                 allApps = allApps,
                 onUpdate = onUpdate,
@@ -685,8 +669,8 @@ private fun SettingsDetailPane(
             } else {
                 ThemeDesignSettingsContent(
                     settings = settings,
+                    allApps = allApps,
                     onUpdate = onUpdate,
-                    onNavigateToIconPack = { onSelectDestination(SettingsDestination.ICON_PACK) },
                 )
             }
         }
@@ -754,23 +738,69 @@ private fun SettingsDetailPane(
 @Composable
 private fun ThemeDesignSettingsContent(
     settings: LauncherSettings,
+    allApps: List<AppInfo>,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
-    onNavigateToIconPack: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val systemDark = isSystemInDarkTheme()
-    val useDarkPreview = when (settings.darkTheme) {
-        DarkThemeOption.SYSTEM -> systemDark
-        DarkThemeOption.DARK -> true
-        DarkThemeOption.LIGHT -> false
+    var isIconPackPickerOpen by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isIconPackPickerOpen) {
+        isIconPackPickerOpen = false
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+
+    if (isIconPackPickerOpen) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isIconPackPickerOpen = false },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Theme settings",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Back to Theme & Icon Pack",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            IconPackSettingsContent(
+                settings = settings,
+                allApps = allApps,
+                onUpdate = onUpdate,
+            )
+        }
+    } else {
+        val systemDark = isSystemInDarkTheme()
+        val useDarkPreview = when (settings.darkTheme) {
+            DarkThemeOption.SYSTEM -> systemDark
+            DarkThemeOption.DARK -> true
+            DarkThemeOption.LIGHT -> false
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         Text("Launcher design system", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         LauncherStyle.entries.forEach { style ->
             val selected = settings.launcherStyle == style
@@ -1054,7 +1084,7 @@ private fun ThemeDesignSettingsContent(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onNavigateToIconPack() },
+                    .clickable { isIconPackPickerOpen = true },
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -1155,6 +1185,7 @@ private fun ThemeDesignSettingsContent(
             }
         }
     }
+}
 }
 
 @Composable
