@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -170,6 +171,12 @@ enum class SettingsDestination(
         subtitle = "Accent color, color style, Liquid Glass, Material You & Icon Pack",
         icon = Icons.Default.Palette,
         keywords = "theme accent color palette style vibrant pastel monochrome amoled liquid glass expressive material you lite dynamic color icon pack shape size dark light scrim highlight bounce welcome setup",
+    ),
+    ICON_PACK(
+        title = "Icon packs",
+        subtitle = "System, Material You, Monochrome Ink & installed third-party icon packs",
+        icon = Icons.Default.Apps,
+        keywords = "icon pack custom theme material you monochrome ink delta whicons viral play store installed",
     ),
     HOME_SCREEN(
         title = "Home & Search Bar",
@@ -377,6 +384,7 @@ fun LawnchairSettingsOverlay(
                                 onUpdate = onUpdate,
                                 onResetLayoutOrder = onResetLayoutOrder,
                                 onTryFoldAnimation = onTryFoldAnimation,
+                                onSelectDestination = { activeDestination = it },
                             )
                         }
                     }
@@ -646,10 +654,23 @@ private fun SettingsDetailPane(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
     onTryFoldAnimation: () -> Unit,
+    onSelectDestination: (SettingsDestination) -> Unit = {},
 ) {
     when (destination) {
         SettingsDestination.THEME -> {
-            ThemeDesignSettingsContent(settings = settings, onUpdate = onUpdate)
+            ThemeDesignSettingsContent(
+                settings = settings,
+                onUpdate = onUpdate,
+                onNavigateToIconPack = { onSelectDestination(SettingsDestination.ICON_PACK) },
+            )
+        }
+
+        SettingsDestination.ICON_PACK -> {
+            IconPackSettingsContent(
+                settings = settings,
+                allApps = allApps,
+                onUpdate = onUpdate,
+            )
         }
 
         SettingsDestination.FOLDABLE -> {
@@ -662,7 +683,11 @@ private fun SettingsDetailPane(
                     includeGridSliders = false,
                 )
             } else {
-                ThemeDesignSettingsContent(settings = settings, onUpdate = onUpdate)
+                ThemeDesignSettingsContent(
+                    settings = settings,
+                    onUpdate = onUpdate,
+                    onNavigateToIconPack = { onSelectDestination(SettingsDestination.ICON_PACK) },
+                )
             }
         }
 
@@ -730,6 +755,7 @@ private fun SettingsDetailPane(
 private fun ThemeDesignSettingsContent(
     settings: LauncherSettings,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onNavigateToIconPack: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
@@ -1012,49 +1038,70 @@ private fun ThemeDesignSettingsContent(
         }
 
         HorizontalDivider()
-        Text("Icon pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
-        LaunchedEffect(Unit) {
-            if (cachedInstalledIconPacks == null) {
-                val discovered = withContext(Dispatchers.IO) {
-                    AppIconCache.discoverInstalledIconPacks(context)
+        SettingsCategoryCard(title = "Icon Pack", icon = Icons.Default.Apps) {
+            var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
+            LaunchedEffect(Unit) {
+                if (cachedInstalledIconPacks == null) {
+                    val discovered = withContext(Dispatchers.IO) {
+                        AppIconCache.discoverInstalledIconPacks(context)
+                    }
+                    cachedInstalledIconPacks = discovered
+                    installedPacks = discovered
                 }
-                cachedInstalledIconPacks = discovered
-                installedPacks = discovered
             }
-        }
-        IconPackOption.entries
-            .filter { it != IconPackOption.CUSTOM_PACK || installedPacks.isNotEmpty() }
-            .forEach { packMode ->
-                RadioOptionRow(
-                    label = "${packMode.label} — ${packMode.description}",
-                    selected = settings.iconPackMode == packMode,
-                    onClick = {
-                        onUpdate { cur ->
-                            val firstPack = if (packMode == IconPackOption.CUSTOM_PACK && cur.customIconPackPackage.isBlank()) {
-                                installedPacks.firstOrNull()?.packageName.orEmpty()
-                            } else {
-                                cur.customIconPackPackage
-                            }
-                            cur.copy(iconPackMode = packMode, customIconPackPackage = firstPack)
-                        }
-                    },
-                )
-            }
-        if (settings.iconPackMode == IconPackOption.CUSTOM_PACK && installedPacks.isNotEmpty()) {
-            installedPacks.forEach { pack ->
-                RadioOptionRow(
-                    label = "Pack: ${pack.label}",
-                    selected = settings.customIconPackPackage == pack.packageName,
-                    onClick = {
-                        onUpdate {
-                            it.copy(
-                                iconPackMode = IconPackOption.CUSTOM_PACK,
-                                customIconPackPackage = pack.packageName,
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigateToIconPack() },
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Apps,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
-                    },
-                )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Icon pack",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        val packSubtitle = when (settings.iconPackMode) {
+                            IconPackOption.SYSTEM -> "System (Default app icons)"
+                            IconPackOption.MATERIAL_YOU -> "Material You (Dynamic wallpaper themed)"
+                            IconPackOption.MONOCHROME_INK -> "Monochrome Ink (High-contrast ink)"
+                            IconPackOption.CUSTOM_PACK -> {
+                                val pack = installedPacks.firstOrNull { it.packageName == settings.customIconPackPackage }
+                                pack?.label ?: settings.customIconPackPackage.ifBlank { "Custom icon pack" }
+                            }
+                        }
+                        Text(
+                            text = packSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Select Icon Pack",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
@@ -3027,6 +3074,337 @@ private fun SettingsCategoryCard(
                 }
             }
             content()
+        }
+    }
+}
+
+@Composable
+private fun IconPackSettingsContent(
+    settings: LauncherSettings,
+    allApps: List<AppInfo>,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
+    var isLoadingPacks by remember { mutableStateOf(cachedInstalledIconPacks == null) }
+    val sampleApps = remember(allApps) { allApps.take(6) }
+
+    LaunchedEffect(Unit) {
+        if (cachedInstalledIconPacks == null) {
+            val discovered = withContext(Dispatchers.IO) {
+                AppIconCache.discoverInstalledIconPacks(context)
+            }
+            cachedInstalledIconPacks = discovered
+            installedPacks = discovered
+            isLoadingPacks = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SettingsCategoryCard(title = "Built-in Themes", icon = Icons.Default.Palette) {
+            IconPackOption.entries
+                .filter { it != IconPackOption.CUSTOM_PACK }
+                .forEach { packMode ->
+                    val isSelected = settings.iconPackMode == packMode
+                    BuiltInIconPackPreviewCard(
+                        packMode = packMode,
+                        isSelected = isSelected,
+                        sampleApps = sampleApps,
+                        onClick = {
+                            onUpdate { cur -> cur.copy(iconPackMode = packMode) }
+                        },
+                    )
+                }
+        }
+
+        SettingsCategoryCard(title = "Installed Icon Packs", icon = Icons.Default.Apps) {
+            if (isLoadingPacks) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            } else if (installedPacks.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "No third-party icon packs detected",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Install icon packs from the Google Play Store to apply custom app icons.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                installedPacks.forEach { pack ->
+                    val isSelected = settings.iconPackMode == IconPackOption.CUSTOM_PACK &&
+                        settings.customIconPackPackage == pack.packageName
+                    CustomIconPackPreviewCard(
+                        pack = pack,
+                        isSelected = isSelected,
+                        sampleApps = sampleApps,
+                        onClick = {
+                            onUpdate { cur ->
+                                cur.copy(
+                                    iconPackMode = IconPackOption.CUSTOM_PACK,
+                                    customIconPackPackage = pack.packageName,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        SettingsCategoryCard(title = "Get Icon Packs", icon = Icons.AutoMirrored.Filled.OpenInNew) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        runCatching {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps"),
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Get icon packs on Play Store",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Search Google Play for thousands of compatible icon packs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BuiltInIconPackPreviewCard(
+    packMode: IconPackOption,
+    isSelected: Boolean,
+    sampleApps: List<AppInfo>,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = packMode.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = packMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                RadioButton(
+                    selected = isSelected,
+                    onClick = onClick,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                sampleApps.take(4).forEach { app ->
+                    FastAppIconTile(
+                        app = app,
+                        iconSizeDp = 42f,
+                        iconShape = IconShapeOption.ROUNDED_SQUARE,
+                        showLabel = false,
+                        onWallpaper = false,
+                        onClick = onClick,
+                        onLongClick = null,
+                        iconPackMode = packMode,
+                        customIconPackPackage = "",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomIconPackPreviewCard(
+    pack: InstalledIconPack,
+    isSelected: Boolean,
+    sampleApps: List<AppInfo>,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    var sampleBitmaps by remember(pack.packageName) { mutableStateOf<List<ImageBitmap>>(emptyList()) }
+
+    LaunchedEffect(pack.packageName, sampleApps) {
+        val loaded = withContext(Dispatchers.IO) {
+            AppIconCache.loadIconPackSampleIcons(context, pack.packageName, sampleApps)
+        }
+        sampleBitmaps = loaded
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (pack.icon != null) {
+                    Image(
+                        bitmap = pack.icon,
+                        contentDescription = pack.label,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = pack.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = pack.packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                RadioButton(
+                    selected = isSelected,
+                    onClick = onClick,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (sampleBitmaps.isNotEmpty()) {
+                    sampleBitmaps.forEach { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                } else {
+                    sampleApps.take(4).forEach { app ->
+                        FastAppIconTile(
+                            app = app,
+                            iconSizeDp = 42f,
+                            iconShape = IconShapeOption.ROUNDED_SQUARE,
+                            showLabel = false,
+                            onWallpaper = false,
+                            onClick = onClick,
+                            onLongClick = null,
+                            iconPackMode = IconPackOption.CUSTOM_PACK,
+                            customIconPackPackage = pack.packageName,
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -51,6 +51,7 @@ data class AppInfo(
 data class InstalledIconPack(
     val packageName: String,
     val label: String,
+    val icon: ImageBitmap? = null,
 )
 
 @Immutable
@@ -118,16 +119,31 @@ object AppIconCache {
             "org.adw.launcher.THEMES",
             "com.novalauncher.THEME",
             "com.anddoes.launcher.THEME",
+            "com.dlto.atom.launcher.THEME",
+            "com.gau.go.launcherex.theme",
+            "com.solo.launcher.free.THEMES",
+            "com.fede.launcher.THEME_PACKAGE",
+            "com.teslacoilsw.launcher.THEME",
+            "com.enum.launcher.theme",
+            "com.actionlauncher.THEME",
         )
+        val iconPx = targetIconPx(context)
         themeActions
             .asSequence()
             .flatMap { action ->
                 pm.queryIntentActivities(Intent(action), PackageManager.MATCH_ALL).asSequence()
             }
             .map { info ->
+                val pkg = info.activityInfo.packageName
+                val label = info.loadLabel(pm).toString()
+                val iconBmp = runCatching {
+                    val d = info.loadIcon(pm)
+                    drawableToBitmap(d, iconPx).asImageBitmap()
+                }.getOrNull()
                 InstalledIconPack(
-                    packageName = info.activityInfo.packageName,
-                    label = info.loadLabel(pm).toString(),
+                    packageName = pkg,
+                    label = label,
+                    icon = iconBmp,
                 )
             }
             .distinctBy { it.packageName }
@@ -259,6 +275,25 @@ object AppIconCache {
                 bmp
             }.getOrNull()
         }
+    }
+
+    /** Loads up to 4 sample icon bitmaps from an installed icon pack for preview cards in settings. */
+    suspend fun loadIconPackSampleIcons(
+        context: Context,
+        packPkg: String,
+        sampleApps: List<AppInfo>,
+    ): List<ImageBitmap> = withContext(dispatcher) {
+        if (packPkg.isBlank()) return@withContext emptyList()
+        val pm = context.packageManager
+        val pack = getOrParseIconPack(pm, packPkg) ?: return@withContext emptyList()
+        val iconPx = targetIconPx(context)
+
+        sampleApps.take(12).mapNotNull { app ->
+            val drawable = loadFromIconPack(pm, app.packageName, app.activityName, packPkg)
+            drawable?.let { d ->
+                runCatching { drawableToBitmap(d, iconPx).asImageBitmap() }.getOrNull()
+            }
+        }.distinct().take(4)
     }
 
     private fun resolveCustomIconSpec(
