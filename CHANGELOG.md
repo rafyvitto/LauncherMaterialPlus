@@ -2,6 +2,18 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.5.3] - 2026-12-15
+
+Fixes an issue where the inner-screen foldable opening animation could randomly play on the outer cover screen when unlocking the device.
+
+### Bug Fixes
+- **Fixed Inner-Screen Fold Opening Animation Triggering on the Outer Screen (`FoldTransitionEngine.kt`, `MainActivity.kt`, `LawnchairHomeComponents.kt`)**:
+  - Restricted `rememberFoldTransitionState` via `shouldStartFoldOpeningAnimation` so the foldable opening animation only runs on a genuine foreground, unlocked unfold onto the inner large screen (`false -> true`) or an explicit Settings preview on the inner display.
+  - Prevented `true -> false` transitions (folding shut or unlocking on the outer screen after previously using the inner display) from starting any opening animation on the cover screen.
+  - Added lifecycle (`ON_STOP`) and `KeyguardManager.isKeyguardLocked` guards to immediately cancel and settle in-flight fold transitions when the device locks or backgrounds, preventing paused animations from unfreezing on unlock.
+  - Guarded `WaveFoldOverlay`, cover-screen `HomeIconGridPane`, cover-screen `LawnchairDock`, and the Foldable Settings **"Try it"** action so inner-screen fold effects never render on the outer cover screen.
+- **Unit Tests (`FoldableLogicTest.kt`)**: Added unit test coverage verifying outer-screen unlocks, folding shut, lockscreen/stopped transitions, genuine foreground unfolds, and inner-screen preview replays.
+
 ## [v1.5.2] - 2026-12-15
 
 Introduces the persistent floating taskbar for foldable screens, a toggleable Taskbar App Drawer, a new Liquid Glass AGSL aesthetic across the Dock, Search Bar, and App Drawer, and pixel-exact frosted wallpaper backdrops powered by Haze 2.
