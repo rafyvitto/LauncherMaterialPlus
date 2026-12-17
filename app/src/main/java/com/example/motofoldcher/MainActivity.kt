@@ -421,6 +421,7 @@ fun ExpressiveFoldableHome(
     var isDrawerOpen by remember { mutableStateOf(false) }
     val drawerProgress = remember { Animatable(0f) }
     val appLaunchProgress = remember { Animatable(0f) }
+    val homeReturnProgress = remember { Animatable(0f) }
     var launchingAppPkg by remember { mutableStateOf<String?>(null) }
     var launchingAppBounds by remember { mutableStateOf<Rect?>(null) }
     var isInteractiveDrawerDrag by remember { mutableStateOf(false) }
@@ -490,6 +491,13 @@ fun ExpressiveFoldableHome(
             editingFolderId = null
 
             if (!hadOverlay) {
+                scope.launch {
+                    homeReturnProgress.snapTo(1f)
+                    homeReturnProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 380f),
+                    )
+                }
                 when (latestSettings.homeButtonAction) {
                     HomeButtonAction.APP_DRAWER, HomeButtonAction.SEARCH -> isDrawerOpen = true
                     HomeButtonAction.SETTINGS -> {
@@ -1659,7 +1667,8 @@ fun ExpressiveFoldableHome(
                         DrawerOpenAnimation.VERTICAL_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
                     }
                     val launchScale = 1f - 0.10f * appLaunchProgress.value.coerceIn(0f, 1f)
-                    val s = minOf(depthScaleState.value, baseDepthScale, launchScale)
+                    val returnScale = 1f - 0.08f * homeReturnProgress.value.coerceIn(0f, 1f)
+                    val s = minOf(depthScaleState.value, baseDepthScale, launchScale, returnScale)
                     scaleX = s
                     scaleY = s
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
@@ -1992,14 +2001,15 @@ fun ExpressiveFoldableHome(
             val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
             val p = drawerProgress.value.coerceIn(0f, 1f)
 
-            // One UI / M3 Dark Wallpaper Scrim behind App Drawer & App Launch
+            // One UI / M3 Dark Wallpaper Scrim behind App Drawer, App Launch & Home Return
+            val returnScrimAlpha = (0.28f * homeReturnProgress.value.coerceIn(0f, 1f))
             val launchScrimAlpha = (0.30f * appLaunchProgress.value.coerceIn(0f, 1f))
             val drawerScrimMaxAlpha = when (settings.drawerOpenAnimation) {
                 DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 0.45f
                 DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 0.30f
                 DrawerOpenAnimation.VERTICAL_SLIDE -> 0f
             }
-            val effectiveScrimAlpha = maxOf(drawerScrimMaxAlpha * p, launchScrimAlpha)
+            val effectiveScrimAlpha = maxOf(drawerScrimMaxAlpha * p, launchScrimAlpha, returnScrimAlpha)
             if (effectiveScrimAlpha > 0f) {
                 Box(
                     modifier = Modifier
