@@ -2250,54 +2250,92 @@ fun launchSingleApp(
     hostView: View,
     packageName: String,
     animation: AppOpenAnimation = AppOpenAnimation.ICON_ZOOM,
-    sourceBounds: Rect? = null,
+    sourceBounds: androidx.compose.ui.geometry.Rect? = null,
 ) {
     val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
+    val activity = context as? Activity ?: (hostView.context as? Activity)
+
+    val effectiveBounds: android.graphics.Rect? = if (sourceBounds != null) {
+        android.graphics.Rect(
+            sourceBounds.left.toInt(),
+            sourceBounds.top.toInt(),
+            sourceBounds.right.toInt(),
+            sourceBounds.bottom.toInt(),
+        )
+    } else if (hostView.width > 0 && hostView.height > 0) {
+        val loc = IntArray(2)
+        hostView.getLocationOnScreen(loc)
+        android.graphics.Rect(
+            loc[0],
+            loc[1],
+            loc[0] + hostView.width,
+            loc[1] + hostView.height,
+        )
+    } else null
+
+    if (effectiveBounds != null && effectiveBounds.width() > 0 && effectiveBounds.height() > 0) {
+        intent.sourceBounds = effectiveBounds
+    }
+
+    val (enterAnimRes, exitAnimRes) = when (animation) {
+        AppOpenAnimation.SLIDE_UP -> R.anim.app_enter_slide_up to R.anim.app_exit_subtle_scale
+        AppOpenAnimation.CROSSFADE -> R.anim.app_enter_fade to R.anim.app_exit_subtle_scale
+        AppOpenAnimation.HORIZONTAL_GLIDE -> R.anim.app_enter_slide_horizontal to R.anim.app_exit_subtle_scale
+        else -> null to null
+    }
+
     val optionsBundle = when (animation) {
         AppOpenAnimation.SYSTEM_DEFAULT -> null
         AppOpenAnimation.ICON_ZOOM -> {
-            val left = sourceBounds?.left?.toInt() ?: (hostView.width / 2 - 48)
-            val top = sourceBounds?.top?.toInt() ?: (hostView.height / 2 - 48)
-            val w = sourceBounds?.width?.toInt()?.coerceAtLeast(24) ?: 96
-            val h = sourceBounds?.height?.toInt()?.coerceAtLeast(24) ?: 96
+            val startX = effectiveBounds?.left ?: (hostView.width / 2 - 48)
+            val startY = effectiveBounds?.top ?: (hostView.height / 2 - 48)
+            val startW = effectiveBounds?.width()?.coerceAtLeast(32) ?: 96
+            val startH = effectiveBounds?.height()?.coerceAtLeast(32) ?: 96
             runCatching {
-                ActivityOptions.makeClipRevealAnimation(hostView, left, top, w, h).toBundle()
-            }.getOrNull()
+                ActivityOptions.makeScaleUpAnimation(hostView, startX, startY, startW, startH).toBundle()
+            }.getOrElse {
+                runCatching {
+                    ActivityOptions.makeClipRevealAnimation(hostView, startX, startY, startW, startH).toBundle()
+                }.getOrNull()
+            }
         }
-        AppOpenAnimation.SLIDE_UP -> {
-            runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.app_enter_slide_up,
-                    R.anim.app_exit_subtle_scale,
-                ).toBundle()
-            }.getOrNull()
-        }
-        AppOpenAnimation.CROSSFADE -> {
-            runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.app_enter_fade,
-                    R.anim.app_exit_subtle_scale,
-                ).toBundle()
-            }.getOrNull()
-        }
-        AppOpenAnimation.HORIZONTAL_GLIDE -> {
-            runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.app_enter_slide_horizontal,
-                    R.anim.app_exit_subtle_scale,
-                ).toBundle()
-            }.getOrNull()
+        else -> {
+            if (enterAnimRes != null && exitAnimRes != null) {
+                runCatching {
+                    ActivityOptions.makeCustomAnimation(
+                        context,
+                        enterAnimRes,
+                        exitAnimRes,
+                    ).toBundle()
+                }.getOrNull()
+            } else null
         }
     }
+
     if (optionsBundle != null) {
         runCatching { context.startActivity(intent, optionsBundle) }
             .onFailure { context.startActivity(intent) }
     } else {
         context.startActivity(intent)
     }
+
+    if (activity != null && enterAnimRes != null && exitAnimRes != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    enterAnimRes,
+                    exitAnimRes,
+                )
+            }
+        } else {
+            runCatching {
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(enterAnimRes, exitAnimRes)
+            }
+        }
+    }
+
     LauncherForegroundTracker.setLauncherForeground(false)
 }
 
