@@ -93,6 +93,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -136,6 +137,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -360,6 +362,9 @@ class TaskbarOverlayHost(
                     detachDrawerWindow()
                     detachBarWindow()
                     onShouldStopFallbackService?.invoke()
+                } else if (!settings.taskbarShowAppDrawer && isDrawerOpenFlow.value) {
+                    isDrawerOpenFlow.value = false
+                    detachDrawerWindow()
                 }
             }
         }
@@ -447,7 +452,7 @@ class TaskbarOverlayHost(
 
         scope.launch {
             isDrawerOpenFlow.collect { open ->
-                if (open && isBarVisibleFlow.value) {
+                if (open && isBarVisibleFlow.value && settingsFlow.value.taskbarShowAppDrawer) {
                     refreshUsageRecents()
                     attachDrawerWindow()
                 } else {
@@ -456,18 +461,21 @@ class TaskbarOverlayHost(
             }
         }
 
-        // Fast lock-screen safety poll while visible/locked so Keyguard / AOD / display posture stay synced
+        // Event-driven safety check ONLY while the taskbar overlay is actively visible over an app.
+        // When locked, screen-off, or hidden on Home, this coroutine suspends completely (0 wakeups),
+        // relying on SCREEN_ON/OFF/USER_PRESENT broadcasts, DisplayListener, and Accessibility events.
         scope.launch {
-            var tick = 0
-            while (true) {
-                delay(if (isBarVisibleFlow.value || isLockedFlow.value) 500L else 1_500L)
-                tick++
-                refreshLockState()
-                if (isBarVisibleFlow.value) {
-                    refreshDisplayMetrics()
-                    if (tick % 4 == 0) {
-                        refreshNavigationMode()
-                        if (isExpandedFlow.value || isDrawerOpenFlow.value) {
+            isBarVisibleFlow.collectLatest { visible ->
+                if (!visible) return@collectLatest
+                var tick = 0
+                while (true) {
+                    delay(5_000L)
+                    tick++
+                    refreshLockState()
+                    if (!isBarVisibleFlow.value) break
+                    if (isExpandedFlow.value || isDrawerOpenFlow.value) {
+                        val recentsEveryTicks = if (TaskbarAccessibilityService.isRunning) 3 else 1
+                        if (tick % recentsEveryTicks == 0) {
                             refreshUsageRecents()
                         }
                     }
@@ -591,7 +599,11 @@ class TaskbarOverlayHost(
                             }
                         },
                         onToggleDrawer = {
-                            isDrawerOpenFlow.value = !isDrawerOpenFlow.value
+                            if (settingsFlow.value.taskbarShowAppDrawer) {
+                                isDrawerOpenFlow.value = !isDrawerOpenFlow.value
+                            } else {
+                                isDrawerOpenFlow.value = false
+                            }
                         },
                         onLaunchPackage = { pkg ->
                             launchAppFromTaskbar(pkg)
@@ -623,7 +635,7 @@ class TaskbarOverlayHost(
     }
 
     private fun attachDrawerWindow() {
-        if (drawerContainerView != null) return
+        if (!settingsFlow.value.taskbarShowAppDrawer || drawerContainerView != null) return
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -759,11 +771,12 @@ private fun TaskbarThemedRoot(
     ExpressiveLauncherTheme(
         colorScheme = colorScheme,
         settings = settings,
+        enableSensorLighting = false,
     ) {
         // The taskbar lives in its own overlay window, outside MainActivity's composition, so it
         // builds its own screen-aligned blurred wallpaper snapshot for Material 3 Frosted surfaces.
         val anyFrosted = settings.launcherStyle == com.rafyvitto.MotoFoldcher.fold.LauncherStyle.FROSTED_GLASS ||
-            settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
+            (settings.taskbarShowAppDrawer && settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS)
         val (screenW, screenH) = rememberFullDisplaySizePx()
         val blurredWallpaper = rememberBlurredWallpaperSnapshot(
             enabled = anyFrosted && !settings.frostedReduceTransparency,
@@ -885,16 +898,28 @@ private fun PersistentTaskbarPillHost(
     AnimatedContent(
         targetState = isExpanded,
         transitionSpec = {
+            val enterAnim = when (settings.taskbarDrawerAnimation) {
+                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(M3ExpressiveMotion.fastSpatial()) { it / 5 } + scaleIn(initialScale = 0.88f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.85f, animationSpec = M3ExpressiveMotion.defaultSpatial())
+                DrawerOpenAnimation.VERTICAL_SLIDE ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(animationSpec = M3ExpressiveMotion.defaultSpatial()) { it / 3 }
+            }
+
+            val exitAnim = when (settings.taskbarDrawerAnimation) {
+                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE ->
+                    fadeOut(M3ExpressiveMotion.fastEffects()) + slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 5 } + scaleOut(targetScale = 0.88f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING ->
+                    fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(targetScale = 0.85f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                DrawerOpenAnimation.VERTICAL_SLIDE ->
+                    fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 4 }
+            }
+
             if (targetState) {
-                (slideInVertically(M3ExpressiveMotion.defaultSpatial()) { it / 2 } +
-                    fadeIn(M3ExpressiveMotion.fastEffects()) +
-                    scaleIn(initialScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial())) togetherWith
-                    fadeOut(M3ExpressiveMotion.fastEffects())
+                enterAnim togetherWith fadeOut(M3ExpressiveMotion.fastEffects())
             } else {
-                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith
-                    (slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 2 } +
-                        fadeOut(M3ExpressiveMotion.fastEffects()) +
-                        scaleOut(targetScale = 0.90f, animationSpec = M3ExpressiveMotion.fastSpatial()))
+                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith exitAnim
             }
         },
         label = "PersistentTaskbarExpandTransition",
@@ -942,8 +967,8 @@ private fun PersistentTaskbarPillHost(
             Surface(
                 shape = pillShape,
                 color = if (spec.frosted) Color.Transparent else pillColor,
-                tonalElevation = if (spec.lite || spec.frosted) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
-                shadowElevation = if (spec.lite) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
+                tonalElevation = if (spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
+                shadowElevation = if (spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
                 border = if (spec.isTranslucent) null else BorderStroke(
                     width = 1.dp,
                     color = if (spec.accentChrome) {
@@ -998,33 +1023,35 @@ private fun PersistentTaskbarPillHost(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (dockedInButtonBar) 5.dp else 6.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isDrawerOpen) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
-                        },
-                        modifier = Modifier
-                            .size(iconSizeDp.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                interactionVersion++
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleDrawer()
+                    if (settings.taskbarShowAppDrawer) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isDrawerOpen) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
                             },
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Apps,
-                                contentDescription = "Open App Drawer",
-                                tint = if (isDrawerOpen) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
+                            modifier = Modifier
+                                .size(iconSizeDp.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    interactionVersion++
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleDrawer()
                                 },
-                                modifier = Modifier.size(if (dockedInButtonBar) 19.dp else 22.dp),
-                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Apps,
+                                    contentDescription = "Open App Drawer",
+                                    tint = if (isDrawerOpen) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(if (dockedInButtonBar) 19.dp else 22.dp),
+                                )
+                            }
                         }
                     }
 
@@ -1195,8 +1222,8 @@ private fun FloatingAppDrawerOverlay(
             shape = cardShape,
             color = if (useFloatingDrawerFrosted) cardBg.copy(alpha = (drawerAlpha * 0.24f).coerceIn(0.04f, 0.30f)) else cardBg,
             contentColor = drawerContentColor,
-            tonalElevation = if (spec.lite) 0.dp else 10.dp,
-            shadowElevation = if (spec.lite) 0.dp else 18.dp,
+            tonalElevation = if (spec.lite || useFloatingDrawerFrosted || useFloatingDrawerLiquid) 0.dp else 10.dp,
+            shadowElevation = if (spec.lite || useFloatingDrawerFrosted || useFloatingDrawerLiquid) 0.dp else 18.dp,
             border = if (useFloatingDrawerLiquid || useFloatingDrawerFrosted) {
                 null
             } else {

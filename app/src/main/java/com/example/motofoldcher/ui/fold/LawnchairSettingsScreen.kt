@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -126,6 +127,7 @@ import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
@@ -649,7 +651,11 @@ private fun SettingsDetailPane(
 ) {
     when (destination) {
         SettingsDestination.THEME -> {
-            ThemeDesignSettingsContent(settings = settings, onUpdate = onUpdate)
+            ThemeDesignSettingsContent(
+                settings = settings,
+                allApps = allApps,
+                onUpdate = onUpdate,
+            )
         }
 
         SettingsDestination.FOLDABLE -> {
@@ -662,7 +668,11 @@ private fun SettingsDetailPane(
                     includeGridSliders = false,
                 )
             } else {
-                ThemeDesignSettingsContent(settings = settings, onUpdate = onUpdate)
+                ThemeDesignSettingsContent(
+                    settings = settings,
+                    allApps = allApps,
+                    onUpdate = onUpdate,
+                )
             }
         }
 
@@ -729,22 +739,69 @@ private fun SettingsDetailPane(
 @Composable
 private fun ThemeDesignSettingsContent(
     settings: LauncherSettings,
+    allApps: List<AppInfo>,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val context = LocalContext.current
-    val systemDark = isSystemInDarkTheme()
-    val useDarkPreview = when (settings.darkTheme) {
-        DarkThemeOption.SYSTEM -> systemDark
-        DarkThemeOption.DARK -> true
-        DarkThemeOption.LIGHT -> false
+    var isIconPackPickerOpen by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isIconPackPickerOpen) {
+        isIconPackPickerOpen = false
     }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+
+    if (isIconPackPickerOpen) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isIconPackPickerOpen = false },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to Theme settings",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Back to Theme & Icon Pack",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            IconPackSettingsContent(
+                settings = settings,
+                allApps = allApps,
+                onUpdate = onUpdate,
+            )
+        }
+    } else {
+        val systemDark = isSystemInDarkTheme()
+        val useDarkPreview = when (settings.darkTheme) {
+            DarkThemeOption.SYSTEM -> systemDark
+            DarkThemeOption.DARK -> true
+            DarkThemeOption.LIGHT -> false
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         Text("Launcher design system", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         LauncherStyle.entries.forEach { style ->
             val selected = settings.launcherStyle == style
@@ -1012,49 +1069,70 @@ private fun ThemeDesignSettingsContent(
         }
 
         HorizontalDivider()
-        Text("Icon pack", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
-        LaunchedEffect(Unit) {
-            if (cachedInstalledIconPacks == null) {
-                val discovered = withContext(Dispatchers.IO) {
-                    AppIconCache.discoverInstalledIconPacks(context)
+        SettingsCategoryCard(title = "Icon Pack", icon = Icons.Default.Apps) {
+            var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
+            LaunchedEffect(Unit) {
+                if (cachedInstalledIconPacks == null) {
+                    val discovered = withContext(Dispatchers.IO) {
+                        AppIconCache.discoverInstalledIconPacks(context)
+                    }
+                    cachedInstalledIconPacks = discovered
+                    installedPacks = discovered
                 }
-                cachedInstalledIconPacks = discovered
-                installedPacks = discovered
             }
-        }
-        IconPackOption.entries
-            .filter { it != IconPackOption.CUSTOM_PACK || installedPacks.isNotEmpty() }
-            .forEach { packMode ->
-                RadioOptionRow(
-                    label = "${packMode.label} — ${packMode.description}",
-                    selected = settings.iconPackMode == packMode,
-                    onClick = {
-                        onUpdate { cur ->
-                            val firstPack = if (packMode == IconPackOption.CUSTOM_PACK && cur.customIconPackPackage.isBlank()) {
-                                installedPacks.firstOrNull()?.packageName.orEmpty()
-                            } else {
-                                cur.customIconPackPackage
-                            }
-                            cur.copy(iconPackMode = packMode, customIconPackPackage = firstPack)
-                        }
-                    },
-                )
-            }
-        if (settings.iconPackMode == IconPackOption.CUSTOM_PACK && installedPacks.isNotEmpty()) {
-            installedPacks.forEach { pack ->
-                RadioOptionRow(
-                    label = "Pack: ${pack.label}",
-                    selected = settings.customIconPackPackage == pack.packageName,
-                    onClick = {
-                        onUpdate {
-                            it.copy(
-                                iconPackMode = IconPackOption.CUSTOM_PACK,
-                                customIconPackPackage = pack.packageName,
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { isIconPackPickerOpen = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Apps,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
-                    },
-                )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Icon pack",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        val packSubtitle = when (settings.iconPackMode) {
+                            IconPackOption.SYSTEM -> "System (Default app icons)"
+                            IconPackOption.MATERIAL_YOU -> "Material You (Dynamic wallpaper themed)"
+                            IconPackOption.MONOCHROME_INK -> "Monochrome Ink (High-contrast ink)"
+                            IconPackOption.CUSTOM_PACK -> {
+                                val pack = installedPacks.firstOrNull { it.packageName == settings.customIconPackPackage }
+                                pack?.label ?: settings.customIconPackPackage.ifBlank { "Custom icon pack" }
+                            }
+                        }
+                        Text(
+                            text = packSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Select Icon Pack",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
 
@@ -1109,6 +1187,171 @@ private fun ThemeDesignSettingsContent(
         }
     }
 }
+}
+
+@Composable
+private fun SubMenuOptionRow(
+    title: String,
+    subtitle: String,
+    currentValueLabel: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = currentValueLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionSelectorCard(
+    title: String,
+    subtitle: String,
+    options: List<T>,
+    selectedOption: T,
+    getLabel: (T) -> String,
+    getDescription: (T) -> String,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Close sub-menu", modifier = Modifier.size(18.dp))
+                }
+            }
+            options.forEach { option ->
+                val isSelected = option == selectedOption
+                val label = getLabel(option)
+                val desc = getDescription(option)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onSelect(option)
+                            onDismiss()
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            if (desc.isNotBlank()) {
+                                Text(
+                                    desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = {
+                                onSelect(option)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class HomeSubMenu {
+    SEARCH_LOOK,
+    SEARCH_PROVIDER,
+    SEARCH_POSITION,
+    SEARCH_STYLE,
+    PAGE_SWIPE_ANIM,
+    APP_OPEN_ANIM,
+    POPUP_ANIM,
+    FOLDER_MODE,
+    FOLDER_OPEN_ANIM,
+}
 
 @Composable
 private fun HomeScreenSettingsContent(
@@ -1117,6 +1360,8 @@ private fun HomeScreenSettingsContent(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
 ) {
+    var activeSubMenu by remember { mutableStateOf<HomeSubMenu?>(null) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1210,96 +1455,107 @@ private fun HomeScreenSettingsContent(
                     }
                 }
 
-                Text("Google Search widget look", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarLook.entries.forEach { look ->
-                    val selected = settings.searchBarLook == look
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onUpdate {
-                                    it.copy(
-                                        searchBarLook = look,
-                                        searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
-                                            SearchBarCornerStyle.GLASS
-                                        } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
-                                            SearchBarCornerStyle.PILL
-                                        } else {
-                                            it.searchBarCornerStyle
-                                        },
-                                    )
-                                }
-                            },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(look.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    look.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                SubMenuOptionRow(
+                    title = "Google Search widget look",
+                    subtitle = "Surface material, blur & gloss style of the search pill",
+                    currentValueLabel = settings.searchBarLook.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_LOOK) null else HomeSubMenu.SEARCH_LOOK },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_LOOK) {
+                    OptionSelectorCard(
+                        title = "Google Search widget look",
+                        subtitle = "Select search bar pill style",
+                        options = SearchBarLook.entries,
+                        selectedOption = settings.searchBarLook,
+                        getLabel = { it.label },
+                        getDescription = { it.description },
+                        onSelect = { look ->
+                            onUpdate {
+                                it.copy(
+                                    searchBarLook = look,
+                                    searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
+                                        SearchBarCornerStyle.GLASS
+                                    } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
+                                        SearchBarCornerStyle.PILL
+                                    } else {
+                                        it.searchBarCornerStyle
+                                    },
                                 )
                             }
-                            RadioButton(
-                                selected = selected,
-                                onClick = {
-                                    onUpdate {
-                                        it.copy(
-                                            searchBarLook = look,
-                                            searchBarCornerStyle = if (look == SearchBarLook.LIQUID_GLASS) {
-                                                SearchBarCornerStyle.GLASS
-                                            } else if (it.searchBarCornerStyle == SearchBarCornerStyle.GLASS) {
-                                                SearchBarCornerStyle.PILL
-                                            } else {
-                                                it.searchBarCornerStyle
-                                            },
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
+                        },
+                        onDismiss = { activeSubMenu = null },
+                    )
                 }
 
-                Text("Search provider", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarProvider.entries.forEach { provider ->
-                    RadioOptionRow(
-                        label = "${provider.label} — ${provider.subtitle}",
-                        selected = settings.searchBarProvider == provider,
-                        onClick = { onUpdate { it.copy(searchBarProvider = provider) } },
+                SubMenuOptionRow(
+                    title = "Search provider",
+                    subtitle = "Search engine or application launched when tapping search",
+                    currentValueLabel = settings.searchBarProvider.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_PROVIDER) null else HomeSubMenu.SEARCH_PROVIDER },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_PROVIDER) {
+                    OptionSelectorCard(
+                        title = "Search provider",
+                        subtitle = "Choose search provider",
+                        options = SearchBarProvider.entries,
+                        selectedOption = settings.searchBarProvider,
+                        getLabel = { it.label },
+                        getDescription = { it.subtitle },
+                        onSelect = { provider -> onUpdate { it.copy(searchBarProvider = provider) } },
+                        onDismiss = { activeSubMenu = null },
                     )
                 }
-                Text("Search bar position", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarPlacement.entries.forEach { placement ->
-                    val placementLabel = if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
-                        "Above dock — Classic bottom search bar above the dock"
-                    } else {
-                        "${placement.label} — ${placement.description}"
-                    }
-                    RadioOptionRow(
-                        label = placementLabel,
-                        selected = settings.searchBarPlacement == placement,
-                        onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
+
+                SubMenuOptionRow(
+                    title = "Search bar position",
+                    subtitle = "Placement on the home screen layout",
+                    currentValueLabel = settings.searchBarPlacement.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_POSITION) null else HomeSubMenu.SEARCH_POSITION },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_POSITION) {
+                    OptionSelectorCard(
+                        title = "Search bar position",
+                        subtitle = "Choose search bar placement",
+                        options = SearchBarPlacement.entries,
+                        selectedOption = settings.searchBarPlacement,
+                        getLabel = { placement ->
+                            if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
+                                "Above dock"
+                            } else {
+                                placement.label
+                            }
+                        },
+                        getDescription = { placement ->
+                            if (!isFoldableDevice && placement == SearchBarPlacement.ABOVE_DOCK) {
+                                "Classic bottom search bar above the dock"
+                            } else {
+                                placement.description
+                            }
+                        },
+                        onSelect = { placement -> onUpdate { it.copy(searchBarPlacement = placement) } },
+                        onDismiss = { activeSubMenu = null },
                     )
                 }
-                Text("Search bar shape & surface", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                SearchBarCornerStyle.entries.forEach { style ->
-                    RadioOptionRow(
-                        label = style.label,
-                        selected = settings.searchBarCornerStyle == style,
-                        onClick = { onUpdate { it.copy(searchBarCornerStyle = style) } },
+
+                SubMenuOptionRow(
+                    title = "Search bar shape & surface",
+                    subtitle = "Corner roundness and border contour",
+                    currentValueLabel = settings.searchBarCornerStyle.label,
+                    onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_STYLE) null else HomeSubMenu.SEARCH_STYLE },
+                )
+                if (activeSubMenu == HomeSubMenu.SEARCH_STYLE) {
+                    OptionSelectorCard(
+                        title = "Search bar shape & surface",
+                        subtitle = "Select corner shape",
+                        options = SearchBarCornerStyle.entries,
+                        selectedOption = settings.searchBarCornerStyle,
+                        getLabel = { it.label },
+                        getDescription = { "" },
+                        onSelect = { style -> onUpdate { it.copy(searchBarCornerStyle = style) } },
+                        onDismiss = { activeSubMenu = null },
                     )
                 }
+
                 SwitchPreferenceRow(
                     title = "Gemini / Voice button",
                     subtitle = "Show microphone shortcut to invoke Gemini / Voice Assistant",
@@ -1339,74 +1595,42 @@ private fun HomeScreenSettingsContent(
         }
 
         SettingsCategoryCard(title = "Animations & Wallpaper", icon = Icons.Default.Palette) {
-            Text("Page swipe animation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            HomeSwipeAnimation.entries.forEach { anim ->
-                val selected = settings.homeSwipeAnimation == anim
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(homeSwipeAnimation = anim) } },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                anim.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onUpdate { it.copy(homeSwipeAnimation = anim) } },
-                        )
-                    }
-                }
+            SubMenuOptionRow(
+                title = "Page swipe animation",
+                subtitle = "Transition motion when scrolling multi-page home screens",
+                currentValueLabel = settings.homeSwipeAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM) null else HomeSubMenu.PAGE_SWIPE_ANIM },
+            )
+            if (activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM) {
+                OptionSelectorCard(
+                    title = "Page swipe animation",
+                    subtitle = "Select page scroll transition effect",
+                    options = HomeSwipeAnimation.entries,
+                    selectedOption = settings.homeSwipeAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(homeSwipeAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
 
-            Text("App opening animation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            AppOpenAnimation.entries.forEach { anim ->
-                val selected = settings.appOpenAnimation == anim
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(appOpenAnimation = anim) } },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                anim.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onUpdate { it.copy(appOpenAnimation = anim) } },
-                        )
-                    }
-                }
+            SubMenuOptionRow(
+                title = "App opening animation",
+                subtitle = "Transition motion when launching apps from Home or Drawer",
+                currentValueLabel = settings.appOpenAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.APP_OPEN_ANIM) null else HomeSubMenu.APP_OPEN_ANIM },
+            )
+            if (activeSubMenu == HomeSubMenu.APP_OPEN_ANIM) {
+                OptionSelectorCard(
+                    title = "App opening animation",
+                    subtitle = "Select app launch animation",
+                    options = AppOpenAnimation.entries,
+                    selectedOption = settings.appOpenAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(appOpenAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
 
             SwitchPreferenceRow(
@@ -1475,126 +1699,67 @@ private fun HomeScreenSettingsContent(
                 checked = settings.popupShowLockLayout,
                 onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
             )
-            Text(
-                text = "Long-press popup menu animation",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(top = 6.dp),
+
+            SubMenuOptionRow(
+                title = "Long-press popup menu animation",
+                subtitle = "Opening motion when long-pressing an empty spot on Home",
+                currentValueLabel = settings.popupMenuAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.POPUP_ANIM) null else HomeSubMenu.POPUP_ANIM },
             )
-            PopupMenuAnimation.entries.forEach { anim ->
-                val selected = settings.popupMenuAnimation == anim
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
-                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onUpdate { it.copy(popupMenuAnimation = anim) } },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                anim.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        RadioButton(
-                            selected = selected,
-                            onClick = { onUpdate { it.copy(popupMenuAnimation = anim) } },
-                        )
-                    }
-                }
+            if (activeSubMenu == HomeSubMenu.POPUP_ANIM) {
+                OptionSelectorCard(
+                    title = "Long-press popup menu animation",
+                    subtitle = "Select popup opening animation",
+                    options = PopupMenuAnimation.entries,
+                    selectedOption = settings.popupMenuAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(popupMenuAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
         }
 
-        HorizontalDivider()
-        Text("Folder options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = "Choose how open home screen folders display their apps. Long-press any folder on Home to edit its name, apps, or page.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FolderPopupMode.entries.forEach { mode ->
-            val selected = settings.folderPopupMode == mode
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(folderPopupMode = mode) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(mode.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            mode.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(folderPopupMode = mode) } },
-                    )
-                }
+        SettingsCategoryCard(title = "Folder Display Options", icon = Icons.Default.Apps) {
+            SubMenuOptionRow(
+                title = "Folder popup display mode",
+                subtitle = "Choose how open home screen folders display their apps",
+                currentValueLabel = settings.folderPopupMode.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.FOLDER_MODE) null else HomeSubMenu.FOLDER_MODE },
+            )
+            if (activeSubMenu == HomeSubMenu.FOLDER_MODE) {
+                OptionSelectorCard(
+                    title = "Folder popup display mode",
+                    subtitle = "Select folder layout mode",
+                    options = FolderPopupMode.entries,
+                    selectedOption = settings.folderPopupMode,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { mode -> onUpdate { it.copy(folderPopupMode = mode) } },
+                    onDismiss = { activeSubMenu = null },
+                )
+            }
+
+            SubMenuOptionRow(
+                title = "Folder opening animation",
+                subtitle = "Transition animation when tapping to open a folder",
+                currentValueLabel = settings.folderOpenAnimation.label,
+                onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM) null else HomeSubMenu.FOLDER_OPEN_ANIM },
+            )
+            if (activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM) {
+                OptionSelectorCard(
+                    title = "Folder opening animation",
+                    subtitle = "Select folder open transition effect",
+                    options = FolderOpenAnimation.entries,
+                    selectedOption = settings.folderOpenAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(folderOpenAnimation = anim) } },
+                    onDismiss = { activeSubMenu = null },
+                )
             }
         }
-        Text(
-            text = "Folder opening animation",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(top = 6.dp),
-        )
-        FolderOpenAnimation.entries.forEach { anim ->
-            val selected = settings.folderOpenAnimation == anim
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(folderOpenAnimation = anim) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            anim.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(folderOpenAnimation = anim) } },
-                    )
-                }
-            }
-        }
+
         val customIconCount = (settings.customAppLabels.keys + settings.customAppIcons.keys).size
         if (customIconCount > 0) {
             OutlinedButton(
@@ -1611,83 +1776,9 @@ private fun HomeScreenSettingsContent(
                 Text("Reset customized icons & labels ($customIconCount)")
             }
         }
-
-        HorizontalDivider()
-        Text("Widget options", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Allow interactive widget resizing",
-            subtitle = "Long-press a widget to show Lawnchair 16 resize handles and Edit button",
-            checked = settings.allowWidgetResizing,
-            onCheckedChange = { checked -> onUpdate { it.copy(allowWidgetResizing = checked) } },
-        )
-        SwitchPreferenceRow(
-            title = "Subtle widget card backdrop",
-            subtitle = "Add a soft tonal Material You surface behind transparent widgets",
-            checked = settings.widgetShowBackground,
-            onCheckedChange = { checked -> onUpdate { it.copy(widgetShowBackground = checked) } },
-        )
-        Column {
-            Text(
-                text = "Widget corner roundness: ${settings.widgetCornerRadiusDp.roundToInt()} dp",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.widgetCornerRadiusDp,
-                onValueChange = { value -> onUpdate { it.copy(widgetCornerRadiusDp = value) } },
-                valueRange = 0f..32f,
-            )
-        }
-        Column {
-            Text(
-                text = "Widget outer padding: ${settings.widgetPaddingDp.roundToInt()} dp",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.widgetPaddingDp,
-                onValueChange = { value -> onUpdate { it.copy(widgetPaddingDp = value) } },
-                valueRange = 0f..20f,
-            )
-        }
-        Column {
-            Text(
-                text = "Space between widgets: ${settings.widgetSpacingDp.roundToInt()} dp",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = "Adds breathing room vertically and horizontally so adjacent widgets never sit edge-to-edge",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Slider(
-                value = settings.widgetSpacingDp,
-                onValueChange = { value -> onUpdate { it.copy(widgetSpacingDp = value) } },
-                valueRange = 0f..28f,
-            )
-        }
-
-        HorizontalDivider()
-        Text("Desktop grid", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = if (isFoldableDevice) "Cover screen columns: ${settings.coverColumns}" else "Home screen columns: ${settings.coverColumns}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Slider(
-            value = settings.coverColumns.toFloat(),
-            onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
-            valueRange = 3f..5f,
-            steps = 1,
-        )
-        if (isFoldableDevice) {
-            Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.unfoldedColumns.toFloat(),
-                onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
-                valueRange = 3f..5f,
-                steps = 1,
-            )
-        }
     }
 }
+
 
 @Composable
 private fun DockSettingsContent(
@@ -1829,6 +1920,32 @@ private fun AppDrawerSettingsContent(
             checked = settings.drawerSearchAtBottom,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
         )
+        SwitchPreferenceRow(
+            title = "Swipe up gesture slide animation",
+            subtitle = "Enable 1:1 finger tracking & spring slide when opening the drawer",
+            checked = settings.drawerEnableSwipeGlideAnimation,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerEnableSwipeGlideAnimation = checked) } },
+        )
+
+        var showDrawerAnimPicker by remember { mutableStateOf(false) }
+        SubMenuOptionRow(
+            title = "App drawer opening animation",
+            subtitle = "Transition effect when opening or closing the App Drawer",
+            currentValueLabel = settings.drawerOpenAnimation.label,
+            onClick = { showDrawerAnimPicker = !showDrawerAnimPicker },
+        )
+        if (showDrawerAnimPicker) {
+            OptionSelectorCard(
+                title = "App drawer opening animation",
+                subtitle = "Select drawer transition motion",
+                options = DrawerOpenAnimation.entries,
+                selectedOption = settings.drawerOpenAnimation,
+                getLabel = { it.label },
+                getDescription = { it.description },
+                onSelect = { anim -> onUpdate { it.copy(drawerOpenAnimation = anim) } },
+                onDismiss = { showDrawerAnimPicker = false },
+            )
+        }
         if (isFoldableDevice) {
             Column {
                 Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium)
@@ -2796,6 +2913,51 @@ private fun TaskbarSettingsContent(
             )
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Taskbar app drawer",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Show the All Apps button and floating blurred app drawer inside the taskbar overlay",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.taskbarShowAppDrawer,
+                onCheckedChange = { checked -> onUpdate { it.copy(taskbarShowAppDrawer = checked) } },
+            )
+        }
+
+        if (settings.taskbarShowAppDrawer) {
+            var showTaskbarDrawerAnimPicker by remember { mutableStateOf(false) }
+            SubMenuOptionRow(
+                title = "Floating taskbar app drawer animation",
+                subtitle = "Dedicated opening animation for the taskbar overlay app drawer",
+                currentValueLabel = settings.taskbarDrawerAnimation.label,
+                onClick = { showTaskbarDrawerAnimPicker = !showTaskbarDrawerAnimPicker },
+            )
+            if (showTaskbarDrawerAnimPicker) {
+                OptionSelectorCard(
+                    title = "Floating taskbar app drawer animation",
+                    subtitle = "Select taskbar drawer animation",
+                    options = DrawerOpenAnimation.entries,
+                    selectedOption = settings.taskbarDrawerAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(taskbarDrawerAnimation = anim) } },
+                    onDismiss = { showTaskbarDrawerAnimPicker = false },
+                )
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Recent apps shown: ${settings.taskbarRecentCount}",
@@ -2846,6 +3008,47 @@ private fun TaskbarSettingsContent(
                     onSelect = { secs -> onUpdate { it.copy(taskbarAutoHideSeconds = secs) } },
                     height = 42.dp,
                 )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Taskbar opening animation",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            FolderOpenAnimation.entries.forEach { anim ->
+                val selected = settings.taskbarOpenAnimation == anim
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdate { it.copy(taskbarOpenAnimation = anim) } },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(anim.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                anim.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        RadioButton(
+                            selected = selected,
+                            onClick = { onUpdate { it.copy(taskbarOpenAnimation = anim) } },
+                        )
+                    }
+                }
             }
         }
 
@@ -2963,6 +3166,337 @@ private fun SettingsCategoryCard(
                 }
             }
             content()
+        }
+    }
+}
+
+@Composable
+private fun IconPackSettingsContent(
+    settings: LauncherSettings,
+    allApps: List<AppInfo>,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
+    var isLoadingPacks by remember { mutableStateOf(cachedInstalledIconPacks == null) }
+    val sampleApps = remember(allApps) { allApps.take(6) }
+
+    LaunchedEffect(Unit) {
+        if (cachedInstalledIconPacks == null) {
+            val discovered = withContext(Dispatchers.IO) {
+                AppIconCache.discoverInstalledIconPacks(context)
+            }
+            cachedInstalledIconPacks = discovered
+            installedPacks = discovered
+            isLoadingPacks = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SettingsCategoryCard(title = "Built-in Themes", icon = Icons.Default.Palette) {
+            IconPackOption.entries
+                .filter { it != IconPackOption.CUSTOM_PACK }
+                .forEach { packMode ->
+                    val isSelected = settings.iconPackMode == packMode
+                    BuiltInIconPackPreviewCard(
+                        packMode = packMode,
+                        isSelected = isSelected,
+                        sampleApps = sampleApps,
+                        onClick = {
+                            onUpdate { cur -> cur.copy(iconPackMode = packMode) }
+                        },
+                    )
+                }
+        }
+
+        SettingsCategoryCard(title = "Installed Icon Packs", icon = Icons.Default.Apps) {
+            if (isLoadingPacks) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            } else if (installedPacks.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "No third-party icon packs detected",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Install icon packs from the Google Play Store to apply custom app icons.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                installedPacks.forEach { pack ->
+                    val isSelected = settings.iconPackMode == IconPackOption.CUSTOM_PACK &&
+                        settings.customIconPackPackage == pack.packageName
+                    CustomIconPackPreviewCard(
+                        pack = pack,
+                        isSelected = isSelected,
+                        sampleApps = sampleApps,
+                        onClick = {
+                            onUpdate { cur ->
+                                cur.copy(
+                                    iconPackMode = IconPackOption.CUSTOM_PACK,
+                                    customIconPackPackage = pack.packageName,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        SettingsCategoryCard(title = "Get Icon Packs", icon = Icons.AutoMirrored.Filled.OpenInNew) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        runCatching {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/search?q=icon%20pack&c=apps"),
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Get icon packs on Play Store",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "Search Google Play for thousands of compatible icon packs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BuiltInIconPackPreviewCard(
+    packMode: IconPackOption,
+    isSelected: Boolean,
+    sampleApps: List<AppInfo>,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = packMode.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = packMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                RadioButton(
+                    selected = isSelected,
+                    onClick = onClick,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                sampleApps.take(4).forEach { app ->
+                    FastAppIconTile(
+                        app = app,
+                        iconSizeDp = 42f,
+                        iconShape = IconShapeOption.ROUNDED_SQUARE,
+                        showLabel = false,
+                        onWallpaper = false,
+                        onClick = onClick,
+                        onLongClick = null,
+                        iconPackMode = packMode,
+                        customIconPackPackage = "",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomIconPackPreviewCard(
+    pack: InstalledIconPack,
+    isSelected: Boolean,
+    sampleApps: List<AppInfo>,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    var sampleBitmaps by remember(pack.packageName) { mutableStateOf<List<ImageBitmap>>(emptyList()) }
+
+    LaunchedEffect(pack.packageName, sampleApps) {
+        val loaded = withContext(Dispatchers.IO) {
+            AppIconCache.loadIconPackSampleIcons(context, pack.packageName, sampleApps)
+        }
+        sampleBitmaps = loaded
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = if (isSelected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (pack.icon != null) {
+                    Image(
+                        bitmap = pack.icon,
+                        contentDescription = pack.label,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Apps,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = pack.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = pack.packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                RadioButton(
+                    selected = isSelected,
+                    onClick = onClick,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (sampleBitmaps.isNotEmpty()) {
+                    sampleBitmaps.forEach { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(10.dp)),
+                        )
+                    }
+                } else {
+                    sampleApps.take(4).forEach { app ->
+                        FastAppIconTile(
+                            app = app,
+                            iconSizeDp = 42f,
+                            iconShape = IconShapeOption.ROUNDED_SQUARE,
+                            showLabel = false,
+                            onWallpaper = false,
+                            onClick = onClick,
+                            onLongClick = null,
+                            iconPackMode = IconPackOption.CUSTOM_PACK,
+                            customIconPackPackage = pack.packageName,
+                        )
+                    }
+                }
+            }
         }
     }
 }

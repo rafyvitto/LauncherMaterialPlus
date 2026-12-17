@@ -1,6 +1,9 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
 import android.os.SystemClock
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,10 +16,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,12 +93,14 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
+import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
@@ -527,8 +535,20 @@ fun LawnchairAppDrawer(
         screenState.screenWidthDp < 395 -> 14.dp
         else -> 18.dp
     }
-    val topOverlayClearanceDp = if (!settings.drawerSearchAtBottom) 92.dp else 30.dp
-    val bottomOverlayClearanceDp = if (settings.drawerSearchAtBottom) 88.dp else 20.dp
+    val isSearchAtBottom = settings.drawerSearchAtBottom || settings.searchBarPlacement != SearchBarPlacement.TOP
+
+    val imeBottomDp = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val animatedImePadding by animateDpAsState(
+        targetValue = imeBottomDp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "DrawerSearchImePadding",
+    )
+
+    val topOverlayClearanceDp = if (!isSearchAtBottom) 92.dp else 30.dp
+    val bottomOverlayClearanceDp = if (isSearchAtBottom) 88.dp + animatedImePadding else 20.dp + animatedImePadding
 
     val showSuggestionsRow = settings.drawerShowSuggestions && query.isBlank() && suggestionApps.isNotEmpty()
     val suggestionsBlock: @Composable () -> Unit = {
@@ -725,7 +745,7 @@ fun LawnchairAppDrawer(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = if (settings.drawerSearchAtBottom) 74.dp else 10.dp),
+                                    .padding(bottom = if (isSearchAtBottom) 74.dp + animatedImePadding else 10.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -858,7 +878,7 @@ fun LawnchairAppDrawer(
                             .clip(CircleShape)
                             .background(handleColor),
                     )
-                    if (!settings.drawerSearchAtBottom) {
+                    if (!isSearchAtBottom) {
                         Spacer(modifier = Modifier.height(14.dp))
                         searchPill()
                     } else {
@@ -866,12 +886,17 @@ fun LawnchairAppDrawer(
                     }
                 }
 
-                if (settings.drawerSearchAtBottom) {
+                if (isSearchAtBottom) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = drawerHorizontalPad, vertical = 14.dp),
+                            .padding(
+                                start = drawerHorizontalPad,
+                                end = drawerHorizontalPad,
+                                top = 8.dp,
+                                bottom = 14.dp + animatedImePadding,
+                            ),
                     ) {
                         searchPill()
                     }

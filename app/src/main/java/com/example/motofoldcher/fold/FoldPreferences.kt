@@ -709,6 +709,8 @@ object PrefKeys {
 
     val FOLDER_POPUP_MODE = stringPreferencesKey("lc_folder_popup_mode")
     val FOLDER_OPEN_ANIMATION = stringPreferencesKey("lc_folder_open_anim")
+    val DRAWER_OPEN_ANIMATION = stringPreferencesKey("lc_drawer_open_anim")
+    val DRAWER_ENABLE_SWIPE_GLIDE = booleanPreferencesKey("lc_drawer_enable_swipe_glide")
     val POPUP_MENU_ANIMATION = stringPreferencesKey("lc_popup_menu_anim")
     val APP_OPEN_ANIMATION = stringPreferencesKey("lc_app_open_anim")
     val CUSTOM_APP_LABELS = stringPreferencesKey("lc_custom_app_labels")
@@ -723,9 +725,12 @@ object PrefKeys {
     val TASKBAR_ENABLE_OUTER_SCREEN = booleanPreferencesKey("exp_taskbar_enable_outer_screen")
     val TASKBAR_SHOW_ON_INNER_HOME = booleanPreferencesKey("exp_taskbar_show_on_inner_home")
     val TASKBAR_SHOW_DOCK_APPS = booleanPreferencesKey("exp_taskbar_show_dock_apps")
+    val TASKBAR_SHOW_APP_DRAWER = booleanPreferencesKey("exp_taskbar_show_app_drawer")
     val TASKBAR_RECENT_COUNT = intPreferencesKey("exp_taskbar_recent_count")
     val TASKBAR_BOTTOM_OFFSET_DP = intPreferencesKey("exp_taskbar_bottom_offset_dp")
     val TASKBAR_AUTO_HIDE_SECONDS = intPreferencesKey("exp_taskbar_auto_hide_seconds")
+    val TASKBAR_OPEN_ANIMATION = stringPreferencesKey("taskbar_open_animation")
+    val TASKBAR_DRAWER_ANIMATION = stringPreferencesKey("exp_taskbar_drawer_anim")
 }
 
 enum class FolderPopupMode(
@@ -756,6 +761,7 @@ enum class FolderOpenAnimation(
     val label: String,
     val description: String,
 ) {
+    ONE_UI_MORPH_ICON("one_ui_morph_icon", "OneUI Icon Morph", "Anchored 1:1 morph expansion directly from clicked folder icon bounds"),
     SPRING_ZOOM("spring_zoom", "Spring Zoom", "Expressive spring scale-up with soft blur-free backdrop fade"),
     MORPH_EXPAND("morph_expand", "Fluid Expand", "Smooth elastic expansion from a compact center card"),
     SLIDE_UP("slide_up", "Glide Up", "Silky upward float with subtle scale into focus"),
@@ -765,7 +771,24 @@ enum class FolderOpenAnimation(
 
     companion object {
         fun fromKey(key: String?): FolderOpenAnimation =
-            entries.firstOrNull { it.key == key } ?: SPRING_ZOOM
+            entries.firstOrNull { it.key == key } ?: ONE_UI_MORPH_ICON
+    }
+}
+
+/** Fluid animation played when opening and closing the App Drawer sheet. */
+enum class DrawerOpenAnimation(
+    val key: String,
+    val label: String,
+    val description: String,
+) {
+    ONE_UI_DEPTH_SLIDE("one_ui_depth_slide", "OneUI Depth Slide", "Samsung OneUI slide-up drawer with desktop depth zoom-out & dark scrim"),
+    M3_EXPRESSIVE_SPRING("m3_expressive_spring", "M3 Expressive Spring", "Canonical 6-spring physics curve with grid scale-in"),
+    VERTICAL_SLIDE("vertical_slide", "Classic Slide", "Clean 1:1 vertical slide up"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): DrawerOpenAnimation =
+            entries.firstOrNull { it.key == key } ?: ONE_UI_DEPTH_SLIDE
     }
 }
 
@@ -793,6 +816,7 @@ enum class AppOpenAnimation(
     val label: String,
     val description: String,
 ) {
+    ONE_UI_SPRING_ZOOM("one_ui_spring_zoom", "OneUI Spring Zoom", "Samsung OneUI icon spring scale-up with desktop depth scale & scrim"),
     SYSTEM_DEFAULT("system_default", "System default", "Use your device's native Android app opening transition"),
     ICON_ZOOM("icon_zoom", "Icon Zoom", "Clip-reveal zoom smoothly expanding from the tapped app icon"),
     SLIDE_UP("slide_up", "Slide Up", "App smoothly glides up from the bottom"),
@@ -802,7 +826,7 @@ enum class AppOpenAnimation(
 
     companion object {
         fun fromKey(key: String?): AppOpenAnimation =
-            entries.firstOrNull { it.key == key } ?: ICON_ZOOM
+            entries.firstOrNull { it.key == key } ?: ONE_UI_SPRING_ZOOM
     }
 }
 
@@ -928,9 +952,11 @@ data class LauncherSettings(
     val widgetShowBackground: Boolean = false,
     // Folder behavior, open animations & per-app icon/label customization
     val folderPopupMode: FolderPopupMode = FolderPopupMode.PAGINATED,
-    val folderOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
+    val folderOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.ONE_UI_MORPH_ICON,
+    val drawerOpenAnimation: DrawerOpenAnimation = DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE,
+    val drawerEnableSwipeGlideAnimation: Boolean = true,
     val popupMenuAnimation: PopupMenuAnimation = PopupMenuAnimation.SPRING_POP,
-    val appOpenAnimation: AppOpenAnimation = AppOpenAnimation.ICON_ZOOM,
+    val appOpenAnimation: AppOpenAnimation = AppOpenAnimation.ONE_UI_SPRING_ZOOM,
     val customAppLabels: Map<String, String> = emptyMap(),
     val customAppIcons: Map<String, String> = emptyMap(),
     // Folders & Widgets
@@ -942,9 +968,12 @@ data class LauncherSettings(
     val taskbarEnableOnOuterScreen: Boolean = false,
     val taskbarShowOnInnerHomeScreen: Boolean = false,
     val taskbarShowDockApps: Boolean = true,
+    val taskbarShowAppDrawer: Boolean = true,
     val taskbarRecentCount: Int = 3,
     val taskbarBottomOffsetDp: Int = 8,
     val taskbarAutoHideSeconds: Int = 6,
+    val taskbarOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
+    val taskbarDrawerAnimation: DrawerOpenAnimation = DrawerOpenAnimation.M3_EXPRESSIVE_SPRING,
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten()
     val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
@@ -1318,6 +1347,8 @@ private fun parseLauncherSettings(
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
             folderPopupMode = FolderPopupMode.fromKey(prefs[PrefKeys.FOLDER_POPUP_MODE]),
             folderOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.FOLDER_OPEN_ANIMATION]),
+            drawerOpenAnimation = DrawerOpenAnimation.fromKey(prefs[PrefKeys.DRAWER_OPEN_ANIMATION]),
+            drawerEnableSwipeGlideAnimation = prefs[PrefKeys.DRAWER_ENABLE_SWIPE_GLIDE] ?: true,
             popupMenuAnimation = PopupMenuAnimation.fromKey(prefs[PrefKeys.POPUP_MENU_ANIMATION]),
             appOpenAnimation = AppOpenAnimation.fromKey(prefs[PrefKeys.APP_OPEN_ANIMATION]),
             customAppLabels = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_LABELS]),
@@ -1329,9 +1360,12 @@ private fun parseLauncherSettings(
             taskbarEnableOnOuterScreen = prefs[PrefKeys.TASKBAR_ENABLE_OUTER_SCREEN] ?: false,
             taskbarShowOnInnerHomeScreen = prefs[PrefKeys.TASKBAR_SHOW_ON_INNER_HOME] ?: false,
             taskbarShowDockApps = prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] ?: true,
+            taskbarShowAppDrawer = prefs[PrefKeys.TASKBAR_SHOW_APP_DRAWER] ?: true,
             taskbarRecentCount = (prefs[PrefKeys.TASKBAR_RECENT_COUNT] ?: 3).coerceIn(2, 6),
             taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 8).coerceIn(0, 72),
             taskbarAutoHideSeconds = (prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] ?: 6).coerceIn(0, 15),
+            taskbarOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.TASKBAR_OPEN_ANIMATION]),
+            taskbarDrawerAnimation = DrawerOpenAnimation.fromKey(prefs[PrefKeys.TASKBAR_DRAWER_ANIMATION]),
         )
 }
 
@@ -1443,6 +1477,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
         prefs[PrefKeys.FOLDER_POPUP_MODE] = updated.folderPopupMode.key
         prefs[PrefKeys.FOLDER_OPEN_ANIMATION] = updated.folderOpenAnimation.key
+        prefs[PrefKeys.DRAWER_OPEN_ANIMATION] = updated.drawerOpenAnimation.key
+        prefs[PrefKeys.DRAWER_ENABLE_SWIPE_GLIDE] = updated.drawerEnableSwipeGlideAnimation
         prefs[PrefKeys.POPUP_MENU_ANIMATION] = updated.popupMenuAnimation.key
         prefs[PrefKeys.APP_OPEN_ANIMATION] = updated.appOpenAnimation.key
         prefs[PrefKeys.CUSTOM_APP_LABELS] = encodeStringMap(updated.customAppLabels)
@@ -1456,8 +1492,11 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.TASKBAR_ENABLE_OUTER_SCREEN] = updated.taskbarEnableOnOuterScreen
         prefs[PrefKeys.TASKBAR_SHOW_ON_INNER_HOME] = updated.taskbarShowOnInnerHomeScreen
         prefs[PrefKeys.TASKBAR_SHOW_DOCK_APPS] = updated.taskbarShowDockApps
+        prefs[PrefKeys.TASKBAR_SHOW_APP_DRAWER] = updated.taskbarShowAppDrawer
         prefs[PrefKeys.TASKBAR_RECENT_COUNT] = updated.taskbarRecentCount.coerceIn(2, 6)
         prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] = updated.taskbarBottomOffsetDp.coerceIn(0, 72)
         prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] = updated.taskbarAutoHideSeconds.coerceIn(0, 15)
+        prefs[PrefKeys.TASKBAR_OPEN_ANIMATION] = updated.taskbarOpenAnimation.key
+        prefs[PrefKeys.TASKBAR_DRAWER_ANIMATION] = updated.taskbarDrawerAnimation.key
     }
 }

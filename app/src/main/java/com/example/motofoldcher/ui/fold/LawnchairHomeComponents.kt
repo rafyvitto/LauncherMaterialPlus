@@ -1344,7 +1344,7 @@ fun LawnchairWorkspace(
                                         pagerState = coverPagerState,
                                         pageIndex = pageIndex,
                                         animation = settings.homeSwipeAnimation,
-                                        isFoldAnimating = transition.isAnimating,
+                                        isFoldAnimating = false,
                                     ),
                             ) {
                                 if (isDraggingWidget && settings.showEditGridGuides) {
@@ -3162,7 +3162,13 @@ fun LawnchairDock(
                             customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
                             compactPadding = true,
                             modifier = Modifier
-                                .foldWaveItemEffect(transition, normX)
+                                .then(
+                                    if (screenState.isLargeScreen) {
+                                        Modifier.foldWaveItemEffect(transition, normX)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .graphicsLayer { alpha = if (isDragged) 0.22f else 1f }
                                 .then(
                                     if (isHoveredSlot && !isDragged) {
@@ -3687,7 +3693,13 @@ fun HomeIconGridPane(
                             interactive = false,
                             onClick = {},
                             modifier = Modifier
-                                .foldWaveItemEffect(transition, normX)
+                                .then(
+                                    if (isUnfoldedContext) {
+                                        Modifier.foldWaveItemEffect(transition, normX)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .graphicsLayer {
                                     rotationZ = if (isDraggedFolder) 0f else jiggleAngleProvider()
                                     alpha = if (isDraggedFolder) 0.22f else 1f
@@ -3776,7 +3788,13 @@ fun HomeIconGridPane(
                         customLabel = settings.customAppLabels[app.packageName],
                         customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
                         modifier = Modifier
-                            .foldWaveItemEffect(transition, normX)
+                            .then(
+                                if (isUnfoldedContext) {
+                                    Modifier.foldWaveItemEffect(transition, normX)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .graphicsLayer {
                                 rotationZ = if (isDragged) 0f else jiggleAngleProvider()
                                 alpha = if (isDragged) 0.22f else 1f
@@ -4425,6 +4443,11 @@ fun HomeFolderPopupOverlay(
     }
 
     val cardEnter = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.ONE_UI_MORPH_ICON -> fadeIn(tween(180, easing = FastOutSlowInEasing)) + scaleIn(
+            initialScale = 0.22f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(stiffness = 380f, dampingRatio = 0.70f),
+        )
         FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(180)) + scaleIn(
             initialScale = 0.50f,
             transformOrigin = morphOrigin,
@@ -4443,6 +4466,11 @@ fun HomeFolderPopupOverlay(
         FolderOpenAnimation.INSTANT -> fadeIn(tween(20))
     }
     val cardExit = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.ONE_UI_MORPH_ICON -> fadeOut(tween(130, easing = FastOutLinearInEasing)) + scaleOut(
+            targetScale = 0.22f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(stiffness = 450f, dampingRatio = 0.85f),
+        )
         FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(120)) + scaleOut(
             targetScale = 0.70f,
             transformOrigin = morphOrigin,

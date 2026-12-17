@@ -16,6 +16,7 @@ import com.rafyvitto.MotoFoldcher.fold.BackupPayload
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -47,6 +48,7 @@ import com.rafyvitto.MotoFoldcher.fold.encodeDockSlots
 import com.rafyvitto.MotoFoldcher.fold.encodeHomePages
 import com.rafyvitto.MotoFoldcher.fold.encodeStringMap
 import com.rafyvitto.MotoFoldcher.fold.isFoldableHardwareAvailable
+import com.rafyvitto.MotoFoldcher.fold.shouldStartFoldOpeningAnimation
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
@@ -659,6 +661,7 @@ class FoldableLogicTest {
             homeButtonAction = HomeButtonAction.APP_DRAWER,
             swipeUpAnywhere = false,
             gestureSensitivity = 1.35f,
+            taskbarShowAppDrawer = false,
         )
         val encoded = LauncherBackupManager.encodeSettingsJson(custom)
         val restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), encoded)
@@ -680,6 +683,7 @@ class FoldableLogicTest {
         assertEquals(HomeButtonAction.APP_DRAWER, restored.homeButtonAction)
         assertFalse(restored.swipeUpAnywhere)
         assertEquals(1.35f, restored.gestureSensitivity, 0.01f)
+        assertFalse(restored.taskbarShowAppDrawer)
     }
 
     @Test
@@ -908,21 +912,24 @@ class FoldableLogicTest {
     @Test
     fun folderPopupAppOpenAnimationsAndWidgetGridSnap_workCleanly() {
         FolderOpenAnimation.entries.forEach { assertEquals(it, FolderOpenAnimation.fromKey(it.key)) }
+        DrawerOpenAnimation.entries.forEach { assertEquals(it, DrawerOpenAnimation.fromKey(it.key)) }
         PopupMenuAnimation.entries.forEach { assertEquals(it, PopupMenuAnimation.fromKey(it.key)) }
         AppOpenAnimation.entries.forEach { assertEquals(it, AppOpenAnimation.fromKey(it.key)) }
 
         val custom = LauncherSettings(
-            folderOpenAnimation = FolderOpenAnimation.MORPH_EXPAND,
+            folderOpenAnimation = FolderOpenAnimation.ONE_UI_MORPH_ICON,
+            drawerOpenAnimation = DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE,
             popupMenuAnimation = PopupMenuAnimation.GLIDE_REVEAL,
-            appOpenAnimation = AppOpenAnimation.SLIDE_UP,
+            appOpenAnimation = AppOpenAnimation.ONE_UI_SPRING_ZOOM,
         )
         val restored = LauncherBackupManager.applySettingsJson(
             LauncherSettings(),
             LauncherBackupManager.encodeSettingsJson(custom),
         )
-        assertEquals(FolderOpenAnimation.MORPH_EXPAND, restored.folderOpenAnimation)
+        assertEquals(FolderOpenAnimation.ONE_UI_MORPH_ICON, restored.folderOpenAnimation)
+        assertEquals(DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE, restored.drawerOpenAnimation)
         assertEquals(PopupMenuAnimation.GLIDE_REVEAL, restored.popupMenuAnimation)
-        assertEquals(AppOpenAnimation.SLIDE_UP, restored.appOpenAnimation)
+        assertEquals(AppOpenAnimation.ONE_UI_SPRING_ZOOM, restored.appOpenAnimation)
 
         // 2x2 widget on a 4x5 grid has valid column slots 0, 1, 2 (fractions 0.0, 0.5, 1.0)
         // and valid row slots 0, 1, 2, 3 (fractions 0.0, 0.333, 0.666, 1.0)
@@ -1605,5 +1612,145 @@ class FoldableLogicTest {
         val checkedMid = ExpressiveShapeMath.connectedButtonCorners(1, 3, heightDp = 44f, checked = true, pressed = false)
         assertEquals(22f, checkedMid.startDp, 0.01f)
         assertEquals(22f, checkedMid.endDp, 0.01f)
+    }
+
+    @Test
+    fun foldOpeningAnimation_neverStartsOnOuterScreenOrWhileLocked() {
+        // Folding shut / unlocking on outer screen after previously using inner screen
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = true,
+                isLargeScreen = false,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Unlocking directly on outer screen
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = false,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Explicit replay must still never run on outer cover screen
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = false,
+                isReplay = true,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // First composition on inner screen must not animate
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = null,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Background/stopped or lockscreen-covered unfold must not queue a frozen animation
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = false,
+                isKeyguardLocked = false,
+            ),
+        )
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = true,
+            ),
+        )
+        // Unlocking while already unfolded on inner screen must not replay opening animation
+        assertFalse(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = true,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Genuine foreground unfold from outer -> inner screen DOES play
+        assertTrue(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = false,
+                isLargeScreen = true,
+                isReplay = false,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+        // Explicit "Try it" replay on inner screen DOES play
+        assertTrue(
+            shouldStartFoldOpeningAnimation(
+                previousLargeScreen = true,
+                isLargeScreen = true,
+                isReplay = true,
+                isLifecycleStarted = true,
+                isKeyguardLocked = false,
+            ),
+        )
+    }
+
+    @Test
+    fun liquidLightSensor_throttlesAndIdlesWhenStill() {
+        // First sample (NaN previous) always counts as motion
+        assertTrue(LiquidLightMath.hasSignificantRawMotion(Float.NaN, Float.NaN, 0.2f, 5.0f, isIdle = false))
+
+        // Tiny resting hand micro-tremor is ignored in both active and idle states
+        assertFalse(LiquidLightMath.hasSignificantRawMotion(0.2f, 5.0f, 0.24f, 5.03f, isIdle = false))
+        assertFalse(LiquidLightMath.hasSignificantRawMotion(0.2f, 5.0f, 0.30f, 5.08f, isIdle = true))
+
+        // Intentional tilt wakes sensor out of idle mode
+        assertTrue(LiquidLightMath.hasSignificantRawMotion(0.2f, 5.0f, 0.48f, 5.05f, isIdle = true))
+
+        // Sub-threshold vector jitter does not trigger GPU redraws
+        val cur = LiquidLightVector(0.866f, 0.500f)
+        assertFalse(LiquidLightMath.shouldEmitVectorUpdate(cur, LiquidLightVector(0.870f, 0.493f)))
+        assertTrue(LiquidLightMath.shouldEmitVectorUpdate(cur, LiquidLightVector(0.840f, 0.542f)))
+
+        // Enters idle only after STILL_TIMEOUT_MS and convergence near target
+        assertFalse(
+            LiquidLightMath.shouldEnterIdle(
+                nowMs = 1_500L,
+                lastMotionMs = 1_000L,
+                current = cur,
+                targetX = cur.x,
+                targetY = cur.y,
+            ),
+        )
+        assertFalse(
+            LiquidLightMath.shouldEnterIdle(
+                nowMs = 3_000L,
+                lastMotionMs = 1_000L,
+                current = cur,
+                targetX = 0.0f,
+                targetY = 1.0f,
+            ),
+        )
+        assertTrue(
+            LiquidLightMath.shouldEnterIdle(
+                nowMs = 3_000L,
+                lastMotionMs = 1_000L,
+                current = cur,
+                targetX = 0.868f,
+                targetY = 0.497f,
+            ),
+        )
     }
 }

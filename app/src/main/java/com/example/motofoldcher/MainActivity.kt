@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -160,8 +161,10 @@ class MainActivity : ComponentActivity() {
     private var homeReturnSignal by mutableIntStateOf(0)
     private var widgetConfigVersion by mutableIntStateOf(0)
     private var appsRefreshSignal by mutableIntStateOf(0)
+    private var resumeSyncSignal by mutableIntStateOf(0)
     private var wallpaperSyncSignal by mutableIntStateOf(0)
     private var configuringWidgetId: Int = -1
+    private var launcherAppsCallbackRegistered: Boolean = false
     private lateinit var widgetController: LauncherWidgetController
 
     fun markConfiguringWidget(appWidgetId: Int) {
@@ -224,7 +227,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         LauncherForegroundTracker.setLauncherForeground(true)
-        appsRefreshSignal++
+        if (!launcherAppsCallbackRegistered) {
+            appsRefreshSignal++
+        }
+        resumeSyncSignal++
         wallpaperSyncSignal++
     }
 
@@ -273,7 +279,11 @@ class MainActivity : ComponentActivity() {
 
         widgetController = LauncherWidgetController(this).also { it.startListening() }
         launcherAppsService = getSystemService(LauncherApps::class.java)
-        runCatching { launcherAppsService?.registerCallback(launcherAppsCallback) }
+        launcherAppsCallbackRegistered = runCatching {
+            val service = launcherAppsService ?: return@runCatching false
+            service.registerCallback(launcherAppsCallback)
+            true
+        }.getOrDefault(false)
 
         setContent {
             val context = LocalContext.current
@@ -293,7 +303,7 @@ class MainActivity : ComponentActivity() {
             }.collectAsState(initial = null)
             val settings = loadedSettings ?: return@setContent
 
-            LaunchedEffect(settings.taskbarEnabled, wallpaperSyncSignal) {
+            LaunchedEffect(settings.taskbarEnabled, resumeSyncSignal) {
                 PersistentTaskbarController.syncServiceState(context, settings)
             }
 
@@ -422,16 +432,27 @@ fun ExpressiveFoldableHome(
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag) {
+    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag, settings.drawerOpenAnimation) {
         if (!isInteractiveDrawerDrag) {
             val target = if (isDrawerOpen) 1f else 0f
             if (kotlin.math.abs(drawerProgress.value - target) > 0.001f) {
+                val animSpec = when (settings.drawerOpenAnimation) {
+                    DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> spring<Float>(
+                        dampingRatio = if (isDrawerOpen) 0.74f else 0.85f,
+                        stiffness = if (isDrawerOpen) 360f else 420f,
+                    )
+                    DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
+                        dampingRatio = if (isDrawerOpen) 0.80f else 0.90f,
+                        stiffness = if (isDrawerOpen) 380f else 450f,
+                    )
+                    DrawerOpenAnimation.VERTICAL_SLIDE -> spring<Float>(
+                        dampingRatio = 0.92f,
+                        stiffness = 480f,
+                    )
+                }
                 drawerProgress.animateTo(
                     targetValue = target,
-                    animationSpec = spring(
-                        dampingRatio = if (isDrawerOpen) 0.86f else 0.92f,
-                        stiffness = if (isDrawerOpen) 420f else 480f,
-                    ),
+                    animationSpec = animSpec,
                 )
             }
         }
@@ -489,7 +510,17 @@ fun ExpressiveFoldableHome(
                 wm.setWallpaperOffsetSteps(0f, 0f)
                 wm.setWallpaperOffsets(token, 0.5f, 0.5f)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val targetZoom = if (settings.wallpaperDepthEffect && hasActiveOverlay) 0.28f else 0f
+                    val isDrawerDepthAnim = settings.drawerOpenAnimation == DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE ||
+                        settings.drawerOpenAnimation == DrawerOpenAnimation.M3_EXPRESSIVE_SPRING
+
+                    val targetZoom = when {
+                        isDrawerDepthAnim && isDrawerOpen -> {
+                            if (settings.drawerOpenAnimation == DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE) 0.35f else 0.22f
+                        }
+                        settings.wallpaperDepthEffect && hasActiveOverlay -> 0.28f
+                        else -> 0f
+                    }
+
                     runCatching {
                         WallpaperManager::class.java
                             .getMethod("setWallpaperZoomOut", android.os.IBinder::class.java, Float::class.javaPrimitiveType)
@@ -518,7 +549,9 @@ fun ExpressiveFoldableHome(
     LaunchedEffect(
         activeHomePage,
         settings.wallpaperDepthEffect,
+        settings.drawerOpenAnimation,
         hasActiveOverlay,
+        isDrawerOpen,
         screenState.isLargeScreen,
         screenState.screenWidthDp,
         screenState.screenHeightDp,
@@ -1172,6 +1205,14 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
     val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
+    val isHomeHazeConsumerActive = drawerProgress.value > 0.002f ||
+        isDrawerOpen ||
+        isInteractiveDrawerDrag ||
+        homeOptionsAnchor != null ||
+        openFolderId != null ||
+        isWidgetPickerOpen ||
+        editingAppIcon != null ||
+        editingFolderId != null
     val overlayBlurProgress = maxOf(
         if (drawerHasGlassEffect) drawerProgress.value else 0f,
         if (themeSpec.isTranslucent && (
@@ -1194,6 +1235,8 @@ fun ExpressiveFoldableHome(
 
     // Pre-blurred screen-aligned wallpaper snapshot shared by every Material 3 Frosted surface so the
     // Dock, QSB, folders, widget frames and popups show the real wallpaper softly frosted behind them.
+    // Recomputes only on actual wallpaper changes (WallpaperManager.OnColorsChangedListener / custom cache),
+    // blur-strength changes, or display dimension changes — never redundantly on focus/resume.
     val anyFrostedSurface = themeSpec.frosted ||
         settings.dockSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
@@ -1201,7 +1244,7 @@ fun ExpressiveFoldableHome(
     val blurredWallpaper = rememberBlurredWallpaperSnapshot(
         enabled = (anyFrostedSurface || drawerHasGlassEffect) && !settings.frostedReduceTransparency,
         blurStrength = settings.glassBlurStrength,
-        syncSignal = wallpaperSyncSignal,
+        syncSignal = 0,
         rootWidthPx = rootWidthPx.toInt(),
         rootHeightPx = rootHeightPx.toInt(),
     )
@@ -1459,6 +1502,14 @@ fun ExpressiveFoldableHome(
                         }
 
                         if (isDrawerUpGesture) {
+                            if (!latestSettings.drawerEnableSwipeGlideAnimation) {
+                                isOverviewMode = false
+                                homeOptionsAnchor = null
+                                resizingWidgetId = null
+                                isDrawerOpen = true
+                                change.consume()
+                                break
+                            }
                             trackingInteractiveDrawer = true
                             isInteractiveDrawerDrag = true
                             isOverviewMode = false
@@ -1574,21 +1625,23 @@ fun ExpressiveFoldableHome(
             modifier = Modifier
                 .fillMaxSize()
                 .then(
-                    if (needHomeHazeSource) {
+                    if (needHomeHazeSource && isHomeHazeConsumerActive) {
                         Modifier.hazeSource(state = homeHazeState)
                     } else {
                         Modifier
                     },
                 )
                 .graphicsLayer {
-                    val drawerDepthScale = if (settings.wallpaperDepthEffect) {
-                        1f - 0.035f * drawerProgress.value.coerceIn(0f, 1f)
-                    } else {
-                        1f
+                    val p = drawerProgress.value.coerceIn(0f, 1f)
+                    val baseDepthScale = when (settings.drawerOpenAnimation) {
+                        DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 1f - 0.12f * p
+                        DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.06f * p
+                        DrawerOpenAnimation.VERTICAL_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
                     }
-                    val s = minOf(depthScaleState.value, drawerDepthScale)
+                    val s = minOf(depthScaleState.value, baseDepthScale)
                     scaleX = s
                     scaleY = s
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
                 }
                 .systemBarsPadding()
                 .padding(horizontal = homeHorizontalPad, vertical = homeVerticalPad),
@@ -1908,17 +1961,32 @@ fun ExpressiveFoldableHome(
             isFoldableDevice = isFoldableDevice,
         )
 
-        // Light Wave transition overlay
-        WaveFoldOverlay(transition = transitionState)
+        // Light Wave transition overlay (inner unfolded screen only)
+        if (screenState.isLargeScreen) {
+            WaveFoldOverlay(transition = transitionState)
+        }
 
         // Interactive 1:1 Finger-Following App Drawer (pure GPU Draw-phase slide + fade)
         if (drawerProgress.value > 0.002f || isDrawerOpen || isInteractiveDrawerDrag) {
             val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
+            val p = drawerProgress.value.coerceIn(0f, 1f)
+
+            // One UI / M3 Dark Wallpaper Scrim behind App Drawer
+            if (settings.drawerOpenAnimation == DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE ||
+                settings.drawerOpenAnimation == DrawerOpenAnimation.M3_EXPRESSIVE_SPRING) {
+                val scrimMaxAlpha = if (settings.drawerOpenAnimation == DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE) 0.42f else 0.28f
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = (scrimMaxAlpha * p).coerceIn(0f, 0.50f) }
+                        .background(Color.Black),
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val p = drawerProgress.value.coerceIn(0f, 1f)
                         translationY = (1f - p) * size.height
                         alpha = (p * 4f).coerceIn(0f, 1f)
                     },
@@ -2018,7 +2086,15 @@ fun ExpressiveFoldableHome(
                 },
                 onTryFoldAnimation = {
                     isSettingsOpen = false
-                    replayTrigger += 1
+                    if (screenState.isLargeScreen) {
+                        replayTrigger += 1
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Unfold to the inner screen to preview the opening animation",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                 },
                 onClose = { isSettingsOpen = false },
                 isFoldableDevice = isFoldableDevice,
@@ -2221,54 +2297,92 @@ fun launchSingleApp(
     hostView: View,
     packageName: String,
     animation: AppOpenAnimation = AppOpenAnimation.ICON_ZOOM,
-    sourceBounds: Rect? = null,
+    sourceBounds: androidx.compose.ui.geometry.Rect? = null,
 ) {
     val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
+    val activity = context as? Activity ?: (hostView.context as? Activity)
+
+    val effectiveBounds: android.graphics.Rect? = if (sourceBounds != null) {
+        android.graphics.Rect(
+            sourceBounds.left.toInt(),
+            sourceBounds.top.toInt(),
+            sourceBounds.right.toInt(),
+            sourceBounds.bottom.toInt(),
+        )
+    } else if (hostView.width > 0 && hostView.height > 0) {
+        val loc = IntArray(2)
+        hostView.getLocationOnScreen(loc)
+        android.graphics.Rect(
+            loc[0],
+            loc[1],
+            loc[0] + hostView.width,
+            loc[1] + hostView.height,
+        )
+    } else null
+
+    if (effectiveBounds != null && effectiveBounds.width() > 0 && effectiveBounds.height() > 0) {
+        intent.sourceBounds = effectiveBounds
+    }
+
+    val (enterAnimRes, exitAnimRes) = when (animation) {
+        AppOpenAnimation.SLIDE_UP -> R.anim.app_enter_slide_up to R.anim.app_exit_subtle_scale
+        AppOpenAnimation.CROSSFADE -> R.anim.app_enter_fade to R.anim.app_exit_subtle_scale
+        AppOpenAnimation.HORIZONTAL_GLIDE -> R.anim.app_enter_slide_horizontal to R.anim.app_exit_subtle_scale
+        else -> null to null
+    }
+
     val optionsBundle = when (animation) {
         AppOpenAnimation.SYSTEM_DEFAULT -> null
-        AppOpenAnimation.ICON_ZOOM -> {
-            val left = sourceBounds?.left?.toInt() ?: (hostView.width / 2 - 48)
-            val top = sourceBounds?.top?.toInt() ?: (hostView.height / 2 - 48)
-            val w = sourceBounds?.width?.toInt()?.coerceAtLeast(24) ?: 96
-            val h = sourceBounds?.height?.toInt()?.coerceAtLeast(24) ?: 96
+        AppOpenAnimation.ONE_UI_SPRING_ZOOM, AppOpenAnimation.ICON_ZOOM -> {
+            val startX = effectiveBounds?.left ?: (hostView.width / 2 - 48)
+            val startY = effectiveBounds?.top ?: (hostView.height / 2 - 48)
+            val startW = effectiveBounds?.width()?.coerceAtLeast(32) ?: 96
+            val startH = effectiveBounds?.height()?.coerceAtLeast(32) ?: 96
             runCatching {
-                ActivityOptions.makeClipRevealAnimation(hostView, left, top, w, h).toBundle()
-            }.getOrNull()
+                ActivityOptions.makeScaleUpAnimation(hostView, startX, startY, startW, startH).toBundle()
+            }.getOrElse {
+                runCatching {
+                    ActivityOptions.makeClipRevealAnimation(hostView, startX, startY, startW, startH).toBundle()
+                }.getOrNull()
+            }
         }
-        AppOpenAnimation.SLIDE_UP -> {
-            runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.app_enter_slide_up,
-                    R.anim.app_exit_subtle_scale,
-                ).toBundle()
-            }.getOrNull()
-        }
-        AppOpenAnimation.CROSSFADE -> {
-            runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.app_enter_fade,
-                    R.anim.app_exit_subtle_scale,
-                ).toBundle()
-            }.getOrNull()
-        }
-        AppOpenAnimation.HORIZONTAL_GLIDE -> {
-            runCatching {
-                ActivityOptions.makeCustomAnimation(
-                    context,
-                    R.anim.app_enter_slide_horizontal,
-                    R.anim.app_exit_subtle_scale,
-                ).toBundle()
-            }.getOrNull()
+        else -> {
+            if (enterAnimRes != null && exitAnimRes != null) {
+                runCatching {
+                    ActivityOptions.makeCustomAnimation(
+                        context,
+                        enterAnimRes,
+                        exitAnimRes,
+                    ).toBundle()
+                }.getOrNull()
+            } else null
         }
     }
+
     if (optionsBundle != null) {
         runCatching { context.startActivity(intent, optionsBundle) }
             .onFailure { context.startActivity(intent) }
     } else {
         context.startActivity(intent)
     }
+
+    if (activity != null && enterAnimRes != null && exitAnimRes != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    enterAnimRes,
+                    exitAnimRes,
+                )
+            }
+        } else {
+            runCatching {
+                @Suppress("DEPRECATION")
+                activity.overridePendingTransition(enterAnimRes, exitAnimRes)
+            }
+        }
+    }
+
     LauncherForegroundTracker.setLauncherForeground(false)
 }
 
