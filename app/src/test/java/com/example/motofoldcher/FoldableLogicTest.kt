@@ -16,7 +16,7 @@ import com.rafyvitto.MotoFoldcher.fold.BackupPayload
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
-import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
+import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -912,15 +912,14 @@ class FoldableLogicTest {
     @Test
     fun folderPopupAppOpenAnimationsAndWidgetGridSnap_workCleanly() {
         FolderOpenAnimation.entries.forEach { assertEquals(it, FolderOpenAnimation.fromKey(it.key)) }
-        DrawerOpenAnimation.entries.forEach { assertEquals(it, DrawerOpenAnimation.fromKey(it.key)) }
+        DrawerTransitionAnimation.entries.forEach { assertEquals(it, DrawerTransitionAnimation.fromKey(it.key)) }
         PopupMenuAnimation.entries.forEach { assertEquals(it, PopupMenuAnimation.fromKey(it.key)) }
         AppOpenAnimation.entries.forEach { assertEquals(it, AppOpenAnimation.fromKey(it.key)) }
 
         val custom = LauncherSettings(
             folderOpenAnimation = FolderOpenAnimation.ONE_UI_MORPH_ICON,
-            drawerOpenAnimation = DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE,
-            drawerEnableSwipeGlideAnimation = false,
-            taskbarDrawerAnimation = DrawerOpenAnimation.M3_EXPRESSIVE_SPRING,
+            drawerTransitionAnimation = DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM,
+            taskbarDrawerTransitionAnimation = DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING,
             popupMenuAnimation = PopupMenuAnimation.GLIDE_REVEAL,
             appOpenAnimation = AppOpenAnimation.ONE_UI_SPRING_ZOOM,
         )
@@ -929,9 +928,8 @@ class FoldableLogicTest {
             LauncherBackupManager.encodeSettingsJson(custom),
         )
         assertEquals(FolderOpenAnimation.ONE_UI_MORPH_ICON, restored.folderOpenAnimation)
-        assertEquals(DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE, restored.drawerOpenAnimation)
-        assertEquals(false, restored.drawerEnableSwipeGlideAnimation)
-        assertEquals(DrawerOpenAnimation.M3_EXPRESSIVE_SPRING, restored.taskbarDrawerAnimation)
+        assertEquals(DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM, restored.drawerTransitionAnimation)
+        assertEquals(DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING, restored.taskbarDrawerTransitionAnimation)
         assertEquals(PopupMenuAnimation.GLIDE_REVEAL, restored.popupMenuAnimation)
         assertEquals(AppOpenAnimation.ONE_UI_SPRING_ZOOM, restored.appOpenAnimation)
 

@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
@@ -589,6 +590,12 @@ fun LawnchairAppDrawer(
         }
     }
 
+    val topSheetPaddingDp = when (settings.drawerTransitionAnimation) {
+        DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM, DrawerTransitionAnimation.ONE_UI_SLIDE -> 48.dp
+        DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 32.dp
+        DrawerTransitionAnimation.CLASSIC_SLIDE -> 0.dp
+    }
+
     // Status bar sits cleanly above the rounded top sheet, matching the reference screenshot!
     Box(
         modifier = Modifier
@@ -601,6 +608,7 @@ fun LawnchairAppDrawer(
             contentColor = sheetContentColor,
             modifier = Modifier
                 .fillMaxSize()
+                .padding(top = topSheetPaddingDp)
                 .clip(drawerSheetShape)
                 // Real screen-aligned blurred wallpaper + milky veil (opacity slider drives the veil),
                 // with Haze 2 creamy blur of Home icons/widgets layered on top of it.

@@ -259,12 +259,11 @@ object LauncherBackupManager {
         put("widgetShowBackground", settings.widgetShowBackground)
         put("folderPopupMode", settings.folderPopupMode.key)
         put("folderOpenAnimation", settings.folderOpenAnimation.key)
-        put("drawerOpenAnimation", settings.drawerOpenAnimation.key)
-        put("drawerEnableSwipeGlideAnimation", settings.drawerEnableSwipeGlideAnimation)
+        put("drawerTransitionAnimation", settings.drawerTransitionAnimation.key)
         put("popupMenuAnimation", settings.popupMenuAnimation.key)
         put("appOpenAnimation", settings.appOpenAnimation.key)
         put("taskbarShowAppDrawer", settings.taskbarShowAppDrawer)
-        put("taskbarDrawerAnimation", settings.taskbarDrawerAnimation.key)
+        put("taskbarDrawerTransitionAnimation", settings.taskbarDrawerTransitionAnimation.key)
     }
 
     fun applySettingsJson(base: LauncherSettings, json: JSONObject): LauncherSettings = base.copy(
@@ -339,12 +338,11 @@ object LauncherBackupManager {
         widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
         folderPopupMode = FolderPopupMode.fromKey(json.optString("folderPopupMode", base.folderPopupMode.key)),
         folderOpenAnimation = FolderOpenAnimation.fromKey(json.optString("folderOpenAnimation", base.folderOpenAnimation.key)),
-        drawerOpenAnimation = DrawerOpenAnimation.fromKey(json.optString("drawerOpenAnimation", base.drawerOpenAnimation.key)),
-        drawerEnableSwipeGlideAnimation = json.optBoolean("drawerEnableSwipeGlideAnimation", base.drawerEnableSwipeGlideAnimation),
+        drawerTransitionAnimation = DrawerTransitionAnimation.fromKey(json.optString("drawerTransitionAnimation", base.drawerTransitionAnimation.key)),
         popupMenuAnimation = PopupMenuAnimation.fromKey(json.optString("popupMenuAnimation", base.popupMenuAnimation.key)),
         appOpenAnimation = AppOpenAnimation.fromKey(json.optString("appOpenAnimation", base.appOpenAnimation.key)),
         taskbarShowAppDrawer = json.optBoolean("taskbarShowAppDrawer", base.taskbarShowAppDrawer),
-        taskbarDrawerAnimation = DrawerOpenAnimation.fromKey(json.optString("taskbarDrawerAnimation", base.taskbarDrawerAnimation.key)),
+        taskbarDrawerTransitionAnimation = DrawerTransitionAnimation.fromKey(json.optString("taskbarDrawerTransitionAnimation", base.taskbarDrawerTransitionAnimation.key)),
     )
 
     fun encodeLayoutAndIconsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {

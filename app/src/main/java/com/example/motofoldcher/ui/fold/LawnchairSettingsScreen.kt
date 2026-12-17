@@ -127,7 +127,7 @@ import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
-import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
+import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
@@ -1920,29 +1920,22 @@ private fun AppDrawerSettingsContent(
             checked = settings.drawerSearchAtBottom,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
         )
-        SwitchPreferenceRow(
-            title = "Swipe up gesture slide animation",
-            subtitle = "Enable 1:1 finger tracking & spring slide when opening the drawer",
-            checked = settings.drawerEnableSwipeGlideAnimation,
-            onCheckedChange = { checked -> onUpdate { it.copy(drawerEnableSwipeGlideAnimation = checked) } },
-        )
-
         var showDrawerAnimPicker by remember { mutableStateOf(false) }
         SubMenuOptionRow(
-            title = "App drawer opening animation",
+            title = "App drawer transition animation",
             subtitle = "Transition effect when opening or closing the App Drawer",
-            currentValueLabel = settings.drawerOpenAnimation.label,
+            currentValueLabel = settings.drawerTransitionAnimation.label,
             onClick = { showDrawerAnimPicker = !showDrawerAnimPicker },
         )
         if (showDrawerAnimPicker) {
             OptionSelectorCard(
-                title = "App drawer opening animation",
-                subtitle = "Select drawer transition motion",
-                options = DrawerOpenAnimation.entries,
-                selectedOption = settings.drawerOpenAnimation,
+                title = "App drawer transition animation",
+                subtitle = "Select drawer transition scheme",
+                options = DrawerTransitionAnimation.entries,
+                selectedOption = settings.drawerTransitionAnimation,
                 getLabel = { it.label },
                 getDescription = { it.description },
-                onSelect = { anim -> onUpdate { it.copy(drawerOpenAnimation = anim) } },
+                onSelect = { anim -> onUpdate { it.copy(drawerTransitionAnimation = anim) } },
                 onDismiss = { showDrawerAnimPicker = false },
             )
         }
@@ -2941,18 +2934,18 @@ private fun TaskbarSettingsContent(
             SubMenuOptionRow(
                 title = "Floating taskbar app drawer animation",
                 subtitle = "Dedicated opening animation for the taskbar overlay app drawer",
-                currentValueLabel = settings.taskbarDrawerAnimation.label,
+                currentValueLabel = settings.taskbarDrawerTransitionAnimation.label,
                 onClick = { showTaskbarDrawerAnimPicker = !showTaskbarDrawerAnimPicker },
             )
             if (showTaskbarDrawerAnimPicker) {
                 OptionSelectorCard(
                     title = "Floating taskbar app drawer animation",
                     subtitle = "Select taskbar drawer animation",
-                    options = DrawerOpenAnimation.entries,
-                    selectedOption = settings.taskbarDrawerAnimation,
+                    options = DrawerTransitionAnimation.entries,
+                    selectedOption = settings.taskbarDrawerTransitionAnimation,
                     getLabel = { it.label },
                     getDescription = { it.description },
-                    onSelect = { anim -> onUpdate { it.copy(taskbarDrawerAnimation = anim) } },
+                    onSelect = { anim -> onUpdate { it.copy(taskbarDrawerTransitionAnimation = anim) } },
                     onDismiss = { showTaskbarDrawerAnimPicker = false },
                 )
             }

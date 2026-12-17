@@ -91,7 +91,7 @@ import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
-import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
+import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -438,20 +438,24 @@ fun ExpressiveFoldableHome(
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag, settings.drawerOpenAnimation) {
+    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag, settings.drawerTransitionAnimation) {
         if (!isInteractiveDrawerDrag) {
             val target = if (isDrawerOpen) 1f else 0f
             if (kotlin.math.abs(drawerProgress.value - target) > 0.001f) {
-                val animSpec = when (settings.drawerOpenAnimation) {
-                    DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> spring<Float>(
+                val animSpec = when (settings.drawerTransitionAnimation) {
+                    DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> spring<Float>(
+                        dampingRatio = if (isDrawerOpen) 0.78f else 0.86f,
+                        stiffness = if (isDrawerOpen) 360f else 420f,
+                    )
+                    DrawerTransitionAnimation.ONE_UI_SLIDE -> spring<Float>(
                         dampingRatio = if (isDrawerOpen) 0.72f else 0.82f,
                         stiffness = if (isDrawerOpen) 340f else 400f,
                     )
-                    DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
+                    DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
                         dampingRatio = if (isDrawerOpen) 0.80f else 0.88f,
                         stiffness = if (isDrawerOpen) 380f else 440f,
                     )
-                    DrawerOpenAnimation.VERTICAL_SLIDE -> spring<Float>(
+                    DrawerTransitionAnimation.CLASSIC_SLIDE -> spring<Float>(
                         dampingRatio = 0.94f,
                         stiffness = 500f,
                     )
@@ -523,7 +527,22 @@ fun ExpressiveFoldableHome(
                 wm.setWallpaperOffsetSteps(0f, 0f)
                 wm.setWallpaperOffsets(token, 0.5f, 0.5f)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val targetZoom = if (settings.wallpaperDepthEffect && hasActiveOverlay) 0.28f else 0f
+                    val isDrawerDepthAnim = settings.drawerTransitionAnimation == DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM ||
+                        settings.drawerTransitionAnimation == DrawerTransitionAnimation.ONE_UI_SLIDE ||
+                        settings.drawerTransitionAnimation == DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING
+
+                    val targetZoom = when {
+                        isDrawerDepthAnim && isDrawerOpen -> {
+                            when (settings.drawerTransitionAnimation) {
+                                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.35f
+                                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.38f
+                                else -> 0.22f
+                            }
+                        }
+                        settings.wallpaperDepthEffect && hasActiveOverlay -> 0.28f
+                        else -> 0f
+                    }
+
                     runCatching {
                         WallpaperManager::class.java
                             .getMethod("setWallpaperZoomOut", android.os.IBinder::class.java, Float::class.javaPrimitiveType)
@@ -552,7 +571,9 @@ fun ExpressiveFoldableHome(
     LaunchedEffect(
         activeHomePage,
         settings.wallpaperDepthEffect,
+        settings.drawerTransitionAnimation,
         hasActiveOverlay,
+        isDrawerOpen,
         screenState.isLargeScreen,
         screenState.screenWidthDp,
         screenState.screenHeightDp,
@@ -1523,15 +1544,6 @@ fun ExpressiveFoldableHome(
                         }
 
                         if (isDrawerUpGesture) {
-                            if (!latestSettings.drawerEnableSwipeGlideAnimation) {
-                                isOverviewMode = false
-                                homeOptionsAnchor = null
-                                resizingWidgetId = null
-                                isInteractiveDrawerDrag = false
-                                isDrawerOpen = true
-                                change.consume()
-                                break
-                            }
                             trackingInteractiveDrawer = true
                             isInteractiveDrawerDrag = true
                             isOverviewMode = false
@@ -1661,10 +1673,11 @@ fun ExpressiveFoldableHome(
                 )
                 .graphicsLayer {
                     val p = drawerProgress.value.coerceIn(0f, 1f)
-                    val baseDepthScale = when (settings.drawerOpenAnimation) {
-                        DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 1f - 0.14f * p
-                        DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.08f * p
-                        DrawerOpenAnimation.VERTICAL_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
+                    val baseDepthScale = when (settings.drawerTransitionAnimation) {
+                        DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 1f - 0.10f * p
+                        DrawerTransitionAnimation.ONE_UI_SLIDE -> 1f - 0.14f * p
+                        DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.08f * p
+                        DrawerTransitionAnimation.CLASSIC_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
                     }
                     val launchScale = 1f - 0.10f * appLaunchProgress.value.coerceIn(0f, 1f)
                     val returnScale = 1f - 0.08f * homeReturnProgress.value.coerceIn(0f, 1f)
@@ -2001,15 +2014,19 @@ fun ExpressiveFoldableHome(
             val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
             val p = drawerProgress.value.coerceIn(0f, 1f)
 
-            // One UI / M3 Dark Wallpaper Scrim behind App Drawer, App Launch & Home Return
+            // Supernova, One UI & M3 Dark Wallpaper Scrim behind App Drawer, App Launch & Home Return
             val returnScrimAlpha = (0.28f * homeReturnProgress.value.coerceIn(0f, 1f))
             val launchScrimAlpha = (0.30f * appLaunchProgress.value.coerceIn(0f, 1f))
-            val drawerScrimMaxAlpha = when (settings.drawerOpenAnimation) {
-                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 0.45f
-                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 0.30f
-                DrawerOpenAnimation.VERTICAL_SLIDE -> 0f
+
+            // Supernova commit 006aafd: Blur/scrim waits until the drawer is halfway in (p >= 0.50f)
+            val supernovaBlurProgress = if (p >= 0.50f) ((p - 0.50f) * 2f).coerceIn(0f, 1f) else 0f
+            val drawerScrimMaxAlpha = when (settings.drawerTransitionAnimation) {
+                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.45f * supernovaBlurProgress
+                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.45f * p
+                DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 0.30f * p
+                DrawerTransitionAnimation.CLASSIC_SLIDE -> 0f
             }
-            val effectiveScrimAlpha = maxOf(drawerScrimMaxAlpha * p, launchScrimAlpha, returnScrimAlpha)
+            val effectiveScrimAlpha = maxOf(drawerScrimMaxAlpha, launchScrimAlpha, returnScrimAlpha)
             if (effectiveScrimAlpha > 0f) {
                 Box(
                     modifier = Modifier
@@ -2019,10 +2036,11 @@ fun ExpressiveFoldableHome(
                 )
             }
 
-            val drawerContentScale = when (settings.drawerOpenAnimation) {
-                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 0.92f + 0.08f * p
-                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 0.85f + 0.15f * p
-                DrawerOpenAnimation.VERTICAL_SLIDE -> 1f
+            val drawerContentScale = when (settings.drawerTransitionAnimation) {
+                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.94f + 0.06f * p
+                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.92f + 0.08f * p
+                DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 0.85f + 0.15f * p
+                DrawerTransitionAnimation.CLASSIC_SLIDE -> 1f
             }
 
             Box(
@@ -2065,41 +2083,38 @@ fun ExpressiveFoldableHome(
                         isDrawerOpen = false
                     },
                     onInteractivePullDelta = { deltaYPx ->
-                        if (settings.drawerEnableSwipeGlideAnimation) {
-                            isInteractiveDrawerDrag = true
-                            val nextP = (drawerProgress.value - (deltaYPx / travelPx)).coerceIn(0f, 1f)
-                            scope.launch { drawerProgress.snapTo(nextP) }
-                        }
+                        isInteractiveDrawerDrag = true
+                        val nextP = (drawerProgress.value - (deltaYPx / travelPx)).coerceIn(0f, 1f)
+                        scope.launch { drawerProgress.snapTo(nextP) }
                     },
                     onInteractivePullRelease = { velocityY ->
-                        if (!settings.drawerEnableSwipeGlideAnimation) {
-                            isInteractiveDrawerDrag = false
-                            isDrawerOpen = false
-                        } else {
-                            val shouldClose = velocityY > 550f ||
-                                (velocityY > -450f && drawerProgress.value < 0.76f)
-                            isInteractiveDrawerDrag = false
-                            isDrawerOpen = !shouldClose
-                            val animSpec = when (settings.drawerOpenAnimation) {
-                                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> spring<Float>(
-                                    dampingRatio = if (shouldClose) 0.85f else 0.74f,
-                                    stiffness = if (shouldClose) 420f else 360f,
-                                )
-                                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
-                                    dampingRatio = if (shouldClose) 0.90f else 0.80f,
-                                    stiffness = if (shouldClose) 450f else 380f,
-                                )
-                                DrawerOpenAnimation.VERTICAL_SLIDE -> spring<Float>(
-                                    dampingRatio = 0.92f,
-                                    stiffness = 480f,
-                                )
-                            }
-                            scope.launch {
-                                drawerProgress.animateTo(
-                                    targetValue = if (shouldClose) 0f else 1f,
-                                    animationSpec = animSpec,
-                                )
-                            }
+                        val shouldClose = velocityY > 550f ||
+                            (velocityY > -450f && drawerProgress.value < 0.76f)
+                        isInteractiveDrawerDrag = false
+                        isDrawerOpen = !shouldClose
+                        val animSpec = when (settings.drawerTransitionAnimation) {
+                            DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> spring<Float>(
+                                dampingRatio = if (shouldClose) 0.86f else 0.78f,
+                                stiffness = if (shouldClose) 420f else 360f,
+                            )
+                            DrawerTransitionAnimation.ONE_UI_SLIDE -> spring<Float>(
+                                dampingRatio = if (shouldClose) 0.82f else 0.72f,
+                                stiffness = if (shouldClose) 400f else 340f,
+                            )
+                            DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
+                                dampingRatio = if (shouldClose) 0.88f else 0.80f,
+                                stiffness = if (shouldClose) 440f else 380f,
+                            )
+                            DrawerTransitionAnimation.CLASSIC_SLIDE -> spring<Float>(
+                                dampingRatio = 0.94f,
+                                stiffness = 500f,
+                            )
+                        }
+                        scope.launch {
+                            drawerProgress.animateTo(
+                                targetValue = if (shouldClose) 0f else 1f,
+                                animationSpec = animSpec,
+                            )
                         }
                     },
                     isFoldableDevice = isFoldableDevice,
