@@ -143,6 +143,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalBlurredWallpaper
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
+import kotlinx.coroutines.delay
 import com.rafyvitto.MotoFoldcher.ui.theme.ThemedPanel
 import com.rafyvitto.MotoFoldcher.ui.theme.buildLauncherColorScheme
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
@@ -419,6 +420,9 @@ fun ExpressiveFoldableHome(
     var activeHomePage by remember { mutableIntStateOf(0) }
     var isDrawerOpen by remember { mutableStateOf(false) }
     val drawerProgress = remember { Animatable(0f) }
+    val appLaunchProgress = remember { Animatable(0f) }
+    var launchingAppPkg by remember { mutableStateOf<String?>(null) }
+    var launchingAppBounds by remember { mutableStateOf<Rect?>(null) }
     var isInteractiveDrawerDrag by remember { mutableStateOf(false) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var rootWidthPx by remember { mutableFloatStateOf(0f) }
@@ -667,6 +671,7 @@ fun ExpressiveFoldableHome(
     }
 
     val recordAndLaunchApp: (String) -> Unit = { pkg ->
+        val bounds = dragState.homeItemBounds[pkg] ?: dragState.dockItemBounds[pkg]
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
@@ -676,11 +681,29 @@ fun ExpressiveFoldableHome(
                 },
             )
         }
-        onLaunchApp(
-            pkg,
-            view,
-            dragState.homeItemBounds[pkg] ?: dragState.dockItemBounds[pkg],
-        )
+        if (latestSettings.appOpenAnimation == AppOpenAnimation.ONE_UI_SPRING_ZOOM ||
+            latestSettings.appOpenAnimation == AppOpenAnimation.LAWNCHAIR_GESTURE_ZOOM ||
+            latestSettings.appOpenAnimation == AppOpenAnimation.ICON_ZOOM) {
+            launchingAppPkg = pkg
+            launchingAppBounds = bounds
+            scope.launch {
+                appLaunchProgress.snapTo(0f)
+                val animJob = launch {
+                    appLaunchProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.74f, stiffness = 380f),
+                    )
+                }
+                delay(80L)
+                onLaunchApp(pkg, view, bounds)
+                animJob.join()
+                appLaunchProgress.snapTo(0f)
+                launchingAppPkg = null
+                launchingAppBounds = null
+            }
+        } else {
+            onLaunchApp(pkg, view, bounds)
+        }
     }
 
     val appByPkg = remember(apps) { apps.associateBy { it.packageName } }
@@ -1635,7 +1658,8 @@ fun ExpressiveFoldableHome(
                         DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.08f * p
                         DrawerOpenAnimation.VERTICAL_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
                     }
-                    val s = minOf(depthScaleState.value, baseDepthScale)
+                    val launchScale = 1f - 0.10f * appLaunchProgress.value.coerceIn(0f, 1f)
+                    val s = minOf(depthScaleState.value, baseDepthScale, launchScale)
                     scaleX = s
                     scaleY = s
                     transformOrigin = TransformOrigin(0.5f, 0.5f)
@@ -1968,17 +1992,19 @@ fun ExpressiveFoldableHome(
             val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
             val p = drawerProgress.value.coerceIn(0f, 1f)
 
-            // One UI / M3 Dark Wallpaper Scrim behind App Drawer
-            val scrimMaxAlpha = when (settings.drawerOpenAnimation) {
+            // One UI / M3 Dark Wallpaper Scrim behind App Drawer & App Launch
+            val launchScrimAlpha = (0.30f * appLaunchProgress.value.coerceIn(0f, 1f))
+            val drawerScrimMaxAlpha = when (settings.drawerOpenAnimation) {
                 DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 0.45f
                 DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 0.30f
                 DrawerOpenAnimation.VERTICAL_SLIDE -> 0f
             }
-            if (scrimMaxAlpha > 0f) {
+            val effectiveScrimAlpha = maxOf(drawerScrimMaxAlpha * p, launchScrimAlpha)
+            if (effectiveScrimAlpha > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = (scrimMaxAlpha * p).coerceIn(0f, 0.50f) }
+                        .graphicsLayer { alpha = effectiveScrimAlpha.coerceIn(0f, 0.50f) }
                         .background(Color.Black),
                 )
             }
@@ -2355,6 +2381,8 @@ fun launchSingleApp(
             putParcelable("android.intent.extra.GESTURE_NAV_BOUNDS", effectiveBounds)
         }
         intent.putExtra("android.intent.extra.GESTURE_NAV_CONTRACT", gncBundle)
+        intent.putExtra("com.samsung.android.extra.TASK_BOUNDS", effectiveBounds)
+        intent.putExtra("android.intent.extra.TASK_INITIAL_BOUNDS", effectiveBounds)
     }
 
     val (enterAnimRes, exitAnimRes) = when (animation) {
