@@ -127,6 +127,7 @@ import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
@@ -1919,6 +1920,32 @@ private fun AppDrawerSettingsContent(
             checked = settings.drawerSearchAtBottom,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
         )
+        SwitchPreferenceRow(
+            title = "Swipe up gesture slide animation",
+            subtitle = "Enable 1:1 finger tracking & spring slide when opening the drawer",
+            checked = settings.drawerEnableSwipeGlideAnimation,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerEnableSwipeGlideAnimation = checked) } },
+        )
+
+        var showDrawerAnimPicker by remember { mutableStateOf(false) }
+        SubMenuOptionRow(
+            title = "App drawer opening animation",
+            subtitle = "Transition effect when opening or closing the App Drawer",
+            currentValueLabel = settings.drawerOpenAnimation.label,
+            onClick = { showDrawerAnimPicker = !showDrawerAnimPicker },
+        )
+        if (showDrawerAnimPicker) {
+            OptionSelectorCard(
+                title = "App drawer opening animation",
+                subtitle = "Select drawer transition motion",
+                options = DrawerOpenAnimation.entries,
+                selectedOption = settings.drawerOpenAnimation,
+                getLabel = { it.label },
+                getDescription = { it.description },
+                onSelect = { anim -> onUpdate { it.copy(drawerOpenAnimation = anim) } },
+                onDismiss = { showDrawerAnimPicker = false },
+            )
+        }
         if (isFoldableDevice) {
             Column {
                 Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium)
@@ -2907,6 +2934,28 @@ private fun TaskbarSettingsContent(
                 checked = settings.taskbarShowAppDrawer,
                 onCheckedChange = { checked -> onUpdate { it.copy(taskbarShowAppDrawer = checked) } },
             )
+        }
+
+        if (settings.taskbarShowAppDrawer) {
+            var showTaskbarDrawerAnimPicker by remember { mutableStateOf(false) }
+            SubMenuOptionRow(
+                title = "Floating taskbar app drawer animation",
+                subtitle = "Dedicated opening animation for the taskbar overlay app drawer",
+                currentValueLabel = settings.taskbarDrawerAnimation.label,
+                onClick = { showTaskbarDrawerAnimPicker = !showTaskbarDrawerAnimPicker },
+            )
+            if (showTaskbarDrawerAnimPicker) {
+                OptionSelectorCard(
+                    title = "Floating taskbar app drawer animation",
+                    subtitle = "Select taskbar drawer animation",
+                    options = DrawerOpenAnimation.entries,
+                    selectedOption = settings.taskbarDrawerAnimation,
+                    getLabel = { it.label },
+                    getDescription = { it.description },
+                    onSelect = { anim -> onUpdate { it.copy(taskbarDrawerAnimation = anim) } },
+                    onDismiss = { showTaskbarDrawerAnimPicker = false },
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

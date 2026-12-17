@@ -898,6 +898,8 @@ private fun PersistentTaskbarPillHost(
         targetState = isExpanded,
         transitionSpec = {
             val enterAnim = when (settings.taskbarOpenAnimation) {
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.ONE_UI_MORPH_ICON ->
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(M3ExpressiveMotion.fastSpatial()) { it / 6 } + scaleIn(initialScale = 0.88f, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SPRING_ZOOM ->
                     fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.62f, animationSpec = M3ExpressiveMotion.defaultSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.MORPH_EXPAND ->
@@ -911,6 +913,8 @@ private fun PersistentTaskbarPillHost(
             }
 
             val exitAnim = when (settings.taskbarOpenAnimation) {
+                com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.ONE_UI_MORPH_ICON ->
+                    fadeOut(M3ExpressiveMotion.fastEffects()) + slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 6 } + scaleOut(targetScale = 0.88f, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SPRING_ZOOM ->
                     fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(targetScale = 0.72f, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.MORPH_EXPAND ->

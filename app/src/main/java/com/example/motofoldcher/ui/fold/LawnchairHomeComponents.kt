@@ -4443,6 +4443,11 @@ fun HomeFolderPopupOverlay(
     }
 
     val cardEnter = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.ONE_UI_MORPH_ICON -> fadeIn(tween(180, easing = FastOutSlowInEasing)) + scaleIn(
+            initialScale = 0.22f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(stiffness = 380f, dampingRatio = 0.70f),
+        )
         FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(180)) + scaleIn(
             initialScale = 0.50f,
             transformOrigin = morphOrigin,
@@ -4461,6 +4466,11 @@ fun HomeFolderPopupOverlay(
         FolderOpenAnimation.INSTANT -> fadeIn(tween(20))
     }
     val cardExit = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.ONE_UI_MORPH_ICON -> fadeOut(tween(130, easing = FastOutLinearInEasing)) + scaleOut(
+            targetScale = 0.22f,
+            transformOrigin = morphOrigin,
+            animationSpec = spring(stiffness = 450f, dampingRatio = 0.85f),
+        )
         FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(120)) + scaleOut(
             targetScale = 0.70f,
             transformOrigin = morphOrigin,

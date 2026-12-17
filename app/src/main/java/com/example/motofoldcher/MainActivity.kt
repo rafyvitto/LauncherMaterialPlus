@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -1973,23 +1974,41 @@ fun ExpressiveFoldableHome(
                         isDrawerOpen = false
                     },
                     onInteractivePullDelta = { deltaYPx ->
-                        isInteractiveDrawerDrag = true
-                        val nextP = (drawerProgress.value - (deltaYPx / travelPx)).coerceIn(0f, 1f)
-                        scope.launch { drawerProgress.snapTo(nextP) }
+                        if (settings.drawerEnableSwipeGlideAnimation) {
+                            isInteractiveDrawerDrag = true
+                            val nextP = (drawerProgress.value - (deltaYPx / travelPx)).coerceIn(0f, 1f)
+                            scope.launch { drawerProgress.snapTo(nextP) }
+                        }
                     },
                     onInteractivePullRelease = { velocityY ->
-                        val shouldClose = velocityY > 550f ||
-                            (velocityY > -450f && drawerProgress.value < 0.76f)
-                        isInteractiveDrawerDrag = false
-                        isDrawerOpen = !shouldClose
-                        scope.launch {
-                            drawerProgress.animateTo(
-                                targetValue = if (shouldClose) 0f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = if (shouldClose) 0.92f else 0.86f,
-                                    stiffness = if (shouldClose) 480f else 420f,
-                                ),
-                            )
+                        if (!settings.drawerEnableSwipeGlideAnimation) {
+                            isInteractiveDrawerDrag = false
+                            isDrawerOpen = false
+                        } else {
+                            val shouldClose = velocityY > 550f ||
+                                (velocityY > -450f && drawerProgress.value < 0.76f)
+                            isInteractiveDrawerDrag = false
+                            isDrawerOpen = !shouldClose
+                            val animSpec = when (settings.drawerOpenAnimation) {
+                                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> spring<Float>(
+                                    dampingRatio = if (shouldClose) 0.85f else 0.74f,
+                                    stiffness = if (shouldClose) 420f else 360f,
+                                )
+                                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
+                                    dampingRatio = if (shouldClose) 0.90f else 0.80f,
+                                    stiffness = if (shouldClose) 450f else 380f,
+                                )
+                                DrawerOpenAnimation.VERTICAL_SLIDE -> spring<Float>(
+                                    dampingRatio = 0.92f,
+                                    stiffness = 480f,
+                                )
+                            }
+                            scope.launch {
+                                drawerProgress.animateTo(
+                                    targetValue = if (shouldClose) 0f else 1f,
+                                    animationSpec = animSpec,
+                                )
+                            }
                         }
                     },
                     isFoldableDevice = isFoldableDevice,

@@ -16,6 +16,7 @@ import com.rafyvitto.MotoFoldcher.fold.BackupPayload
 import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
+import com.rafyvitto.MotoFoldcher.fold.DrawerOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
 import com.rafyvitto.MotoFoldcher.fold.FoldDockLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
@@ -911,21 +912,28 @@ class FoldableLogicTest {
     @Test
     fun folderPopupAppOpenAnimationsAndWidgetGridSnap_workCleanly() {
         FolderOpenAnimation.entries.forEach { assertEquals(it, FolderOpenAnimation.fromKey(it.key)) }
+        DrawerOpenAnimation.entries.forEach { assertEquals(it, DrawerOpenAnimation.fromKey(it.key)) }
         PopupMenuAnimation.entries.forEach { assertEquals(it, PopupMenuAnimation.fromKey(it.key)) }
         AppOpenAnimation.entries.forEach { assertEquals(it, AppOpenAnimation.fromKey(it.key)) }
 
         val custom = LauncherSettings(
-            folderOpenAnimation = FolderOpenAnimation.MORPH_EXPAND,
+            folderOpenAnimation = FolderOpenAnimation.ONE_UI_MORPH_ICON,
+            drawerOpenAnimation = DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE,
+            drawerEnableSwipeGlideAnimation = false,
+            taskbarDrawerAnimation = DrawerOpenAnimation.M3_EXPRESSIVE_SPRING,
             popupMenuAnimation = PopupMenuAnimation.GLIDE_REVEAL,
-            appOpenAnimation = AppOpenAnimation.SLIDE_UP,
+            appOpenAnimation = AppOpenAnimation.ONE_UI_SPRING_ZOOM,
         )
         val restored = LauncherBackupManager.applySettingsJson(
             LauncherSettings(),
             LauncherBackupManager.encodeSettingsJson(custom),
         )
-        assertEquals(FolderOpenAnimation.MORPH_EXPAND, restored.folderOpenAnimation)
+        assertEquals(FolderOpenAnimation.ONE_UI_MORPH_ICON, restored.folderOpenAnimation)
+        assertEquals(DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE, restored.drawerOpenAnimation)
+        assertEquals(false, restored.drawerEnableSwipeGlideAnimation)
+        assertEquals(DrawerOpenAnimation.M3_EXPRESSIVE_SPRING, restored.taskbarDrawerAnimation)
         assertEquals(PopupMenuAnimation.GLIDE_REVEAL, restored.popupMenuAnimation)
-        assertEquals(AppOpenAnimation.SLIDE_UP, restored.appOpenAnimation)
+        assertEquals(AppOpenAnimation.ONE_UI_SPRING_ZOOM, restored.appOpenAnimation)
 
         // 2x2 widget on a 4x5 grid has valid column slots 0, 1, 2 (fractions 0.0, 0.5, 1.0)
         // and valid row slots 0, 1, 2, 3 (fractions 0.0, 0.333, 0.666, 1.0)
