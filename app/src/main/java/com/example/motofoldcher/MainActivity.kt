@@ -77,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -432,16 +433,27 @@ fun ExpressiveFoldableHome(
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag) {
+    LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag, settings.drawerOpenAnimation) {
         if (!isInteractiveDrawerDrag) {
             val target = if (isDrawerOpen) 1f else 0f
             if (kotlin.math.abs(drawerProgress.value - target) > 0.001f) {
+                val animSpec = when (settings.drawerOpenAnimation) {
+                    DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> spring<Float>(
+                        dampingRatio = if (isDrawerOpen) 0.72f else 0.82f,
+                        stiffness = if (isDrawerOpen) 340f else 400f,
+                    )
+                    DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
+                        dampingRatio = if (isDrawerOpen) 0.80f else 0.88f,
+                        stiffness = if (isDrawerOpen) 380f else 440f,
+                    )
+                    DrawerOpenAnimation.VERTICAL_SLIDE -> spring<Float>(
+                        dampingRatio = 0.94f,
+                        stiffness = 500f,
+                    )
+                }
                 drawerProgress.animateTo(
                     targetValue = target,
-                    animationSpec = spring(
-                        dampingRatio = if (isDrawerOpen) 0.86f else 0.92f,
-                        stiffness = if (isDrawerOpen) 420f else 480f,
-                    ),
+                    animationSpec = animSpec,
                 )
             }
         }
@@ -1472,6 +1484,7 @@ fun ExpressiveFoldableHome(
                                 isOverviewMode = false
                                 homeOptionsAnchor = null
                                 resizingWidgetId = null
+                                isInteractiveDrawerDrag = false
                                 isDrawerOpen = true
                                 change.consume()
                             }
@@ -1479,6 +1492,15 @@ fun ExpressiveFoldableHome(
                         }
 
                         if (isDrawerUpGesture) {
+                            if (!latestSettings.drawerEnableSwipeGlideAnimation) {
+                                isOverviewMode = false
+                                homeOptionsAnchor = null
+                                resizingWidgetId = null
+                                isInteractiveDrawerDrag = false
+                                isDrawerOpen = true
+                                change.consume()
+                                break
+                            }
                             trackingInteractiveDrawer = true
                             isInteractiveDrawerDrag = true
                             isOverviewMode = false
@@ -1504,7 +1526,10 @@ fun ExpressiveFoldableHome(
                                     homeOptionsAnchor = null
                                     resizingWidgetId = null
                                     when (latestSettings.swipeUpAction) {
-                                        SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> isDrawerOpen = true
+                                        SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> {
+                                            isInteractiveDrawerDrag = false
+                                            isDrawerOpen = true
+                                        }
                                         SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
                                         SwipeUpAction.APP_PAIR -> latestTriggerAppPair()
                                         SwipeUpAction.SETTINGS -> {
@@ -1518,7 +1543,10 @@ fun ExpressiveFoldableHome(
                                 when (latestSettings.swipeDownAction) {
                                     SwipeDownAction.NOTIFICATIONS -> expandNotificationShade(context)
                                     SwipeDownAction.QUICK_SETTINGS -> expandQuickSettingsPanel(context)
-                                    SwipeDownAction.SEARCH -> isDrawerOpen = true
+                                    SwipeDownAction.SEARCH -> {
+                                        isInteractiveDrawerDrag = false
+                                        isDrawerOpen = true
+                                    }
                                     SwipeDownAction.APP_PAIR -> latestTriggerAppPair()
                                     SwipeDownAction.SETTINGS -> {
                                         settingsOpenDestination = null
@@ -1601,14 +1629,16 @@ fun ExpressiveFoldableHome(
                     },
                 )
                 .graphicsLayer {
-                    val drawerDepthScale = if (settings.wallpaperDepthEffect) {
-                        1f - 0.035f * drawerProgress.value.coerceIn(0f, 1f)
-                    } else {
-                        1f
+                    val p = drawerProgress.value.coerceIn(0f, 1f)
+                    val baseDepthScale = when (settings.drawerOpenAnimation) {
+                        DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 1f - 0.14f * p
+                        DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.08f * p
+                        DrawerOpenAnimation.VERTICAL_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
                     }
-                    val s = minOf(depthScaleState.value, drawerDepthScale)
+                    val s = minOf(depthScaleState.value, baseDepthScale)
                     scaleX = s
                     scaleY = s
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
                 }
                 .systemBarsPadding()
                 .padding(horizontal = homeHorizontalPad, vertical = homeVerticalPad),
@@ -1936,12 +1966,37 @@ fun ExpressiveFoldableHome(
         // Interactive 1:1 Finger-Following App Drawer (pure GPU Draw-phase slide + fade)
         if (drawerProgress.value > 0.002f || isDrawerOpen || isInteractiveDrawerDrag) {
             val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
+            val p = drawerProgress.value.coerceIn(0f, 1f)
+
+            // One UI / M3 Dark Wallpaper Scrim behind App Drawer
+            val scrimMaxAlpha = when (settings.drawerOpenAnimation) {
+                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 0.45f
+                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 0.30f
+                DrawerOpenAnimation.VERTICAL_SLIDE -> 0f
+            }
+            if (scrimMaxAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = (scrimMaxAlpha * p).coerceIn(0f, 0.50f) }
+                        .background(Color.Black),
+                )
+            }
+
+            val drawerContentScale = when (settings.drawerOpenAnimation) {
+                DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE -> 0.92f + 0.08f * p
+                DrawerOpenAnimation.M3_EXPRESSIVE_SPRING -> 0.85f + 0.15f * p
+                DrawerOpenAnimation.VERTICAL_SLIDE -> 1f
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val p = drawerProgress.value.coerceIn(0f, 1f)
                         translationY = (1f - p) * size.height
+                        scaleX = drawerContentScale
+                        scaleY = drawerContentScale
+                        transformOrigin = TransformOrigin(0.5f, 1.0f)
                         alpha = (p * 4f).coerceIn(0f, 1f)
                     },
             ) {
