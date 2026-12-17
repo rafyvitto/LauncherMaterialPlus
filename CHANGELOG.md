@@ -2,6 +2,31 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.1] - 2026-12-17
+
+Introduces OneUI and Material 3 Expressive opening and closing animations across App Opening, Folder Opening, and App Drawers, along with dual-layer pre-launch Compose morphing, gesture slide toggles, taskbar drawer decoupling, and smooth return-to-home spring transitions.
+
+### New Features
+- **Samsung OneUI & Material 3 Expressive Animations (`FoldPreferences.kt`, `MainActivity.kt`, `LawnchairHomeComponents.kt`)**:
+  - Added **`OneUI Spring Zoom`** for App Opening (`AppOpenAnimation.ONE_UI_SPRING_ZOOM`): Icon spring scale-up out of the clicked 2D icon position with desktop depth zoom-out (`0.90x`) and dark wallpaper scrim.
+  - Added **`OneUI Icon Morph`** for Folder Opening (`FolderOpenAnimation.ONE_UI_MORPH_ICON`): 1:1 morph expansion directly out of the clicked folder icon's coordinates on the Home grid.
+  - Added **`OneUI Depth Slide`** for Launcher App Drawer (`DrawerOpenAnimation.ONE_UI_DEPTH_SLIDE`): Slide-up drawer sheet with desktop depth scale-down (`0.88x`) and dark translucent wallpaper scrim (`45%`).
+  - Added **`Lawnchair Gesture Zoom`** (`AppOpenAnimation.LAWNCHAIR_GESTURE_ZOOM`): AOSP Lawnchair Floating Surface & SystemUI `GestureNavContract` return-home transition.
+- **Dedicated Floating Taskbar App Drawer Settings (`FoldPreferences.kt`, `TaskbarOverlayHost.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Added **Floating taskbar app drawer animation** (`taskbarDrawerAnimation: DrawerOpenAnimation`), decoupling Taskbar App Drawer animation settings from the main launcher App Drawer.
+- **Swipe-Up Gesture Slide Animation Toggle (`FoldPreferences.kt`, `MainActivity.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Added **Swipe up gesture slide animation** toggle (`drawerEnableSwipeGlideAnimation`). When disabled, swiping up on Home immediately executes a clean animated reveal using the selected `drawerOpenAnimation` spring curve without locking into 1:1 finger dragging.
+
+### Improvements & Bug Fixes
+- **Dual-Layer Pathway 2 + Pathway 4 App Launch Engine (`MainActivity.kt`)**:
+  - Added an 80ms GPU pre-launch Compose morph frame buffer that scales down the desktop and expands the clicked icon before `startActivity` executes, guaranteeing 100% visible OneUI animations on Samsung Knox / One UI 6.1/7/8/9 devices and custom ROMs (OnePlus, Pixel, Xiaomi).
+  - Attached `intent.sourceBounds`, `com.samsung.android.extra.TASK_BOUNDS`, and `android.intent.extra.GESTURE_NAV_CONTRACT` intent extras for SystemUI gesture navigation return-home window morphing.
+  - Executed `overrideActivityTransition` before `startActivity` on Android 14+ (API 34+) and `overridePendingTransition` after `startActivity` on Android 10–13 (API < 34).
+- **Smooth Folder Closing Exit Transition (`LawnchairHomeComponents.kt`)**:
+  - Synchronized `fadeOut` and `scaleOut` spring physics (`stiffness = 380f`, `dampingRatio = 0.85f`) in `cardExit` for `FolderOpenAnimation.ONE_UI_MORPH_ICON`, eliminating premature opacity truncation when closing folders.
+- **Smooth Return-to-Home Spring Animation (`MainActivity.kt`)**:
+  - Added an elastic `homeReturnProgress` spring transition (`dampingRatio = 0.76f`, `stiffness = 380f`) on `homeReturnSignal` (`onResume` / `onNewIntent`). Desktop expands back from `0.92x` to `1.0x` while the dark wallpaper scrim fades out (`28%` -> `0%`), eliminating return-home visual jank.
+
 ## [v1.6.0] - 2026-12-16
 
 Introduces an embedded Icon Pack picker sub-page with live 4-icon sample previews, Google Feed overscroll gesture support, decluttered Home & Search Bar settings sub-menus, fixed Compose popup animation lifecycles, and guarded foldable controls.
