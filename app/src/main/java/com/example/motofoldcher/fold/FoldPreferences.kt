@@ -817,6 +817,7 @@ enum class AppOpenAnimation(
     val description: String,
 ) {
     ONE_UI_SPRING_ZOOM("one_ui_spring_zoom", "OneUI Spring Zoom", "Samsung OneUI icon spring scale-up with desktop depth scale & scrim"),
+    LAWNCHAIR_GESTURE_ZOOM("lawnchair_gesture_zoom", "Lawnchair Gesture Zoom", "AOSP Lawnchair Floating Surface & SystemUI GestureNavContract return-home transition"),
     SYSTEM_DEFAULT("system_default", "System default", "Use your device's native Android app opening transition"),
     ICON_ZOOM("icon_zoom", "Icon Zoom", "Clip-reveal zoom smoothly expanding from the tapped app icon"),
     SLIDE_UP("slide_up", "Slide Up", "App smoothly glides up from the bottom"),

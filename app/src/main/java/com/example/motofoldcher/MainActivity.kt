@@ -2329,7 +2329,7 @@ fun launchSingleApp(
     val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return
     val activity = context as? Activity ?: (hostView.context as? Activity)
 
-    val effectiveBounds: android.graphics.Rect? = if (sourceBounds != null) {
+    val effectiveBounds: android.graphics.Rect? = if (sourceBounds != null && sourceBounds.width > 0f && sourceBounds.height > 0f) {
         android.graphics.Rect(
             sourceBounds.left.toInt(),
             sourceBounds.top.toInt(),
@@ -2339,16 +2339,22 @@ fun launchSingleApp(
     } else if (hostView.width > 0 && hostView.height > 0) {
         val loc = IntArray(2)
         hostView.getLocationOnScreen(loc)
+        val centerX = loc[0] + hostView.width / 2
+        val centerY = loc[1] + hostView.height / 2
         android.graphics.Rect(
-            loc[0],
-            loc[1],
-            loc[0] + hostView.width,
-            loc[1] + hostView.height,
+            centerX - 48,
+            centerY - 48,
+            centerX + 48,
+            centerY + 48,
         )
     } else null
 
     if (effectiveBounds != null && effectiveBounds.width() > 0 && effectiveBounds.height() > 0) {
         intent.sourceBounds = effectiveBounds
+        val gncBundle = Bundle().apply {
+            putParcelable("android.intent.extra.GESTURE_NAV_BOUNDS", effectiveBounds)
+        }
+        intent.putExtra("android.intent.extra.GESTURE_NAV_CONTRACT", gncBundle)
     }
 
     val (enterAnimRes, exitAnimRes) = when (animation) {
@@ -2358,9 +2364,22 @@ fun launchSingleApp(
         else -> null to null
     }
 
+    // On Android 14+ (API 34+), overrideActivityTransition MUST be called BEFORE startActivity
+    if (activity != null && enterAnimRes != null && exitAnimRes != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                activity.overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    enterAnimRes,
+                    exitAnimRes,
+                )
+            }
+        }
+    }
+
     val optionsBundle = when (animation) {
         AppOpenAnimation.SYSTEM_DEFAULT -> null
-        AppOpenAnimation.ICON_ZOOM -> {
+        AppOpenAnimation.ONE_UI_SPRING_ZOOM, AppOpenAnimation.LAWNCHAIR_GESTURE_ZOOM, AppOpenAnimation.ICON_ZOOM -> {
             val startX = effectiveBounds?.left ?: (hostView.width / 2 - 48)
             val startY = effectiveBounds?.top ?: (hostView.height / 2 - 48)
             val startW = effectiveBounds?.width()?.coerceAtLeast(32) ?: 96
@@ -2393,16 +2412,9 @@ fun launchSingleApp(
         context.startActivity(intent)
     }
 
+    // On Android 10-13 (API < 34), overridePendingTransition is called AFTER startActivity
     if (activity != null && enterAnimRes != null && exitAnimRes != null) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            runCatching {
-                activity.overrideActivityTransition(
-                    Activity.OVERRIDE_TRANSITION_OPEN,
-                    enterAnimRes,
-                    exitAnimRes,
-                )
-            }
-        } else {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             runCatching {
                 @Suppress("DEPRECATION")
                 activity.overridePendingTransition(enterAnimRes, exitAnimRes)
