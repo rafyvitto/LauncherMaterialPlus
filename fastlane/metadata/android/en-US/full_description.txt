@@ -1,0 +1,9 @@
+MotoFoldcher is a modern, privacy-first Android launcher built natively with Jetpack Compose.
+
+Features:
+- Lawnchair 16-style customization and grid controls
+- Liquid Glass AGSL refraction shader and tilt-reactive specular lighting
+- Material 3 Expressive UI, motion physics, and wavy indicators
+- First-class foldable support for dual displays and book-fold postures
+- Complete offline local backups (.lawnchair format)
+- Zero trackers, zero analytics, and zero ads

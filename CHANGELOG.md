@@ -2,6 +2,16 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.4] - 2026-12-17
+
+Adds GPL-3.0 FOSS license compliance, Fastlane Android metadata structure, and IzzyOnDroid F-Droid repository inclusion readiness.
+
+### Compliance & Open Source
+- **GNU General Public License v3.0 (`LICENSE`)**:
+  - Added official GPL-3.0 open-source license file to root project repository for F-Droid and IzzyOnDroid repository compliance.
+- **Fastlane Metadata Structure (`fastlane/metadata/android/en-US/`)**:
+  - Added structured `title.txt`, `short_description.txt` ($\le$ 80 chars), and `full_description.txt` for automated F-Droid client index parsing.
+
 ## [v1.6.3] - 2026-12-17
 
 Introduces live vector shape previews in Icon Shape settings, smooth Material 3 Expressive spring dropdown expansion across all sub-menus, wallpaper storage access permission prompts, and decluttered gesture settings.
