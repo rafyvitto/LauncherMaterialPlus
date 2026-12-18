@@ -12,6 +12,7 @@ import android.widget.Toast
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
@@ -2877,6 +2878,37 @@ private fun DragEdgeIndicators(
 }
 
 @Composable
+fun ExpressivePageDot(
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color.White.copy(alpha = 0.38f),
+    activeWidthDp: Dp = 18.dp,
+    inactiveWidthDp: Dp = 6.dp,
+    dotHeightDp: Dp = 6.dp,
+) {
+    val widthDp by animateDpAsState(
+        targetValue = if (selected) activeWidthDp else inactiveWidthDp,
+        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        label = "M3EPageDotWidth",
+    )
+    val color by animateColorAsState(
+        targetValue = if (selected) activeColor else inactiveColor,
+        animationSpec = M3ExpressiveMotion.fastEffects(),
+        label = "M3EPageDotColor",
+    )
+
+    Box(
+        modifier = modifier
+            .padding(horizontal = 3.dp)
+            .height(dotHeightDp)
+            .width(widthDp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
+@Composable
 private fun PageDotsRow(
     pageCount: Int,
     activeIndex: Int,
@@ -2900,12 +2932,10 @@ private fun PageDotsRow(
                     modifier = Modifier.padding(horizontal = 2.dp).size(11.dp),
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .size(if (selected) 7.dp else 5.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) Color.White else Color.White.copy(alpha = 0.45f)),
+                ExpressivePageDot(
+                    selected = selected,
+                    activeColor = Color.White,
+                    inactiveColor = Color.White.copy(alpha = 0.45f),
                 )
             }
         }
@@ -4790,22 +4820,13 @@ fun HomeFolderPopupOverlay(
                                 if (isPaginated && pages.size > 1) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
                                         repeat(pages.size) { idx ->
-                                            val selected = idx == pagerState.currentPage
-                                            Box(
-                                                modifier = Modifier
-                                                    .height(6.dp)
-                                                    .width(if (selected) 18.dp else 6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) {
-                                                            contentColor
-                                                        } else {
-                                                            contentColor.copy(alpha = 0.35f)
-                                                        },
-                                                    ),
+                                            ExpressivePageDot(
+                                                selected = idx == pagerState.currentPage,
+                                                activeColor = contentColor,
+                                                inactiveColor = contentColor.copy(alpha = 0.35f),
                                             )
                                         }
                                     }

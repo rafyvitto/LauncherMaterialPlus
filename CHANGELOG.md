@@ -2,6 +2,26 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.5] - 2026-12-17
+
+Introduces Material 3 Expressive animated page indicator dots, frosted translucent search bar backdrop overlays across all screen modes, and horizontal-only paging for the "Two pages" foldable app drawer.
+
+### New Features & Enhancements
+- **Material 3 Expressive Animated Page Dots (`ExpressivePageDot`)**:
+  - Replaced static dot indicators across the launcher with spring-loaded M3E page indicators (`ExpressivePageDot`). Active page dots expand into an expressive pill shape (`18.dp` width) with M3E Fast Spatial spring motion and snappy zero-bounce color transitions.
+  - Applied across Home Workspace pages (`PageDotsRow`), paginated folder popups (`HomeFolderPopupOverlay`), and two-pages horizontal app drawer.
+- **Frosted Translucent Search Bar Overlay (`LawnchairAppDrawer.kt`, `TaskbarOverlayHost.kt`)**:
+  - Updated search bar backdrop in both the inner screen App Drawer and Floating Taskbar App Drawer with `material3FrostedBackdrop(enabled = true)` and `0.22f` tint alpha.
+  - As app icons scroll underneath the search pill, their shapes, colors, and labels remain **100% visibly frosted, blurred, and crystal clear behind the search bar**.
+- **Horizontal-Only Paging for "Two Pages" Foldable Drawer (`FoldPreferences.kt`, `LawnchairAppDrawer.kt`)**:
+  - Updated Foldable Screen Settings $\rightarrow$ Drawer layout: **"Two pages (Horizontal)"** (`FoldDrawerLayout.PAGES`).
+  - Set `userScrollEnabled = false` on inner page grids, guaranteeing 100% horizontal-only page swiping with zero vertical scrolling when typing or tapping search.
+
+### Bug Fixes
+- **Keyboard Inset & Taskbar Double-Padding Fix (`LawnchairAppDrawer.kt`, `TaskbarOverlayHost.kt`)**:
+  - Fixed `bottomOverlayClearanceDp` calculation (`98.dp + effectiveImePadding`) so app tiles scroll cleanly above the search pill when the software keyboard opens.
+  - Added `respectImePadding = false` when hosted in `TaskbarOverlayHost.kt` to eliminate double-counted keyboard insets.
+
 ## [v1.6.4] - 2026-12-17
 
 Adds GPL-3.0 FOSS license compliance, Fastlane Android metadata structure, and IzzyOnDroid F-Droid repository inclusion readiness.

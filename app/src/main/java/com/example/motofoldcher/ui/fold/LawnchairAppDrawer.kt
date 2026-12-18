@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
+import com.rafyvitto.MotoFoldcher.ui.fold.ExpressivePageDot
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
@@ -142,6 +143,7 @@ fun LawnchairAppDrawer(
     onInteractivePullDelta: ((Float) -> Unit)? = null,
     onInteractivePullRelease: ((Float) -> Unit)? = null,
     isFoldableDevice: Boolean = screenState.isDeviceFoldable,
+    respectImePadding: Boolean = true,
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -357,23 +359,19 @@ fun LawnchairAppDrawer(
         CircleShape
     }
     val searchPillBg = when {
-        !glassAvailable && (useDrawerLiquidGlass || useWidgetCardFrost) -> MaterialTheme.colorScheme.surfaceContainerHighest
-        useLiveHazeOnDrawer -> Color.Transparent
         settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
-            if (isDarkDrawerSurface) Color(0xFF202226).copy(alpha = 0.42f) else Color.White.copy(alpha = 0.38f)
-        spec.accentChrome -> accent.field
+            if (isDarkDrawerSurface) Color(0xFF202226).copy(alpha = 0.32f) else Color.White.copy(alpha = 0.38f)
+        spec.accentChrome -> accent.field.copy(alpha = 0.65f)
         spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+        else -> if (isDarkDrawerSurface) Color(0xFF1E222A).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.45f)
     }
     val searchIconTint = when {
-        useLiveHazeOnDrawer || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
-            if (isDarkDrawerSurface) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f) else MaterialTheme.colorScheme.primary
+        isDarkDrawerSurface -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
         spec.accentChrome -> accent.onField
         else -> MaterialTheme.colorScheme.primary
     }
     val searchTextTint = when {
-        useLiveHazeOnDrawer || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
-            if (isDarkDrawerSurface) Color.White else Color(0xFF141821)
+        isDarkDrawerSurface -> Color.White
         spec.accentChrome -> accent.onField
         else -> MaterialTheme.colorScheme.onSurface
     }
@@ -383,47 +381,22 @@ fun LawnchairAppDrawer(
             shape = searchPillShape,
             color = searchPillBg,
             contentColor = searchTextTint,
-            shadowElevation = if (!useLiveHazeOnDrawer && spec.shadows) 3.dp else 0.dp,
-            border = when {
-                useDrawerLiquidGlass && glassAvailable -> null
-                useLiveHazeOnDrawer -> BorderStroke(
-                    width = 0.9.dp,
-                    color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.45f),
-                )
-                spec.lite -> BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f),
-                )
-                else -> null
-            },
+            shadowElevation = if (spec.shadows) 2.dp else 0.dp,
+            border = BorderStroke(
+                width = 0.9.dp,
+                color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.55f),
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .clip(searchPillShape)
                 .material3FrostedBackdrop(
                     hazeState = drawerGridHazeState,
-                    enabled = useWidgetCardFrost && glassAvailable,
-                    blurStrength = (settings.glassBlurStrength * 0.72f).coerceIn(0.2f, 0.85f),
-                    tintColor = if (isDarkDrawerSurface) Color(0xFF222630) else Color.White,
+                    enabled = true,
+                    blurStrength = (settings.glassBlurStrength * 0.85f).coerceIn(0.2f, 0.95f),
+                    tintColor = if (isDarkDrawerSurface) Color(0xFF1E222A) else Color.White,
                     tintAlpha = 0.22f,
-                    noiseFactor = 0.06f,
-                )
-                .liquidGlassHazeBackdrop(
-                    hazeState = drawerGridHazeState,
-                    shape = searchPillShape,
-                    enabled = useDrawerLiquidGlass && glassAvailable,
-                    blurStrength = (settings.glassBlurStrength * 0.60f).coerceIn(0.2f, 0.8f),
-                    refractionStrength = settings.liquidRefractionStrength,
-                    specularStrength = settings.glassHighlightStrength,
-                    containerColor = if (isDarkDrawerSurface) Color(0xFF141C2B) else Color(0xFFF6F8FC),
-                    tintAlpha = 0.16f,
-                )
-                .liquidGlassLensRim(
-                    shape = searchPillShape,
-                    enabled = useDrawerLiquidGlass && glassAvailable,
-                    dark = isDarkDrawerSurface,
-                    specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
-                    dispersion = settings.liquidRefractionStrength,
+                    noiseFactor = 0.05f,
                 ),
         ) {
             Row(
@@ -546,9 +519,14 @@ fun LawnchairAppDrawer(
         ),
         label = "DrawerSearchImePadding",
     )
+    val effectiveImePadding = if (respectImePadding) animatedImePadding else 0.dp
 
-    val topOverlayClearanceDp = if (!isSearchAtBottom) 92.dp else 30.dp
-    val bottomOverlayClearanceDp = if (isSearchAtBottom) 88.dp + animatedImePadding else 20.dp + animatedImePadding
+    val topOverlayClearanceDp = if (!isSearchAtBottom) 92.dp + effectiveImePadding else 32.dp
+    val bottomOverlayClearanceDp = if (isSearchAtBottom) {
+        if (effectiveImePadding > 0.dp) 82.dp + effectiveImePadding else 98.dp
+    } else {
+        28.dp + effectiveImePadding
+    }
 
     val showSuggestionsRow = settings.drawerShowSuggestions && query.isBlank() && suggestionApps.isNotEmpty()
     val suggestionsBlock: @Composable () -> Unit = {
@@ -660,7 +638,7 @@ fun LawnchairAppDrawer(
                     .fillMaxSize()
                     .navigationBarsPadding(),
             ) {
-                if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES && query.isBlank()) {
+                if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES) {
                     val rowsPerPane = ((configuration.screenHeightDp - 190) / (effectiveIconSize + 44f))
                         .toInt()
                         .coerceIn(5, 7)
@@ -674,10 +652,7 @@ fun LawnchairAppDrawer(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(
-                                if (useLiveHazeOnDrawer) Modifier.hazeSource(state = drawerGridHazeState)
-                                else Modifier,
-                            )
+                            .hazeSource(state = drawerGridHazeState)
                             .padding(horizontal = drawerHorizontalPad),
                     ) {
                         HorizontalPager(
@@ -696,6 +671,8 @@ fun LawnchairAppDrawer(
                             )
 
                             Row(modifier = Modifier.fillMaxSize()) {
+                                val pagePaneTopClearanceDp = if (!isSearchAtBottom) 36.dp else 20.dp
+                                val pagePaneBottomClearanceDp = if (isSearchAtBottom) 42.dp + effectiveImePadding else 20.dp + effectiveImePadding
                                 DrawerScrollableGrid(
                                     apps = pages.getOrElse(leftIdx) { emptyList() },
                                     columns = effectiveColumns,
@@ -705,7 +682,8 @@ fun LawnchairAppDrawer(
                                     menuPkg = menuPkg,
                                     gridState = rememberLazyGridState(),
                                     haptics = haptics,
-                                    contentPadding = PaddingValues(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
+                                    userScrollEnabled = false,
+                                    contentPadding = PaddingValues(top = pagePaneTopClearanceDp, bottom = pagePaneBottomClearanceDp),
                                     headerContent = if (spreadIdx == 0 && showSuggestionsRow) suggestionsBlock else null,
                                     onAppClick = onAppClick,
                                     onOpenMenu = { pkg ->
@@ -731,7 +709,8 @@ fun LawnchairAppDrawer(
                                     menuPkg = menuPkg,
                                     gridState = rememberLazyGridState(),
                                     haptics = haptics,
-                                    contentPadding = PaddingValues(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
+                                    userScrollEnabled = false,
+                                    contentPadding = PaddingValues(top = pagePaneTopClearanceDp, bottom = pagePaneBottomClearanceDp),
                                     onAppClick = onAppClick,
                                     onOpenMenu = { pkg ->
                                         keyboard?.hide()
@@ -752,22 +731,19 @@ fun LawnchairAppDrawer(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = if (isSearchAtBottom) 74.dp + animatedImePadding else 10.dp),
+                                    .padding(bottom = if (isSearchAtBottom) 72.dp + animatedImePadding else 8.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 repeat(pairCount) { idx ->
                                     val selected = idx == pagerState.currentPage
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(horizontal = 4.dp)
-                                            .size(if (selected) 7.dp else 5.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (selected) MaterialTheme.colorScheme.primary
-                                                else sheetContentColor.copy(alpha = 0.35f),
-                                            )
-                                            .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
+                                    ExpressivePageDot(
+                                        selected = selected,
+                                        activeColor = MaterialTheme.colorScheme.primary,
+                                        inactiveColor = sheetContentColor.copy(alpha = 0.35f),
+                                        modifier = Modifier.clickable {
+                                            scope.launch { pagerState.animateScrollToPage(idx) }
+                                        },
                                     )
                                 }
                             }
@@ -777,10 +753,7 @@ fun LawnchairAppDrawer(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(
-                                if (useLiveHazeOnDrawer) Modifier.hazeSource(state = drawerGridHazeState)
-                                else Modifier,
-                            )
+                            .hazeSource(state = drawerGridHazeState)
                             .padding(horizontal = drawerHorizontalPad),
                     ) {
                         Row(modifier = Modifier.fillMaxSize()) {
@@ -902,7 +875,7 @@ fun LawnchairAppDrawer(
                                 start = drawerHorizontalPad,
                                 end = drawerHorizontalPad,
                                 top = 8.dp,
-                                bottom = 14.dp + animatedImePadding,
+                                bottom = 12.dp + animatedImePadding,
                             ),
                     ) {
                         searchPill()
@@ -931,12 +904,14 @@ private fun DrawerScrollableGrid(
     onToggleHomePin: ((String, Boolean) -> Unit)?,
     onHideApp: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
+    userScrollEnabled: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(vertical = 4.dp),
     headerContent: (@Composable () -> Unit)? = null,
 ) {
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
+        userScrollEnabled = userScrollEnabled,
         modifier = modifier,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp),

@@ -126,8 +126,8 @@ enum class FoldDrawerLayout(
     ),
     PAGES(
         key = "pages",
-        label = "Two pages",
-        description = "The grid you see stays in place. Apps continue onto the second half like a book.",
+        label = "Two pages (Horizontal)",
+        description = "Side-by-side dual pages with horizontal swipe paging across app grid pages.",
     ),
     BIG_ICONS(
         key = "big_icons",

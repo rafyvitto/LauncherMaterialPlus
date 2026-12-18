@@ -42,10 +42,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -127,7 +130,10 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalBlurredWallpaper
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberBlurredWallpaperSnapshot
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberFullDisplaySizePx
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
+import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1229,6 +1235,7 @@ private fun FloatingAppDrawerOverlay(
             settings.drawerSurfaceStyle == SurfaceStyleOption.LIQUID_GLASS
         val useFloatingDrawerFrosted = (spec.frosted && settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME) ||
             settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS
+        val isKeyboardOpen = androidx.compose.foundation.layout.WindowInsets.Companion.ime.asPaddingValues().calculateBottomPadding() > 0.dp
         Surface(
             shape = cardShape,
             color = if (useFloatingDrawerFrosted) cardBg.copy(alpha = (drawerAlpha * 0.24f).coerceIn(0.04f, 0.30f)) else cardBg,
@@ -1246,7 +1253,8 @@ private fun FloatingAppDrawerOverlay(
             modifier = Modifier
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(0.82f)
+                .heightIn(min = 320.dp)
+                .fillMaxHeight(if (isKeyboardOpen) 1.0f else 0.85f)
                 .clip(cardShape)
                 .frostedWallpaperBackdrop(
                     shape = cardShape,
@@ -1275,32 +1283,13 @@ private fun FloatingAppDrawerOverlay(
                     onClick = {},
                 ),
         ) {
+            val taskbarHazeState = rememberHazeState()
             CompositionLocalProvider(LocalContentColor provides drawerContentColor) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "All Apps",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = drawerContentColor,
-                        )
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close app drawer",
-                                tint = drawerMutedColor,
-                            )
-                        }
-                    }
-
                     val searchBar: @Composable () -> Unit = {
                         OutlinedTextField(
                             value = query,
@@ -1325,22 +1314,28 @@ private fun FloatingAppDrawerOverlay(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 4.dp)
+                                .material3FrostedBackdrop(
+                                    hazeState = taskbarHazeState,
+                                    enabled = true,
+                                    blurStrength = 0.85f,
+                                    tintColor = if (isLightDrawerSurface) Color.White else Color(0xFF1E222A),
+                                    tintAlpha = 0.22f,
+                                ),
                         )
-                    }
-
-                    if (!settings.drawerSearchAtBottom) {
-                        searchBar()
                     }
 
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(columns),
-                        contentPadding = PaddingValues(vertical = 8.dp),
+                        contentPadding = PaddingValues(
+                            top = if (!settings.drawerSearchAtBottom) 100.dp else 44.dp,
+                            bottom = if (settings.drawerSearchAtBottom) 92.dp else 16.dp,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxSize()
+                            .hazeSource(state = taskbarHazeState),
                     ) {
                         items(
                             items = filteredApps,
@@ -1362,7 +1357,37 @@ private fun FloatingAppDrawerOverlay(
                         }
                     }
 
-                    if (settings.drawerSearchAtBottom) {
+                    // Floating Header Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "All Apps",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = drawerContentColor,
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close app drawer",
+                                tint = drawerMutedColor,
+                            )
+                        }
+                    }
+
+                    // Floating Frosted Search Bar
+                    val searchAlign = if (settings.drawerSearchAtBottom) Alignment.BottomCenter else Alignment.TopCenter
+                    Box(
+                        modifier = Modifier
+                            .align(searchAlign)
+                            .fillMaxWidth()
+                            .padding(top = if (!settings.drawerSearchAtBottom) 36.dp else 0.dp),
+                    ) {
                         searchBar()
                     }
                 }
