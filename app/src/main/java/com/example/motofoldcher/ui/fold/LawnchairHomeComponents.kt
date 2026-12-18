@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
+import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -74,6 +76,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CenterFocusWeak
@@ -111,6 +114,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -144,6 +148,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
+import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -803,6 +808,7 @@ fun LawnchairHomeOptionsPopup(
     onOpenWallpaper: () -> Unit,
     onOpenWidgets: () -> Unit,
     onOpenSettings: () -> Unit,
+    onEditHomeScreen: () -> Unit = {},
     onOpenAppDrawer: () -> Unit = {},
     onToggleLockLayout: () -> Unit = {},
     onOpenFoldableSettings: () -> Unit = {},
@@ -938,6 +944,7 @@ fun LawnchairHomeOptionsPopup(
                         ),
                 ) {
                     val popupItems = buildList {
+                        if (settings.popupShowEditHomeScreen) add(Triple(Icons.Outlined.Home, "Edit home screen", onEditHomeScreen))
                         if (settings.popupShowWallpaper) add(Triple(Icons.Outlined.Palette, "Wallpaper & style", onOpenWallpaper))
                         if (settings.popupShowWidgets) add(Triple(Icons.Outlined.Widgets, "Widgets", onOpenWidgets))
                         if (settings.popupShowAppDrawer) add(Triple(Icons.Outlined.Apps, "App drawer", onOpenAppDrawer))
@@ -1071,6 +1078,7 @@ fun LawnchairWorkspace(
     onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit = { id, _, _, h, _, _ -> onResizeWidget(id, h) },
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     val spec = LocalThemeSpec.current
@@ -1291,7 +1299,8 @@ fun LawnchairWorkspace(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
-                        pageSpacing = 14.dp,
+                        pageSpacing = if (isOverviewMode) 16.dp else 14.dp,
+                        contentPadding = if (isOverviewMode) PaddingValues(horizontal = 38.dp, vertical = 10.dp) else PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { clip = false }
@@ -1413,6 +1422,49 @@ fun LawnchairWorkspace(
                                     onFinishResizeWidget = onFinishResizeWidget,
                                     onResizeWidgetGrid = onResizeWidgetGrid,
                                 )
+                            }
+                            if (isOverviewMode && pageIndex < coverPages.size) {
+                                val isDefaultPage = pageIndex == settings.defaultHomePageIndex
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isDefaultPage) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.Black.copy(alpha = 0.55f)
+                                    },
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 10.dp)
+                                        .clickable {
+                                            scope.launch {
+                                                context.updateLauncherSettings(
+                                                    current = settings,
+                                                    transform = { it.copy(defaultHomePageIndex = pageIndex) },
+                                                )
+                                            }
+                                            Toast.makeText(context, "Page ${pageIndex + 1} set as main Home screen", Toast.LENGTH_SHORT).show()
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isDefaultPage) Icons.Filled.Home else Icons.Outlined.Home,
+                                            contentDescription = "Set default home page",
+                                            tint = if (isDefaultPage) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Text(
+                                            text = if (isDefaultPage) "Main Home" else "Set as Main",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isDefaultPage) MaterialTheme.colorScheme.onPrimary else Color.White,
+                                        )
+                                    }
+                                }
                             }
                         }
                         }

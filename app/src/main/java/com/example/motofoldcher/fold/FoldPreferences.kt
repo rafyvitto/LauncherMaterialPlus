@@ -701,6 +701,8 @@ object PrefKeys {
     val POPUP_SHOW_APP_DRAWER = booleanPreferencesKey("lc_popup_app_drawer")
     val POPUP_SHOW_LOCK_LAYOUT = booleanPreferencesKey("lc_popup_lock_layout")
     val POPUP_SHOW_FOLDABLE = booleanPreferencesKey("lc_popup_foldable")
+    val POPUP_SHOW_EDIT_HOME = booleanPreferencesKey("lc_popup_edit_home")
+    val DEFAULT_HOME_PAGE_INDEX = intPreferencesKey("lc_default_home_page_index")
 
     val WIDGET_CORNER_RADIUS_DP = floatPreferencesKey("lc_widget_corner_radius")
     val WIDGET_PADDING_DP = floatPreferencesKey("lc_widget_padding")
@@ -947,6 +949,8 @@ data class LauncherSettings(
     val popupShowAppDrawer: Boolean = false,
     val popupShowLockLayout: Boolean = false,
     val popupShowFoldableSettings: Boolean = false,
+    val popupShowEditHomeScreen: Boolean = true,
+    val defaultHomePageIndex: Int = 0,
     val widgetCornerRadiusDp: Float = 22f,
     val widgetPaddingDp: Float = 6f,
     val widgetSpacingDp: Float = 10f,
@@ -1341,6 +1345,8 @@ private fun parseLauncherSettings(
             popupShowAppDrawer = prefs[PrefKeys.POPUP_SHOW_APP_DRAWER] ?: false,
             popupShowLockLayout = prefs[PrefKeys.POPUP_SHOW_LOCK_LAYOUT] ?: false,
             popupShowFoldableSettings = prefs[PrefKeys.POPUP_SHOW_FOLDABLE] ?: false,
+            popupShowEditHomeScreen = prefs[PrefKeys.POPUP_SHOW_EDIT_HOME] ?: true,
+            defaultHomePageIndex = (prefs[PrefKeys.DEFAULT_HOME_PAGE_INDEX] ?: 0).coerceAtLeast(0),
             widgetCornerRadiusDp = (prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] ?: 22f).coerceIn(0f, 32f),
             widgetPaddingDp = (prefs[PrefKeys.WIDGET_PADDING_DP] ?: 6f).coerceIn(0f, 20f),
             widgetSpacingDp = (prefs[PrefKeys.WIDGET_SPACING_DP] ?: 10f).coerceIn(0f, 28f),
@@ -1470,6 +1476,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.POPUP_SHOW_APP_DRAWER] = updated.popupShowAppDrawer
         prefs[PrefKeys.POPUP_SHOW_LOCK_LAYOUT] = updated.popupShowLockLayout
         prefs[PrefKeys.POPUP_SHOW_FOLDABLE] = updated.popupShowFoldableSettings
+        prefs[PrefKeys.POPUP_SHOW_EDIT_HOME] = updated.popupShowEditHomeScreen
+        prefs[PrefKeys.DEFAULT_HOME_PAGE_INDEX] = updated.defaultHomePageIndex.coerceAtLeast(0)
         prefs[PrefKeys.WIDGET_CORNER_RADIUS_DP] = updated.widgetCornerRadiusDp
         prefs[PrefKeys.WIDGET_PADDING_DP] = updated.widgetPaddingDp
         prefs[PrefKeys.WIDGET_SPACING_DP] = updated.widgetSpacingDp

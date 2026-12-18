@@ -253,6 +253,8 @@ object LauncherBackupManager {
         put("popupShowAppDrawer", settings.popupShowAppDrawer)
         put("popupShowLockLayout", settings.popupShowLockLayout)
         put("popupShowFoldableSettings", settings.popupShowFoldableSettings)
+        put("popupShowEditHomeScreen", settings.popupShowEditHomeScreen)
+        put("defaultHomePageIndex", settings.defaultHomePageIndex)
         put("widgetCornerRadiusDp", settings.widgetCornerRadiusDp.toDouble())
         put("widgetPaddingDp", settings.widgetPaddingDp.toDouble())
         put("widgetSpacingDp", settings.widgetSpacingDp.toDouble())
@@ -332,6 +334,8 @@ object LauncherBackupManager {
         popupShowAppDrawer = json.optBoolean("popupShowAppDrawer", base.popupShowAppDrawer),
         popupShowLockLayout = json.optBoolean("popupShowLockLayout", base.popupShowLockLayout),
         popupShowFoldableSettings = json.optBoolean("popupShowFoldableSettings", base.popupShowFoldableSettings),
+        popupShowEditHomeScreen = json.optBoolean("popupShowEditHomeScreen", base.popupShowEditHomeScreen),
+        defaultHomePageIndex = json.optInt("defaultHomePageIndex", base.defaultHomePageIndex).coerceAtLeast(0),
         widgetCornerRadiusDp = json.optDouble("widgetCornerRadiusDp", base.widgetCornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 32f),
         widgetPaddingDp = json.optDouble("widgetPaddingDp", base.widgetPaddingDp.toDouble()).toFloat().coerceIn(0f, 20f),
         widgetSpacingDp = json.optDouble("widgetSpacingDp", base.widgetSpacingDp.toDouble()).toFloat().coerceIn(0f, 28f),

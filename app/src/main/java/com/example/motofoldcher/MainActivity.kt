@@ -1246,8 +1246,12 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
     val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
-    val isHomeHazeConsumerActive = drawerProgress.value > 0.002f ||
-        isDrawerOpen ||
+    val isDrawerBlurActive = when (settings.drawerTransitionAnimation) {
+        DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> drawerProgress.value >= 0.45f
+        else -> drawerProgress.value > 0.05f
+    }
+    val isHomeHazeConsumerActive = isDrawerBlurActive ||
+        (isDrawerOpen && settings.drawerTransitionAnimation != DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM) ||
         isInteractiveDrawerDrag ||
         homeOptionsAnchor != null ||
         openFolderId != null ||
@@ -1674,8 +1678,8 @@ fun ExpressiveFoldableHome(
                 .graphicsLayer {
                     val p = drawerProgress.value.coerceIn(0f, 1f)
                     val baseDepthScale = when (settings.drawerTransitionAnimation) {
-                        DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 1f - 0.10f * p
-                        DrawerTransitionAnimation.ONE_UI_SLIDE -> 1f - 0.14f * p
+                        DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 1f - 0.12f * p
+                        DrawerTransitionAnimation.ONE_UI_SLIDE -> 1f - 0.16f * p
                         DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.08f * p
                         DrawerTransitionAnimation.CLASSIC_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
                     }
@@ -1684,7 +1688,7 @@ fun ExpressiveFoldableHome(
                     val s = minOf(depthScaleState.value, baseDepthScale, launchScale, returnScale)
                     scaleX = s
                     scaleY = s
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                    transformOrigin = TransformOrigin(0.5f, 0.45f)
                 }
                 .systemBarsPadding()
                 .padding(horizontal = homeHorizontalPad, vertical = homeVerticalPad),
@@ -1961,6 +1965,10 @@ fun ExpressiveFoldableHome(
         LawnchairHomeOptionsPopup(
             anchorInRoot = homeOptionsAnchor,
             settings = settings,
+            onEditHomeScreen = {
+                homeOptionsAnchor = null
+                isOverviewMode = true
+            },
             onOpenWallpaper = {
                 homeOptionsAnchor = null
                 val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper & style")
@@ -2037,8 +2045,8 @@ fun ExpressiveFoldableHome(
             }
 
             val drawerContentScale = when (settings.drawerTransitionAnimation) {
-                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.94f + 0.06f * p
-                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.92f + 0.08f * p
+                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.90f + 0.10f * p
+                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.88f + 0.12f * p
                 DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 0.85f + 0.15f * p
                 DrawerTransitionAnimation.CLASSIC_SLIDE -> 1f
             }
