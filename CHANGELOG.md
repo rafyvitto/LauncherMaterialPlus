@@ -2,6 +2,29 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.3] - 2026-12-17
+
+Introduces live vector shape previews in Icon Shape settings, smooth Material 3 Expressive spring dropdown expansion across all sub-menus, wallpaper storage access permission prompts, and decluttered gesture settings.
+
+### New Features & Enhancements
+- **Live Vector Icon Shape Previews in Sub-Menu (`LawnchairSettingsScreen.kt`)**:
+  - Refactored **Icon shape** into a compact `SubMenuOptionRow` + `OptionSelectorCard` control (matching commit `5f3bc2a`).
+  - Added live vector shape previews (`IconShapePreview`) next to each option label (Circle, Squircle, Rounded Square, Clover, Cookie, Pill, Gem, System Default).
+- **Smooth Material 3 Expressive Sub-Menu Dropdown Animations (`LawnchairSettingsScreen.kt`)**:
+  - Wrapped all option selector cards in M3E spring `AnimatedVisibility` dropdown expansion (`expandVertically(M3ExpressiveMotion.defaultSpatial()) + scaleIn(0.94f)`), giving every sub-menu option a silky smooth spring expansion and collapse.
+- **Storage & Media Permission Prompt for Wallpaper Backup (`AndroidManifest.xml`, `BackupRestoreScreen.kt`)**:
+  - Added `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE`, and `MANAGE_EXTERNAL_STORAGE` permissions.
+  - Added a dedicated Material 3 Expressive prompt card in **Settings $\rightarrow$ Backup & Restore** (*"Storage access needed for wallpaper"*) with a **Grant** action button to enable capturing system wallpapers.
+- **Material 3 Expressive Opportunities Implemented (`LawnchairSettingsScreen.kt`, `BackupRestoreScreen.kt`, `M3ExpressiveComponents.kt`)**:
+  - **Opportunity 2**: Integrated `LinearWavyProgressIndicator` during backup/restore operations.
+  - **Opportunity 3**: Added interactive corner radius morphing (`24.dp` -> `12.dp`/`14.dp`) on button press states.
+  - **Opportunity 5**: Added uppercase monospace eyebrow tags (`THEME · LIQUID GLASS & FROSTED`, `HOME · DOCK & QSB`, `BACKUP · SYSTEM & WALLPAPER`) above settings category cards.
+  - **Opportunity 6**: Replaced line dividers inside settings cards with divider-free tonal containers (`surfaceContainerLow` / `surfaceContainerHigh`) and `2dp` gaps (`SETTINGS_CARD_GAP_DP`).
+
+### Cleanup
+- **Decluttered Gestures Settings (`LawnchairSettingsScreen.kt`)**:
+  - Removed redundant `Swipe down on home screen` (`swipeDownAction`) and `Home button on home screen` (`homeButtonAction`) option rows.
+
 ## [v1.6.2] - 2026-12-17
 
 Introduces a revamped Desktop Overview Mode with screen-aware page sizing, compact cover screen page manager cards with Home icon badges, top sheet clearance for Supernova App Drawer depth transitions, and restored Liquid Glass tilt-reactive sensor lighting.

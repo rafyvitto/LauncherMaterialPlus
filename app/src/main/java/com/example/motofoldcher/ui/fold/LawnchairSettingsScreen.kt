@@ -7,10 +7,15 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -89,6 +94,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveConnectedButtonGroup
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveHeroBadge
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSegmentedColumn
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSegmentedRow
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveShapeMath
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSlider as Slider
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSwitch as Switch
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
@@ -106,12 +112,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1137,12 +1146,46 @@ private fun ThemeDesignSettingsContent(
         }
 
         HorizontalDivider()
-        Text("Icon shape & size", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        IconShapeOption.entries.forEach { shape ->
-            RadioOptionRow(
-                label = shape.label,
-                selected = settings.iconShape == shape,
-                onClick = { onUpdate { it.copy(iconShape = shape) } },
+        var showIconShapePicker by remember { mutableStateOf(false) }
+        SubMenuOptionRow(
+            title = "Icon shape",
+            subtitle = "Corner geometry applied to app icons & folders",
+            currentValueLabel = settings.iconShape.label,
+            onClick = { showIconShapePicker = !showIconShapePicker },
+        )
+        AnimatedVisibility(
+            visible = showIconShapePicker,
+            enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                expandVertically(
+                    animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                    expandFrom = Alignment.Top,
+                ) +
+                scaleIn(
+                    initialScale = 0.94f,
+                    transformOrigin = TransformOrigin(0.5f, 0f),
+                    animationSpec = M3ExpressiveMotion.fastSpatial(),
+                ),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                shrinkVertically(
+                    animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    shrinkTowards = Alignment.Top,
+                ) +
+                scaleOut(
+                    targetScale = 0.94f,
+                    transformOrigin = TransformOrigin(0.5f, 0f),
+                    animationSpec = M3ExpressiveMotion.fastSpatial(),
+                ),
+        ) {
+            OptionSelectorCard(
+                title = "Icon shape",
+                subtitle = "Select mask silhouette for app icons",
+                options = IconShapeOption.entries,
+                selectedOption = settings.iconShape,
+                getLabel = { it.label },
+                getDescription = { "" },
+                onSelect = { shape -> onUpdate { it.copy(iconShape = shape) } },
+                onDismiss = { showIconShapePicker = false },
+                getLeadingIcon = { shape -> IconShapePreview(shapeOption = shape) },
             )
         }
 
@@ -1248,6 +1291,29 @@ private fun SubMenuOptionRow(
 }
 
 @Composable
+private fun IconShapePreview(
+    shapeOption: IconShapeOption,
+    modifier: Modifier = Modifier,
+) {
+    val composeShape: Shape = when (shapeOption) {
+        IconShapeOption.CIRCLE -> CircleShape
+        IconShapeOption.SQUIRCLE -> RoundedCornerShape(32)
+        IconShapeOption.ROUNDED_SQUARE -> RoundedCornerShape(22)
+        IconShapeOption.CLOVER -> M3ExpressivePolygons.Clover4Leaf
+        IconShapeOption.COOKIE -> M3ExpressivePolygons.Cookie9Sided
+        IconShapeOption.GEM -> M3ExpressivePolygons.Gem
+        IconShapeOption.PILL -> RoundedCornerShape(50)
+        IconShapeOption.SYSTEM -> RoundedCornerShape(28)
+    }
+
+    Surface(
+        shape = composeShape,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.size(28.dp),
+    ) {}
+}
+
+@Composable
 private fun <T> OptionSelectorCard(
     title: String,
     subtitle: String,
@@ -1257,6 +1323,7 @@ private fun <T> OptionSelectorCard(
     getDescription: (T) -> String,
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
+    getLeadingIcon: (@Composable (T) -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -1316,7 +1383,11 @@ private fun <T> OptionSelectorCard(
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        if (getLeadingIcon != null) {
+                            getLeadingIcon(option)
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             if (desc.isNotBlank()) {
@@ -1461,7 +1532,29 @@ private fun HomeScreenSettingsContent(
                     currentValueLabel = settings.searchBarLook.label,
                     onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_LOOK) null else HomeSubMenu.SEARCH_LOOK },
                 )
-                if (activeSubMenu == HomeSubMenu.SEARCH_LOOK) {
+                AnimatedVisibility(
+                    visible = activeSubMenu == HomeSubMenu.SEARCH_LOOK,
+                    enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                        expandVertically(
+                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                            expandFrom = Alignment.Top,
+                        ) +
+                        scaleIn(
+                            initialScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                    exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                        shrinkVertically(
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                            shrinkTowards = Alignment.Top,
+                        ) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                ) {
                     OptionSelectorCard(
                         title = "Google Search widget look",
                         subtitle = "Select search bar pill style",
@@ -1493,7 +1586,29 @@ private fun HomeScreenSettingsContent(
                     currentValueLabel = settings.searchBarProvider.label,
                     onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_PROVIDER) null else HomeSubMenu.SEARCH_PROVIDER },
                 )
-                if (activeSubMenu == HomeSubMenu.SEARCH_PROVIDER) {
+                AnimatedVisibility(
+                    visible = activeSubMenu == HomeSubMenu.SEARCH_PROVIDER,
+                    enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                        expandVertically(
+                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                            expandFrom = Alignment.Top,
+                        ) +
+                        scaleIn(
+                            initialScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                    exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                        shrinkVertically(
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                            shrinkTowards = Alignment.Top,
+                        ) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                ) {
                     OptionSelectorCard(
                         title = "Search provider",
                         subtitle = "Choose search provider",
@@ -1512,7 +1627,29 @@ private fun HomeScreenSettingsContent(
                     currentValueLabel = settings.searchBarPlacement.label,
                     onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_POSITION) null else HomeSubMenu.SEARCH_POSITION },
                 )
-                if (activeSubMenu == HomeSubMenu.SEARCH_POSITION) {
+                AnimatedVisibility(
+                    visible = activeSubMenu == HomeSubMenu.SEARCH_POSITION,
+                    enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                        expandVertically(
+                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                            expandFrom = Alignment.Top,
+                        ) +
+                        scaleIn(
+                            initialScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                    exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                        shrinkVertically(
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                            shrinkTowards = Alignment.Top,
+                        ) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                ) {
                     OptionSelectorCard(
                         title = "Search bar position",
                         subtitle = "Choose search bar placement",
@@ -1543,7 +1680,29 @@ private fun HomeScreenSettingsContent(
                     currentValueLabel = settings.searchBarCornerStyle.label,
                     onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SEARCH_STYLE) null else HomeSubMenu.SEARCH_STYLE },
                 )
-                if (activeSubMenu == HomeSubMenu.SEARCH_STYLE) {
+                AnimatedVisibility(
+                    visible = activeSubMenu == HomeSubMenu.SEARCH_STYLE,
+                    enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                        expandVertically(
+                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                            expandFrom = Alignment.Top,
+                        ) +
+                        scaleIn(
+                            initialScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                    exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                        shrinkVertically(
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                            shrinkTowards = Alignment.Top,
+                        ) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            transformOrigin = TransformOrigin(0.5f, 0f),
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ),
+                ) {
                     OptionSelectorCard(
                         title = "Search bar shape & surface",
                         subtitle = "Select corner shape",
@@ -1601,7 +1760,29 @@ private fun HomeScreenSettingsContent(
                 currentValueLabel = settings.homeSwipeAnimation.label,
                 onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM) null else HomeSubMenu.PAGE_SWIPE_ANIM },
             )
-            if (activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM) {
+            AnimatedVisibility(
+                visible = activeSubMenu == HomeSubMenu.PAGE_SWIPE_ANIM,
+                enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                    expandVertically(
+                        animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    scaleIn(
+                        initialScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+                exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                    shrinkVertically(
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    scaleOut(
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+            ) {
                 OptionSelectorCard(
                     title = "Page swipe animation",
                     subtitle = "Select page scroll transition effect",
@@ -1620,7 +1801,29 @@ private fun HomeScreenSettingsContent(
                 currentValueLabel = settings.appOpenAnimation.label,
                 onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.APP_OPEN_ANIM) null else HomeSubMenu.APP_OPEN_ANIM },
             )
-            if (activeSubMenu == HomeSubMenu.APP_OPEN_ANIM) {
+            AnimatedVisibility(
+                visible = activeSubMenu == HomeSubMenu.APP_OPEN_ANIM,
+                enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                    expandVertically(
+                        animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    scaleIn(
+                        initialScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+                exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                    shrinkVertically(
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    scaleOut(
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+            ) {
                 OptionSelectorCard(
                     title = "App opening animation",
                     subtitle = "Select app launch animation",
@@ -1706,7 +1909,29 @@ private fun HomeScreenSettingsContent(
                 currentValueLabel = settings.popupMenuAnimation.label,
                 onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.POPUP_ANIM) null else HomeSubMenu.POPUP_ANIM },
             )
-            if (activeSubMenu == HomeSubMenu.POPUP_ANIM) {
+            AnimatedVisibility(
+                visible = activeSubMenu == HomeSubMenu.POPUP_ANIM,
+                enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                    expandVertically(
+                        animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    scaleIn(
+                        initialScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+                exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                    shrinkVertically(
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    scaleOut(
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+            ) {
                 OptionSelectorCard(
                     title = "Long-press popup menu animation",
                     subtitle = "Select popup opening animation",
@@ -1727,7 +1952,29 @@ private fun HomeScreenSettingsContent(
                 currentValueLabel = settings.folderPopupMode.label,
                 onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.FOLDER_MODE) null else HomeSubMenu.FOLDER_MODE },
             )
-            if (activeSubMenu == HomeSubMenu.FOLDER_MODE) {
+            AnimatedVisibility(
+                visible = activeSubMenu == HomeSubMenu.FOLDER_MODE,
+                enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                    expandVertically(
+                        animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    scaleIn(
+                        initialScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+                exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                    shrinkVertically(
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    scaleOut(
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+            ) {
                 OptionSelectorCard(
                     title = "Folder popup display mode",
                     subtitle = "Select folder layout mode",
@@ -1746,7 +1993,29 @@ private fun HomeScreenSettingsContent(
                 currentValueLabel = settings.folderOpenAnimation.label,
                 onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM) null else HomeSubMenu.FOLDER_OPEN_ANIM },
             )
-            if (activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM) {
+            AnimatedVisibility(
+                visible = activeSubMenu == HomeSubMenu.FOLDER_OPEN_ANIM,
+                enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                    expandVertically(
+                        animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                        expandFrom = Alignment.Top,
+                    ) +
+                    scaleIn(
+                        initialScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+                exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                    shrinkVertically(
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        shrinkTowards = Alignment.Top,
+                    ) +
+                    scaleOut(
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(0.5f, 0f),
+                        animationSpec = M3ExpressiveMotion.fastSpatial(),
+                    ),
+            ) {
                 OptionSelectorCard(
                     title = "Folder opening animation",
                     subtitle = "Select folder open transition effect",
@@ -2052,18 +2321,6 @@ private fun GesturesAndAppPairContent(
             }
 
         HorizontalDivider()
-        Text("Swipe down on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwipeDownAction.entries
-            .filter { isFoldableDevice || it != SwipeDownAction.APP_PAIR }
-            .forEach { action ->
-                RadioOptionRow(
-                    label = action.label,
-                    selected = settings.swipeDownAction == action,
-                    onClick = { onUpdate { it.copy(swipeDownAction = action) } },
-                )
-            }
-
-        HorizontalDivider()
         Text("Double tap on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         DoubleTapAction.entries
             .filter { isFoldableDevice || it != DoubleTapAction.APP_PAIR }
@@ -2074,16 +2331,6 @@ private fun GesturesAndAppPairContent(
                     onClick = { onUpdate { it.copy(doubleTapAction = action) } },
                 )
             }
-
-        HorizontalDivider()
-        Text("Home button on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        HomeButtonAction.entries.forEach { action ->
-            RadioOptionRow(
-                label = action.label,
-                selected = settings.homeButtonAction == action,
-                onClick = { onUpdate { it.copy(homeButtonAction = action) } },
-            )
-        }
 
         if (isFoldableDevice) {
             HorizontalDivider()
@@ -3122,20 +3369,30 @@ private fun TaskbarPermissionCard(
 @Composable
 private fun SettingsCategoryCard(
     title: String? = null,
+    eyebrow: String? = null,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(ExpressiveShapeMath.SETTINGS_CARD_GAP_DP.dp),
         ) {
+            if (!eyebrow.isNullOrBlank()) {
+                Text(
+                    text = eyebrow.uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    letterSpacing = 1.2.sp,
+                )
+            }
             if (title != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
