@@ -42,6 +42,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -796,6 +798,72 @@ fun LawnchairOverviewActions(
     }
 }
 
+@Composable
+fun OverviewPageManagerRow(
+    pageCount: Int,
+    activePageIndex: Int,
+    defaultHomePageIndex: Int,
+    onSelectPage: (Int) -> Unit,
+    onSetDefaultPage: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(pageCount) { idx ->
+            val isSelected = idx == activePageIndex
+            val isDefault = idx == defaultHomePageIndex
+            val shape = RoundedCornerShape(14.dp)
+
+            Surface(
+                shape = shape,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    Color.Black.copy(alpha = 0.50f)
+                },
+                border = BorderStroke(
+                    width = if (isSelected) 1.5.dp else 1.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.28f),
+                ),
+                modifier = Modifier
+                    .clip(shape)
+                    .clickable { onSelectPage(idx) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Page ${idx + 1}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White,
+                    )
+
+                    IconButton(
+                        onClick = { onSetDefaultPage(idx) },
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isDefault) Icons.Filled.Home else Icons.Outlined.Home,
+                            contentDescription = "Set default home page",
+                            tint = if (isDefault) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * Lawnchair 16-dev / Launcher3 `OptionsPopupView`:
  * Floating Material 3 Expressive popup anchored directly at the long-pressed empty spot on Home
@@ -1089,12 +1157,13 @@ fun LawnchairWorkspace(
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
     // Pure GPU Draw-phase zoom-out (never animates HorizontalPager.contentPadding, eliminating
     // per-frame widget re-layout / half-width squishing when dropping an icon, folder, or widget!)
+    val overviewScaleTarget = when {
+        isOverviewMode -> if (!screenState.isLargeScreen && screenState.screenWidthDp < 400) 0.90f else 0.85f
+        isDragging -> 0.87f
+        else -> 1f
+    }
     val overviewScaleState = animateFloatAsState(
-        targetValue = when {
-            isOverviewMode -> 0.85f
-            isDragging -> 0.87f
-            else -> 1f
-        },
+        targetValue = overviewScaleTarget,
         animationSpec = spring(stiffness = bounceStiffness, dampingRatio = 0.84f),
         label = "OverviewScale",
     )
@@ -1295,12 +1364,13 @@ fun LawnchairWorkspace(
 
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
+                    val coverOverviewPadding = if (screenState.screenWidthDp < 400) 20.dp else 32.dp
                     HorizontalPager(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
-                        pageSpacing = if (isOverviewMode) 16.dp else 14.dp,
-                        contentPadding = if (isOverviewMode) PaddingValues(horizontal = 38.dp, vertical = 10.dp) else PaddingValues(0.dp),
+                        pageSpacing = if (isOverviewMode) 12.dp else 14.dp,
+                        contentPadding = if (isOverviewMode) PaddingValues(horizontal = coverOverviewPadding, vertical = 6.dp) else PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { clip = false }
@@ -1422,49 +1492,6 @@ fun LawnchairWorkspace(
                                     onFinishResizeWidget = onFinishResizeWidget,
                                     onResizeWidgetGrid = onResizeWidgetGrid,
                                 )
-                            }
-                            if (isOverviewMode && pageIndex < coverPages.size) {
-                                val isDefaultPage = pageIndex == settings.defaultHomePageIndex
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isDefaultPage) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Black.copy(alpha = 0.55f)
-                                    },
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = 10.dp)
-                                        .clickable {
-                                            scope.launch {
-                                                context.updateLauncherSettings(
-                                                    current = settings,
-                                                    transform = { it.copy(defaultHomePageIndex = pageIndex) },
-                                                )
-                                            }
-                                            Toast.makeText(context, "Page ${pageIndex + 1} set as main Home screen", Toast.LENGTH_SHORT).show()
-                                        },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isDefaultPage) Icons.Filled.Home else Icons.Outlined.Home,
-                                            contentDescription = "Set default home page",
-                                            tint = if (isDefaultPage) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = if (isDefaultPage) "Main Home" else "Set as Main",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isDefaultPage) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                        )
-                                    }
-                                }
                             }
                         }
                         }
@@ -1678,10 +1705,13 @@ fun LawnchairWorkspace(
                             shape = frameShape,
                             border = overviewBorder,
                         ) {
+                            val unfoldedOverviewPadding = if (screenState.screenWidthDp > 600) 48.dp else 28.dp
                             HorizontalPager(
                                 state = pagerState,
                                 userScrollEnabled = !isDragging && resizingWidgetId == null,
                                 beyondViewportPageCount = 1,
+                                pageSpacing = if (isOverviewMode) 16.dp else 0.dp,
+                                contentPadding = if (isOverviewMode) PaddingValues(horizontal = unfoldedOverviewPadding, vertical = 6.dp) else PaddingValues(0.dp),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .homeEdgeBoundaryHaptics(

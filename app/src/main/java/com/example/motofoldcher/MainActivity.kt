@@ -131,6 +131,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
 import com.rafyvitto.MotoFoldcher.ui.fold.LocalOpenAppWidgets
+import com.rafyvitto.MotoFoldcher.ui.fold.OverviewPageManagerRow
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
 import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
@@ -1879,24 +1880,50 @@ fun ExpressiveFoldableHome(
             }
 
             if (isOverviewMode) {
-                LawnchairOverviewActions(
-                    visible = true,
-                    settings = settings,
-                    onOpenWallpaper = {
-                        isOverviewMode = false
-                        val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper & style")
-                        context.startActivity(chooser)
-                    },
-                    onOpenWidgets = {
-                        isOverviewMode = false
-                        isWidgetPickerOpen = true
-                    },
-                    onOpenSettings = {
-                        isOverviewMode = false
-                        settingsOpenDestination = null
-                        isSettingsOpen = true
-                    },
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OverviewPageManagerRow(
+                        pageCount = if (screenState.isLargeScreen && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
+                            settings.unfoldedHomePages.size.coerceAtLeast(1)
+                        } else {
+                            settings.coverHomePages.size.coerceAtLeast(1)
+                        },
+                        activePageIndex = activeHomePage,
+                        defaultHomePageIndex = settings.defaultHomePageIndex,
+                        onSelectPage = { pageIdx ->
+                            activeHomePage = pageIdx
+                        },
+                        onSetDefaultPage = { pageIdx ->
+                            scope.launch {
+                                context.updateLauncherSettings(
+                                    current = settings,
+                                    transform = { it.copy(defaultHomePageIndex = pageIdx) },
+                                )
+                            }
+                            Toast.makeText(context, "Page ${pageIdx + 1} set as main Home screen", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    LawnchairOverviewActions(
+                        visible = true,
+                        settings = settings,
+                        onOpenWallpaper = {
+                            isOverviewMode = false
+                            val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper & style")
+                            context.startActivity(chooser)
+                        },
+                        onOpenWidgets = {
+                            isOverviewMode = false
+                            isWidgetPickerOpen = true
+                        },
+                        onOpenSettings = {
+                            isOverviewMode = false
+                            settingsOpenDestination = null
+                            isSettingsOpen = true
+                        },
+                    )
+                }
             } else {
                 val rightPaneAlreadyHasQsb = screenState.isLargeScreen &&
                     (settings.homeLayout == FoldHomeLayout.PAGES || settings.homeLayout == FoldHomeLayout.INDEPENDENT) &&

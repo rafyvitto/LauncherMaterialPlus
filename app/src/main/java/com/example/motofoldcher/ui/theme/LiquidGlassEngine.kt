@@ -61,10 +61,10 @@ val LocalLiquidLightState = compositionLocalOf<State<LiquidLightVector>> {
  * and directly unit-testable on the JVM.
  */
 object LiquidLightMath {
-    const val DEAD_ZONE = 0.12f
-    const val LOW_PASS_ALPHA = 0.28f
-    const val ACTIVE_EMIT_INTERVAL_MS = 33L
-    const val IDLE_CHECK_INTERVAL_MS = 250L
+    const val DEAD_ZONE = 0.08f
+    const val LOW_PASS_ALPHA = 0.48f
+    const val ACTIVE_EMIT_INTERVAL_MS = 16L
+    const val IDLE_CHECK_INTERVAL_MS = 200L
     const val STILL_RAW_DELTA_THRESHOLD = 0.14f
     const val WAKE_RAW_DELTA_THRESHOLD = 0.24f
     const val EMIT_DELTA_THRESHOLD = 0.014f

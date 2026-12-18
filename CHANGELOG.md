@@ -2,6 +2,26 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.2] - 2026-12-17
+
+Introduces a revamped Desktop Overview Mode with screen-aware page sizing, compact cover screen page manager cards with Home icon badges, top sheet clearance for Supernova App Drawer depth transitions, and restored Liquid Glass tilt-reactive sensor lighting.
+
+### New Features & Enhancements
+- **Desktop Page Overview & Page Manager (`LawnchairHomeComponents.kt`, `MainActivity.kt`)**:
+  - Added an interactive **Desktop Overview Mode** featuring 3D depth scaling and peeking adjacent pages (`N-1` on the left, `N+1` on the right).
+  - Added a compact **Page Manager Row** (`OverviewPageManagerRow`) above the bottom action toolbar showing scrollable page cards (`Page 1`, `Page 2`, ...) with Home icon badges (`[🏠]`) to set the default main Home screen (`defaultHomePageIndex`).
+  - Added **"Edit home screen"** (`Icons.Outlined.Home`) option to the Home screen long-press popup menu (`LawnchairHomeOptionsPopup`).
+- **Screen-Aware Cover Display Sizing (`LawnchairHomeComponents.kt`)**:
+  - Dynamically calculates viewport padding (`20.dp` on cover screen vs `48.dp` on unfolded screen) and scale (`0.90x` on cover screen vs `0.85x` on unfolded screen) so the active workspace card is perfectly proportioned on narrow outer cover screens without being squished.
+  - Kept bottom floating action toolbar (**Style**, **Widgets**, **Settings**) 100% intact.
+- **Supernova Top Sheet Clearance & 50% Blur Sync (`LawnchairAppDrawer.kt`, `MainActivity.kt`)**:
+  - Applied top clearance padding (`topSheetPaddingDp = 48.dp`) to `LawnchairAppDrawer` when depth animations are active, keeping the top area of the Home desktop permanently exposed above the rounded top sheet of the drawer card.
+  - Aligned Supernova commit `006aafd` backdrop blur so Haze 2 and dark wallpaper scrim activate smoothly when the App Drawer passes 45-50% progress.
+
+### Performance & Motion Fixes
+- **Restored Smooth Liquid Glass Gravity Light Source (`LiquidGlassEngine.kt`)**:
+  - Updated low-pass smoothing (`LOW_PASS_ALPHA = 0.48f`) and high-refresh emit interval (`ACTIVE_EMIT_INTERVAL_MS = 16L`), eliminating sensor low-pass lag so tilt-reactive specular highlights follow wrist movements with 60–120 FPS fluid response.
+
 ## [v1.6.1] - 2026-12-17
 
 Introduces OneUI and Material 3 Expressive opening and closing animations across App Opening, Folder Opening, and App Drawers, along with dual-layer pre-launch Compose morphing, gesture slide toggles, taskbar drawer decoupling, and smooth return-to-home spring transitions.
