@@ -34,6 +34,18 @@ class TaskbarAccessibilityService : AccessibilityService() {
             return service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         }
 
+        /** Opens the notification shade via the public accessibility API; false if not running. */
+        fun performOpenNotifications(): Boolean {
+            val service = instance ?: return false
+            return runCatching { service.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false)
+        }
+
+        /** Opens Quick Settings via the public accessibility API; false if not running. */
+        fun performOpenQuickSettings(): Boolean {
+            val service = instance ?: return false
+            return runCatching { service.performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) }.getOrDefault(false)
+        }
+
         private val IGNORED_PACKAGES = setOf(
             "com.android.systemui",
             "com.samsung.android.app.smartcapture",

@@ -20,9 +20,16 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
@@ -461,6 +468,9 @@ internal object LiquidGlassAgsl {
     @Volatile
     private var shaderUnavailable = false
 
+    /** Compiles the rim AGSL once per process to learn whether the device supports it. */
+    val rimShaderSupported: Boolean by lazy { createRimShader() != null }
+
     fun createRimShader(): RuntimeShader? {
         if (shaderUnavailable) return null
         return try {
@@ -526,38 +536,94 @@ fun Modifier.liquidGlassLensRim(
         )
     }
 
-    return composed {
-        val lightState = LocalLiquidLightState.current
-        val shader = remember { LiquidGlassAgsl.createRimShader() }
-        if (shader == null) {
-            Modifier.glassEdge(
-                shape = shape,
-                enabled = true,
-                strength = specStrength,
-                rimAlpha = rimAlpha,
-            )
-        } else {
-            val clampedSpec = specStrength.coerceIn(0f, 1.5f)
-            val clampedDisp = LiquidLightMath.clampRefractionStrength(dispersion)
-            Modifier.drawWithContent {
-                drawContent()
-                if (size.width > 1f && size.height > 1f) {
-                    val lightDir = lightState.value
-                    val outline = shape.createOutline(size, layoutDirection, this)
-                    val radii = extractCornerRadiiPx(outline, size.width, size.height)
-                    val bevelPx = (min(size.width, size.height) * 0.30f)
-                        .coerceIn(10f * density, 32f * density)
-                    shader.setFloatUniform("size", size.width, size.height)
-                    shader.setFloatUniform("radii", radii[0], radii[1], radii[2], radii[3])
-                    shader.setFloatUniform("lightDir", lightDir.x, lightDir.y)
-                    shader.setFloatUniform("specStrength", clampedSpec)
-                    shader.setFloatUniform("dispersion", clampedDisp)
-                    shader.setFloatUniform("bevelPx", bevelPx)
-                    shader.setFloatUniform("density", density)
-                    shader.setFloatUniform("darkMode", if (dark) 1f else 0f)
-                    drawRect(brush = ShaderBrush(shader))
-                }
-            }
+    if (!LiquidGlassAgsl.rimShaderSupported) {
+        return this.glassEdge(
+            shape = shape,
+            enabled = true,
+            strength = specStrength,
+            rimAlpha = rimAlpha,
+        )
+    }
+    return this then LiquidGlassLensRimElement(
+        shape = shape,
+        dark = dark,
+        specStrength = specStrength.coerceIn(0f, 1.5f),
+        dispersion = LiquidLightMath.clampRefractionStrength(dispersion),
+    )
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private data class LiquidGlassLensRimElement(
+    val shape: Shape,
+    val dark: Boolean,
+    val specStrength: Float,
+    val dispersion: Float,
+) : ModifierNodeElement<LiquidGlassLensRimNode>() {
+    override fun create() = LiquidGlassLensRimNode(shape, dark, specStrength, dispersion)
+
+    override fun update(node: LiquidGlassLensRimNode) {
+        node.update(shape, dark, specStrength, dispersion)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "liquidGlassLensRim"
+    }
+}
+
+/**
+ * Modifier.Node lens rim. Owns its [RuntimeShader] and [ShaderBrush] and caches the corner radii
+ * per size / shape, so the 60 fps tilt-driven redraws allocate nothing. The light vector is read
+ * from [LocalLiquidLightState] inside draw, so tilt changes only redraw (no recomposition).
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class LiquidGlassLensRimNode(
+    private var shape: Shape,
+    private var dark: Boolean,
+    private var specStrength: Float,
+    private var dispersion: Float,
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
+    private val shader: RuntimeShader? = LiquidGlassAgsl.createRimShader()
+    private val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }
+
+    private var radii: FloatArray? = null
+    private var radiiSize = Size.Unspecified
+    private var radiiDirection: LayoutDirection? = null
+    private var radiiDensity = 0f
+
+    fun update(shape: Shape, dark: Boolean, specStrength: Float, dispersion: Float) {
+        if (shape != this.shape) radii = null
+        this.shape = shape
+        this.dark = dark
+        this.specStrength = specStrength
+        this.dispersion = dispersion
+        invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        val s = shader ?: return
+        val b = brush ?: return
+        if (size.width <= 1f || size.height <= 1f) return
+
+        var r = radii
+        if (r == null || radiiSize != size || radiiDirection != layoutDirection || radiiDensity != density) {
+            r = extractCornerRadiiPx(shape.createOutline(size, layoutDirection, this), size.width, size.height)
+            radii = r
+            radiiSize = size
+            radiiDirection = layoutDirection
+            radiiDensity = density
         }
+        val lightDir = currentValueOf(LocalLiquidLightState).value
+        val bevelPx = (min(size.width, size.height) * 0.30f)
+            .coerceIn(10f * density, 32f * density)
+        s.setFloatUniform("size", size.width, size.height)
+        s.setFloatUniform("radii", r[0], r[1], r[2], r[3])
+        s.setFloatUniform("lightDir", lightDir.x, lightDir.y)
+        s.setFloatUniform("specStrength", specStrength)
+        s.setFloatUniform("dispersion", dispersion)
+        s.setFloatUniform("bevelPx", bevelPx)
+        s.setFloatUniform("density", density)
+        s.setFloatUniform("darkMode", if (dark) 1f else 0f)
+        drawRect(brush = b)
     }
 }

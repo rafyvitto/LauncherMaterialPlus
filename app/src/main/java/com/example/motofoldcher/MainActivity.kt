@@ -348,12 +348,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-
-            LaunchedEffect(installedApps, settings.iconPackMode, settings.customIconPackPackage) {
-                if (installedApps.isNotEmpty() && settings.iconPackMode == IconPackOption.CUSTOM_PACK && settings.customIconPackPackage.isNotBlank()) {
-                    AppIconCache.warmIconsInBackground(context, installedApps, settings.customIconPackPackage)
-                }
-            }
+            // (A second warm-up for the custom pack used to run here; the effect above already
+            // warms the active custom pack, so it was duplicate work on every app-list change.)
 
             val systemDark = isSystemInDarkTheme()
             val useDark = when (settings.darkTheme) {
@@ -537,11 +533,7 @@ fun ExpressiveFoldableHome(
                         else -> 0f
                     }
 
-                    runCatching {
-                        WallpaperManager::class.java
-                            .getMethod("setWallpaperZoomOut", android.os.IBinder::class.java, Float::class.javaPrimitiveType)
-                            .invoke(wm, token, targetZoom)
-                    }
+                    WallpaperZoomReflection.apply(wm, token, targetZoom)
                 }
             }
         }
@@ -2543,8 +2535,45 @@ fun ExpressiveFoldableHome(
     }
 }
 
+/**
+ * Hidden `WallpaperManager.setWallpaperZoomOut`, looked up once per process. It is usually blocked
+ * for non-system launchers: then the lookup fails once and every later call is a no-op, instead of
+ * a reflective lookup + exception on every drawer open/close. Repeated identical zooms are skipped.
+ */
+private object WallpaperZoomReflection {
+    private val method: java.lang.reflect.Method? by lazy {
+        runCatching {
+            WallpaperManager::class.java.getMethod(
+                "setWallpaperZoomOut",
+                android.os.IBinder::class.java,
+                Float::class.javaPrimitiveType,
+            )
+        }.getOrNull()
+    }
+
+    @Volatile private var blocked = false
+    private var lastToken: android.os.IBinder? = null
+    private var lastZoom = Float.NaN
+
+    fun apply(wm: WallpaperManager, token: android.os.IBinder, zoom: Float) {
+        if (blocked) return
+        val m = method ?: return
+        if (token === lastToken && zoom == lastZoom) return
+        try {
+            m.invoke(wm, token, zoom)
+            lastToken = token
+            lastZoom = zoom
+        } catch (_: Throwable) {
+            blocked = true
+        }
+    }
+}
+
 @SuppressLint("WrongConstant")
 private fun expandNotificationShade(context: Context) {
+    // Public accessibility action first (reliable on newer Android when the Taskbar service runs),
+    // then the hidden StatusBarManager call (needs EXPAND_STATUS_BAR, declared in the manifest).
+    if (TaskbarAccessibilityService.performOpenNotifications()) return
     try {
         val statusBarService = context.getSystemService("statusbar") ?: return
         val statusBarClass = Class.forName("android.app.StatusBarManager")
@@ -2556,6 +2585,7 @@ private fun expandNotificationShade(context: Context) {
 
 @SuppressLint("WrongConstant")
 private fun expandQuickSettingsPanel(context: Context) {
+    if (TaskbarAccessibilityService.performOpenQuickSettings()) return
     try {
         val statusBarService = context.getSystemService("statusbar") ?: return
         val statusBarClass = Class.forName("android.app.StatusBarManager")

@@ -490,10 +490,13 @@ class HomeDragState {
     var activeRightPageIndex by mutableStateOf(1)
     var isOnTrailingNewSpread by mutableStateOf(false)
 
-    val homeItemBounds = mutableStateMapOf<String, Rect>()
-    val folderItemBounds = mutableStateMapOf<String, Rect>()
-    val dockItemBounds = mutableStateMapOf<String, Rect>()
-    val dockSlotBounds = mutableStateMapOf<Int, Rect>()
+    // Plain maps (not Compose state): written on every layout pass by each tile and only read by
+    // touch / drop hit testing. As state they made any composition that read them (e.g. the folder
+    // popup's source bounds) recompose on every frame of a page swipe. Main thread only.
+    val homeItemBounds = HashMap<String, Rect>()
+    val folderItemBounds = HashMap<String, Rect>()
+    val dockItemBounds = HashMap<String, Rect>()
+    val dockSlotBounds = HashMap<Int, Rect>()
     var dockContainerBounds by mutableStateOf<Rect?>(null)
     var removeTargetBounds by mutableStateOf<Rect?>(null)
     var widgetSettingsTargetBounds by mutableStateOf<Rect?>(null)

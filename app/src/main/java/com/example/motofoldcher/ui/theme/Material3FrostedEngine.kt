@@ -36,10 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -47,17 +46,26 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeInput
@@ -532,8 +540,6 @@ private fun buildBlurredWallpaperSnapshot(
     )
 }
 
-private class RootPosRef(var x: Float = 0f, var y: Float = 0f)
-
 /**
  * Full physical display size in px (re-evaluated on configuration changes such as fold/unfold),
  * used by overlay windows (floating taskbar) that don't span the whole screen themselves.
@@ -573,122 +579,223 @@ fun Modifier.frostedWallpaperBackdrop(
     suppressFallbackWhenLiveHazeActive: Boolean = false,
 ): Modifier {
     if (!enabled) return this
-    return composed {
-        val glassAvailable = LocalGlassAvailable.current
-        if (!glassAvailable) return@composed Modifier
-        val snapshot = LocalBlurredWallpaper.current
-        val posRef = remember { RootPosRef() }
-        val shaderCache = remember(snapshot?.blurredBitmap) {
-            snapshot?.blurredBitmap?.takeIf { !it.isRecycled }?.let { bmp ->
-                BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            }
+    return this then FrostedWallpaperBackdropElement(
+        shape = shape,
+        dark = dark,
+        frostOpacity = frostOpacity,
+        tintColor = tintColor,
+        suppressFallback = suppressFallbackWhenLiveHazeActive,
+    )
+}
+
+private data class FrostedWallpaperBackdropElement(
+    val shape: Shape,
+    val dark: Boolean,
+    val frostOpacity: Float,
+    val tintColor: Color?,
+    val suppressFallback: Boolean,
+) : ModifierNodeElement<FrostedWallpaperBackdropNode>() {
+    override fun create() = FrostedWallpaperBackdropNode(shape, dark, frostOpacity, tintColor, suppressFallback)
+
+    override fun update(node: FrostedWallpaperBackdropNode) {
+        node.update(shape, dark, frostOpacity, tintColor, suppressFallback)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "frostedWallpaperBackdrop"
+    }
+}
+
+/**
+ * Modifier.Node implementation of [frostedWallpaperBackdrop]. Caches the clip path (per size /
+ * shape), the wallpaper [BitmapShader] (per bitmap) and the fallback glow gradients (per size /
+ * colors), so steady-state frames allocate nothing. Glow gradients are built around the origin and
+ * moved with a local matrix, so position changes only update a matrix.
+ */
+private class FrostedWallpaperBackdropNode(
+    private var shape: Shape,
+    private var dark: Boolean,
+    private var frostOpacity: Float,
+    private var tintColor: Color?,
+    private var suppressFallback: Boolean,
+) : Modifier.Node(),
+    DrawModifierNode,
+    GlobalPositionAwareModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private var posX = 0f
+    private var posY = 0f
+
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bloomPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shaderMatrix = Matrix()
+    private val glowMatrix = Matrix()
+
+    private var shaderBitmap: Bitmap? = null
+    private var bitmapShader: BitmapShader? = null
+
+    private val clipPath = Path()
+    private var clipSize = Size.Unspecified
+    private var clipDirection: LayoutDirection? = null
+    private var clipDensity = 0f
+    private var clipValid = false
+
+    private var glow1: RadialGradient? = null
+    private var glow2: RadialGradient? = null
+    private var glowRadius = 0f
+    private var glowC1 = Color.Unspecified
+    private var glowC2 = Color.Unspecified
+    private var glowC3 = Color.Unspecified
+    private var glowDark = false
+
+    fun update(shape: Shape, dark: Boolean, frostOpacity: Float, tintColor: Color?, suppressFallback: Boolean) {
+        if (shape != this.shape) clipValid = false
+        if (dark != this.dark) glow1 = null
+        this.shape = shape
+        this.dark = dark
+        this.frostOpacity = frostOpacity
+        this.tintColor = tintColor
+        this.suppressFallback = suppressFallback
+        invalidateDraw()
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        // Screen coordinates so the frosted wallpaper stays aligned both in the launcher
+        // window and in separate overlay windows (floating taskbar & its App Drawer).
+        val p = runCatching { coordinates.positionOnScreen() }.getOrNull() ?: return
+        if (p.x != posX || p.y != posY) {
+            posX = p.x
+            posY = p.y
+            invalidateDraw()
         }
-        val shaderMatrix = remember { Matrix() }
-        val bmpPaint = remember {
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    }
+
+    private fun ContentDrawScope.ensureClipPath(): android.graphics.Path {
+        if (!clipValid || clipSize != size || clipDirection != layoutDirection || clipDensity != density) {
+            clipPath.reset()
+            clipPath.addOutline(shape.createOutline(size, layoutDirection, this))
+            clipSize = size
+            clipDirection = layoutDirection
+            clipDensity = density
+            clipValid = true
         }
-        val veilPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-        val bloomPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+        return clipPath.asAndroidPath()
+    }
 
-        Modifier
-            .onGloballyPositioned { coords ->
-                // Screen coordinates so the frosted wallpaper stays aligned both in the launcher
-                // window and in separate overlay windows (floating taskbar & its App Drawer).
-                val p = runCatching { coords.positionOnScreen() }.getOrNull() ?: return@onGloballyPositioned
-                posRef.x = p.x
-                posRef.y = p.y
-            }
-            .drawWithContent {
-                val outline = shape.createOutline(size, layoutDirection, this)
-                val clipPath = Path().apply { addOutline(outline) }.asAndroidPath()
-                val opacity = frostOpacity.coerceIn(0.16f, 0.88f)
-                val baseTint = tintColor ?: if (dark) Color(0xFFCBD6EE) else Color(0xFFF6F8FF)
+    private fun ensureGlows(radius: Float, c1: Color, c2: Color, c3: Color) {
+        if (glow1 != null && radius == glowRadius && c1 == glowC1 && c2 == glowC2 && c3 == glowC3 && dark == glowDark) return
+        val glow1Alpha = if (dark) 0.24f else 0.30f
+        glow1 = RadialGradient(
+            0f, 0f, radius,
+            intArrayOf(
+                lerp(c2, Color.White, 0.45f).copy(alpha = glow1Alpha).toArgb(),
+                c1.copy(alpha = glow1Alpha * 0.42f).toArgb(),
+                android.graphics.Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        glow2 = RadialGradient(
+            0f, 0f, radius * 0.95f,
+            intArrayOf(
+                lerp(c3, Color.White, 0.38f).copy(alpha = glow1Alpha * 0.85f).toArgb(),
+                android.graphics.Color.TRANSPARENT,
+            ),
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        glowRadius = radius
+        glowC1 = c1
+        glowC2 = c2
+        glowC3 = c3
+        glowDark = dark
+    }
 
-                drawIntoCanvas { canvas ->
-                    val nc = canvas.nativeCanvas
-                    val saveCount = nc.save()
-                    nc.clipPath(clipPath)
+    override fun ContentDrawScope.draw() {
+        if (!currentValueOf(LocalGlassAvailable)) {
+            drawContent()
+            return
+        }
+        val snapshot = currentValueOf(LocalBlurredWallpaper)
+        val opacity = frostOpacity.coerceIn(0.16f, 0.88f)
+        val baseTint = tintColor ?: if (dark) Color(0xFFCBD6EE) else Color(0xFFF6F8FF)
+        val clip = ensureClipPath()
 
-                    val bmp = snapshot?.blurredBitmap
-                    if (shaderCache != null && bmp != null && !bmp.isRecycled && snapshot.rootWidthPx > 0 && snapshot.rootHeightPx > 0) {
-                        val sx = snapshot.rootWidthPx.toFloat() / bmp.width.toFloat()
-                        val sy = snapshot.rootHeightPx.toFloat() / bmp.height.toFloat()
-                        shaderMatrix.reset()
-                        shaderMatrix.setScale(sx, sy)
-                        shaderMatrix.postTranslate(-posRef.x, -posRef.y)
-                        shaderCache.setLocalMatrix(shaderMatrix)
-                        bmpPaint.shader = shaderCache
-                        bmpPaint.alpha = 255
-                        nc.drawRect(0f, 0f, size.width, size.height, bmpPaint)
+        val bmp = snapshot?.blurredBitmap?.takeIf { !it.isRecycled }
+        if (bmp !== shaderBitmap) {
+            shaderBitmap = bmp
+            bitmapShader = bmp?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+        }
+        val shader = bitmapShader
 
-                        // Luminous milky frost veil over the blurred wallpaper
-                        val veilColor = if (dark) {
-                            lerp(Color(0xFF1F2636), lerp(baseTint, Color.White, 0.42f), 0.56f)
-                                .copy(alpha = (opacity * 0.44f).coerceIn(0.14f, 0.46f))
-                        } else {
-                            lerp(Color.White, baseTint, 0.25f)
-                                .copy(alpha = (opacity * 0.46f).coerceIn(0.16f, 0.52f))
-                        }
-                        veilPaint.color = veilColor.toArgb()
-                        nc.drawRect(0f, 0f, size.width, size.height, veilPaint)
-                    } else if (!suppressFallbackWhenLiveHazeActive) {
-                        // Zero-permission luminous screen-aligned ambient frost bloom from live WallpaperColors
-                        val c1 = snapshot?.primaryColor ?: Color(0xFF8C9EFF)
-                        val c2 = snapshot?.secondaryColor ?: Color(0xFF8CEEFF)
-                        val c3 = snapshot?.tertiaryColor ?: Color(0xFFE4A8FF)
-                        val rootW = (snapshot?.rootWidthPx?.takeIf { it > 0 } ?: 1080).toFloat()
-                        val rootH = (snapshot?.rootHeightPx?.takeIf { it > 0 } ?: 2340).toFloat()
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            val saveCount = nc.save()
+            nc.clipPath(clip)
 
-                        // Base milky luminous translucent fill
-                        val baseMilky = if (dark) {
-                            lerp(Color(0xFF2A3244), lerp(c1, Color.White, 0.45f), 0.34f)
-                                .copy(alpha = (opacity * 0.68f).coerceIn(0.24f, 0.62f))
-                        } else {
-                            lerp(Color(0xFFF4F7FF), c1, 0.14f)
-                                .copy(alpha = (opacity * 0.66f).coerceIn(0.26f, 0.66f))
-                        }
-                        veilPaint.color = baseMilky.toArgb()
-                        nc.drawRect(0f, 0f, size.width, size.height, veilPaint)
+            if (shader != null && bmp != null && snapshot.rootWidthPx > 0 && snapshot.rootHeightPx > 0) {
+                val sx = snapshot.rootWidthPx.toFloat() / bmp.width.toFloat()
+                val sy = snapshot.rootHeightPx.toFloat() / bmp.height.toFloat()
+                shaderMatrix.reset()
+                shaderMatrix.setScale(sx, sy)
+                shaderMatrix.postTranslate(-posX, -posY)
+                shader.setLocalMatrix(shaderMatrix)
+                bmpPaint.shader = shader
+                bmpPaint.alpha = 255
+                nc.drawRect(0f, 0f, size.width, size.height, bmpPaint)
 
-                        // Soft diffused wallpaper-color glow orbs anchored in screen coordinates
-                        val glowRadius = max(size.width, size.height).coerceAtLeast(160f) * 1.05f
-                        val cx1 = (rootW * 0.38f) - posRef.x
-                        val cy1 = (rootH * 0.30f) - posRef.y
-                        val glow1Alpha = if (dark) 0.24f else 0.30f
-                        bloomPaint.shader = RadialGradient(
-                            cx1.coerceIn(-glowRadius * 0.4f, size.width + glowRadius * 0.4f),
-                            cy1.coerceIn(-glowRadius * 0.4f, size.height + glowRadius * 0.4f),
-                            glowRadius,
-                            intArrayOf(
-                                lerp(c2, Color.White, 0.45f).copy(alpha = glow1Alpha).toArgb(),
-                                c1.copy(alpha = glow1Alpha * 0.42f).toArgb(),
-                                android.graphics.Color.TRANSPARENT,
-                            ),
-                            floatArrayOf(0f, 0.52f, 1f),
-                            Shader.TileMode.CLAMP,
-                        )
-                        nc.drawRect(0f, 0f, size.width, size.height, bloomPaint)
-
-                        val cx2 = (rootW * 0.78f) - posRef.x
-                        val cy2 = (rootH * 0.74f) - posRef.y
-                        bloomPaint.shader = RadialGradient(
-                            cx2.coerceIn(-glowRadius * 0.4f, size.width + glowRadius * 0.4f),
-                            cy2.coerceIn(-glowRadius * 0.4f, size.height + glowRadius * 0.4f),
-                            glowRadius * 0.95f,
-                            intArrayOf(
-                                lerp(c3, Color.White, 0.38f).copy(alpha = glow1Alpha * 0.85f).toArgb(),
-                                android.graphics.Color.TRANSPARENT,
-                            ),
-                            floatArrayOf(0f, 1f),
-                            Shader.TileMode.CLAMP,
-                        )
-                        nc.drawRect(0f, 0f, size.width, size.height, bloomPaint)
-                    }
-                    nc.restoreToCount(saveCount)
+                // Luminous milky frost veil over the blurred wallpaper
+                val veilColor = if (dark) {
+                    lerp(Color(0xFF1F2636), lerp(baseTint, Color.White, 0.42f), 0.56f)
+                        .copy(alpha = (opacity * 0.44f).coerceIn(0.14f, 0.46f))
+                } else {
+                    lerp(Color.White, baseTint, 0.25f)
+                        .copy(alpha = (opacity * 0.46f).coerceIn(0.16f, 0.52f))
                 }
+                veilPaint.color = veilColor.toArgb()
+                nc.drawRect(0f, 0f, size.width, size.height, veilPaint)
+            } else if (!suppressFallback) {
+                // Zero-permission luminous screen-aligned ambient frost bloom from live WallpaperColors
+                val c1 = snapshot?.primaryColor ?: Color(0xFF8C9EFF)
+                val c2 = snapshot?.secondaryColor ?: Color(0xFF8CEEFF)
+                val c3 = snapshot?.tertiaryColor ?: Color(0xFFE4A8FF)
+                val rootW = (snapshot?.rootWidthPx?.takeIf { it > 0 } ?: 1080).toFloat()
+                val rootH = (snapshot?.rootHeightPx?.takeIf { it > 0 } ?: 2340).toFloat()
 
-                drawContent()
+                // Base milky luminous translucent fill
+                val baseMilky = if (dark) {
+                    lerp(Color(0xFF2A3244), lerp(c1, Color.White, 0.45f), 0.34f)
+                        .copy(alpha = (opacity * 0.68f).coerceIn(0.24f, 0.62f))
+                } else {
+                    lerp(Color(0xFFF4F7FF), c1, 0.14f)
+                        .copy(alpha = (opacity * 0.66f).coerceIn(0.26f, 0.66f))
+                }
+                veilPaint.color = baseMilky.toArgb()
+                nc.drawRect(0f, 0f, size.width, size.height, veilPaint)
+
+                // Soft diffused wallpaper-color glow orbs anchored in screen coordinates
+                val radius = max(size.width, size.height).coerceAtLeast(160f) * 1.05f
+                ensureGlows(radius, c1, c2, c3)
+
+                val cx1 = ((rootW * 0.38f) - posX).coerceIn(-radius * 0.4f, size.width + radius * 0.4f)
+                val cy1 = ((rootH * 0.30f) - posY).coerceIn(-radius * 0.4f, size.height + radius * 0.4f)
+                glowMatrix.setTranslate(cx1, cy1)
+                glow1?.setLocalMatrix(glowMatrix)
+                bloomPaint.shader = glow1
+                nc.drawRect(0f, 0f, size.width, size.height, bloomPaint)
+
+                val cx2 = ((rootW * 0.78f) - posX).coerceIn(-radius * 0.4f, size.width + radius * 0.4f)
+                val cy2 = ((rootH * 0.74f) - posY).coerceIn(-radius * 0.4f, size.height + radius * 0.4f)
+                glowMatrix.setTranslate(cx2, cy2)
+                glow2?.setLocalMatrix(glowMatrix)
+                bloomPaint.shader = glow2
+                nc.drawRect(0f, 0f, size.width, size.height, bloomPaint)
             }
+            nc.restoreToCount(saveCount)
+        }
+
+        drawContent()
     }
 }
 
@@ -782,8 +889,8 @@ fun Modifier.frostedAcrylicBevel(
     sheenStrength: Float = 0.85f,
 ): Modifier {
     if (!enabled) return this
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        this.frostedAcrylicBevelApi33(
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && frostedAcrylicShaderSupported) {
+        this then FrostedAcrylicBevelElement(
             shape = shape,
             dark = dark,
             sheenStrength = sheenStrength,
@@ -797,52 +904,98 @@ fun Modifier.frostedAcrylicBevel(
     }
 }
 
+/** Compiles the AGSL once per process to learn whether the device supports it. */
+private val frostedAcrylicShaderSupported: Boolean by lazy {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && compileFrostedAcrylicShader() != null
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun Modifier.frostedAcrylicBevelApi33(
-    shape: Shape,
-    dark: Boolean,
-    sheenStrength: Float,
-): Modifier = composed {
-    val shader = remember {
-        runCatching { RuntimeShader(FROSTED_ACRYLIC_AGSL) }.getOrNull()
+private fun compileFrostedAcrylicShader(): RuntimeShader? =
+    runCatching { RuntimeShader(FROSTED_ACRYLIC_AGSL) }.getOrNull()
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private data class FrostedAcrylicBevelElement(
+    val shape: Shape,
+    val dark: Boolean,
+    val sheenStrength: Float,
+) : ModifierNodeElement<FrostedAcrylicBevelNode>() {
+    override fun create() = FrostedAcrylicBevelNode(shape, dark, sheenStrength)
+
+    override fun update(node: FrostedAcrylicBevelNode) {
+        node.update(shape, dark, sheenStrength)
     }
-    if (shader == null) {
-        return@composed Modifier.frostedAcrylicBevelFallback(
-            shape = shape,
-            dark = dark,
-            sheenStrength = sheenStrength,
-        )
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "frostedAcrylicBevel"
     }
-    val brush = remember(shader) { ShaderBrush(shader) }
-    Modifier.drawWithContent {
+}
+
+/**
+ * Modifier.Node AGSL bevel. Each node owns its own [RuntimeShader] (uniforms are per surface) and
+ * caches the corner radii per size / shape, so steady-state frames allocate nothing.
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class FrostedAcrylicBevelNode(
+    private var shape: Shape,
+    private var dark: Boolean,
+    private var sheenStrength: Float,
+) : Modifier.Node(), DrawModifierNode {
+    private val shader: RuntimeShader? = compileFrostedAcrylicShader()
+    private val brush: ShaderBrush? = shader?.let { ShaderBrush(it) }
+
+    private var radiiValid = false
+    private var radiiSize = Size.Unspecified
+    private var radiiDirection: LayoutDirection? = null
+    private var radiiDensity = 0f
+    private var rTL = 0f
+    private var rTR = 0f
+    private var rBR = 0f
+    private var rBL = 0f
+
+    fun update(shape: Shape, dark: Boolean, sheenStrength: Float) {
+        if (shape != this.shape) radiiValid = false
+        this.shape = shape
+        this.dark = dark
+        this.sheenStrength = sheenStrength
+        invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
         drawContent()
+        val s = shader ?: return
+        val b = brush ?: return
         val w = size.width
         val h = size.height
-        if (w <= 2f || h <= 2f) return@drawWithContent
+        if (w <= 2f || h <= 2f) return
 
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val (rTL, rTR, rBR, rBL) = when (outline) {
-            is Outline.Rounded -> {
-                val rr: RoundRect = outline.roundRect
-                floatArrayOf(
-                    rr.topLeftCornerRadius.x,
-                    rr.topRightCornerRadius.x,
-                    rr.bottomRightCornerRadius.x,
-                    rr.bottomLeftCornerRadius.x,
-                )
+        if (!radiiValid || radiiSize != size || radiiDirection != layoutDirection || radiiDensity != density) {
+            when (val outline = shape.createOutline(size, layoutDirection, this)) {
+                is Outline.Rounded -> {
+                    val rr: RoundRect = outline.roundRect
+                    rTL = rr.topLeftCornerRadius.x
+                    rTR = rr.topRightCornerRadius.x
+                    rBR = rr.bottomRightCornerRadius.x
+                    rBL = rr.bottomLeftCornerRadius.x
+                }
+                is Outline.Rectangle -> {
+                    rTL = 0f; rTR = 0f; rBR = 0f; rBL = 0f
+                }
+                is Outline.Generic -> {
+                    val r = min(w, h) * 0.30f
+                    rTL = r; rTR = r; rBR = r; rBL = r
+                }
             }
-            is Outline.Rectangle -> floatArrayOf(0f, 0f, 0f, 0f)
-            is Outline.Generic -> {
-                val r = min(w, h) * 0.30f
-                floatArrayOf(r, r, r, r)
-            }
+            radiiSize = size
+            radiiDirection = layoutDirection
+            radiiDensity = density
+            radiiValid = true
         }
-        shader.setFloatUniform("uResolution", w, h)
-        shader.setFloatUniform("uCornerRadii", rTL, rTR, rBR, rBL)
-        shader.setFloatUniform("uSheenStrength", sheenStrength.coerceIn(0f, 1.5f))
-        shader.setFloatUniform("uIsDark", if (dark) 1f else 0f)
-        shader.setFloatUniform("uDensity", density)
-        drawRect(brush = brush)
+        s.setFloatUniform("uResolution", w, h)
+        s.setFloatUniform("uCornerRadii", rTL, rTR, rBR, rBL)
+        s.setFloatUniform("uSheenStrength", sheenStrength.coerceIn(0f, 1.5f))
+        s.setFloatUniform("uIsDark", if (dark) 1f else 0f)
+        s.setFloatUniform("uDensity", density)
+        drawRect(brush = b)
     }
 }
 
@@ -1099,6 +1252,7 @@ fun buildGlassAccessibilitySettings(reduceTransparency: Boolean): GlassAccessibi
  * [hazeState], using creamy wide-radius Gaussian blur (`14dp..44dp`), luminous milky tinting,
  * subtle acrylic noise grain, and automatic opaque fallback when [LocalGlassAvailable] is false.
  */
+@Composable
 fun Modifier.material3FrostedBackdrop(
     hazeState: HazeState?,
     enabled: Boolean,
@@ -1108,10 +1262,11 @@ fun Modifier.material3FrostedBackdrop(
     noiseFactor: Float = 0.06f,
 ): Modifier {
     if (!enabled || hazeState == null) return this
-    return composed {
-        val glassAvailable = LocalGlassAvailable.current
-        if (!glassAvailable) return@composed Modifier
-
+    // @Composable factory instead of Modifier.composed: wraps Haze's own modifier and reads
+    // MaterialTheme, so it can't be a Modifier.Node; the style is remembered per input.
+    val glassAvailable = LocalGlassAvailable.current
+    if (!glassAvailable) return this
+    run {
         val cs = MaterialTheme.colorScheme
         val isDark = cs.surface.luminance() < 0.5f
         val baseTint = tintColor ?: if (isDark) {
@@ -1123,7 +1278,7 @@ fun Modifier.material3FrostedBackdrop(
         // CRITICAL for transparent wallpaper-backed launcher windows:
         // Keep backgroundColor lightly translucent so our blurred wallpaper layer or real wallpaper
         // shines luminously right through while icons/widgets behind blur smoothly into a creamy haze!
-        val style = HazeBlurStyle {
+        val style = remember(baseTint, blurDp, noiseFactor, tintAlpha, isDark) { HazeBlurStyle {
             blurEnabled(true)
             blurRadius(blurDp)
             noiseFactor(noiseFactor.coerceIn(0f, 0.16f))
@@ -1140,8 +1295,8 @@ fun Modifier.material3FrostedBackdrop(
                     baseTint.copy(alpha = if (isDark) 0.84f else 0.90f),
                 ),
             )
-        }
-        Modifier.hazeBlur(
+        } }
+        return this.hazeBlur(
             input = HazeInput.Backdrop(hazeState),
             style = style,
             performanceMode = HazePerformanceMode.Default,
@@ -1156,6 +1311,7 @@ fun Modifier.material3FrostedBackdrop(
  * guidance) with graceful fallback when [LocalGlassAvailable] is false.
  */
 @OptIn(ExperimentalHazeApi::class)
+@Composable
 fun Modifier.liquidGlassHazeBackdrop(
     hazeState: HazeState?,
     shape: Shape,
@@ -1167,10 +1323,10 @@ fun Modifier.liquidGlassHazeBackdrop(
     tintAlpha: Float = 0.14f,
 ): Modifier {
     if (!enabled || hazeState == null) return this
-    return composed {
-        val glassAvailable = LocalGlassAvailable.current
-        if (!glassAvailable) return@composed Modifier
-
+    // @Composable factory instead of Modifier.composed (see material3FrostedBackdrop).
+    val glassAvailable = LocalGlassAvailable.current
+    if (!glassAvailable) return this
+    run {
         val cs = MaterialTheme.colorScheme
         val baseContainer = containerColor ?: cs.surfaceContainerLow
         val blurDp: Dp = (FrostedGlassMath.computeBlurRadiusDp(blurStrength) * 0.65f)
@@ -1182,7 +1338,7 @@ fun Modifier.liquidGlassHazeBackdrop(
         // CRITICAL for transparent wallpaper-backed launcher windows:
         // Use a balanced translucent backgroundColor so empty home-screen areas still have rich
         // optical glass depth while icons/widgets behind the surface refract cleanly in real time.
-        val style = GlassStyle.regular.then {
+        val style = remember(baseContainer, tintAlpha, roundedShape, specularStrength, clampedChroma, clampedRefract, blurDp) { GlassStyle.regular.then {
             backgroundColor(baseContainer.copy(alpha = (tintAlpha * 1.15f).coerceIn(0.14f, 0.36f)))
             tint(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.26f)))
             shape(roundedShape)
@@ -1199,8 +1355,8 @@ fun Modifier.liquidGlassHazeBackdrop(
                     refractionDetailIntensity = 0f,
                 ),
             )
-        }
-        Modifier.hazeGlass(
+        } }
+        return this.hazeGlass(
             input = HazeInput.Backdrop(hazeState),
             style = style,
             performanceMode = HazePerformanceMode.Default,

@@ -509,6 +509,7 @@ class LauncherWidgetController(context: Context) {
         hostId = LAUNCHER_APPWIDGET_HOST_ID,
         onProvidersChangedCallback = {
             cachedWidgetGroups = emptyList()
+            providersByComponent = null
             mainHandler.post { recoverBlankWidgetsIfNeeded() }
         },
         onProviderChangedCallback = { appWidgetId, newInfo ->
@@ -721,6 +722,21 @@ class LauncherWidgetController(context: Context) {
     var cachedWidgetGroups: List<WidgetAppGroup> = emptyList()
         private set
 
+    /**
+     * Installed widget providers by component, filled by [loadWidgetGroupsAsync] or on first
+     * [cachedProviderInfo] miss, and cleared when the system reports provider changes. Avoids
+     * querying the full provider list (a binder call) for every widget card.
+     */
+    @Volatile
+    private var providersByComponent: Map<ComponentName, AppWidgetProviderInfo>? = null
+
+    fun cachedProviderInfo(component: ComponentName): AppWidgetProviderInfo? {
+        val map = providersByComponent ?: runCatching {
+            appWidgetManager.installedProviders.associateBy { it.provider }
+        }.getOrDefault(emptyMap()).also { providersByComponent = it }
+        return map[component]
+    }
+
     private val previewCache = LruCache<String, ImageBitmap>(64)
 
     /**
@@ -736,6 +752,7 @@ class LauncherWidgetController(context: Context) {
             } catch (_: Exception) {
                 emptyList()
             }
+            providersByComponent = providers.associateBy { it.provider }
 
             val appLabelCache = HashMap<String, String>()
             val items = providers.mapNotNull { info ->
@@ -1027,15 +1044,18 @@ fun HostedWidgetCard(
     val providerInfo = remember(entry.appWidgetId, entry.providerComponent, widgetConfigVersion) {
         controller.appWidgetManager.getAppWidgetInfo(entry.appWidgetId)
             ?: ComponentName.unflattenFromString(entry.providerComponent)?.let { cn ->
-                controller.appWidgetManager.installedProviders.firstOrNull { it.provider == cn }
+                controller.cachedProviderInfo(cn)
             }
     }
 
-    val displayLabel = remember(providerInfo, entry.label) {
-        runCatching { providerInfo?.loadLabel(context.packageManager) }
-            .getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: entry.label
+    // loadLabel reads the provider app's resources; do it off the main thread.
+    val displayLabel by produceState(initialValue = entry.label, providerInfo, entry.label) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { providerInfo?.loadLabel(context.packageManager) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: entry.label
+        }
     }
 
     val safeMaxCols = maxCols.coerceAtLeast(1)

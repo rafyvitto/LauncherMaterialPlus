@@ -3286,13 +3286,14 @@ fun LawnchairDock(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = if (isCompactCover) 48.dp else 50.dp)
-                        .onGloballyPositioned { coords ->
-                            val rect = coords.boundsInRoot()
-                            dragState.dockSlotBounds[rank] = rect
+                        .reportBoundsTo(dragState.dockSlotBounds, rank)
+                        .then(
                             if (app != null) {
-                                dragState.dockItemBounds[app.packageName] = rect
-                            }
-                        }
+                                Modifier.reportBoundsTo(dragState.dockItemBounds, app.packageName)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .then(
                             if (app != null) {
                                 Modifier.draggableTilePointer(
@@ -3632,11 +3633,14 @@ fun LawnchairSideDock(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                val rect = coords.boundsInRoot()
-                                dragState.dockSlotBounds[rank] = rect
-                                if (app != null) dragState.dockItemBounds[app.packageName] = rect
-                            }
+                            .reportBoundsTo(dragState.dockSlotBounds, rank)
+                            .then(
+                                if (app != null) {
+                                    Modifier.reportBoundsTo(dragState.dockItemBounds, app.packageName)
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .then(
                                 if (app != null) {
                                     Modifier.draggableTilePointer(
@@ -3736,6 +3740,27 @@ fun LawnchairSideDock(
     }
 }
 
+/**
+ * Records this item's on-screen bounds in [map] under [key] (drag & drop hit testing) and deletes the
+ * record when the item leaves the screen or its key changes, so removed / hidden / moved icons never
+ * keep acting as drop targets. Only deletes its own record, in case another item already took the key.
+ */
+@Composable
+private fun <K> Modifier.reportBoundsTo(map: MutableMap<K, Rect>, key: K): Modifier {
+    val lastReported = remember(map, key) { arrayOfNulls<Rect>(1) }
+    DisposableEffect(map, key) {
+        onDispose {
+            val mine = lastReported[0]
+            if (mine != null && map[key] == mine) map.remove(key)
+        }
+    }
+    return this.onGloballyPositioned { coords ->
+        val rect = coords.boundsInRoot()
+        lastReported[0] = rect
+        map[key] = rect
+    }
+}
+
 /** Maps one stored Home cell to an app, or null for an empty / hidden / uninstalled cell. */
 private fun mapHomeCell(pkg: String, hidden: Set<String>, appByPkg: Map<String, AppInfo>): AppInfo? =
     if (pkg.isEmpty() || pkg in hidden) null else appByPkg[pkg]
@@ -3776,7 +3801,6 @@ fun HomeIconGridPane(
     reportDropSlot: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
@@ -3827,9 +3851,7 @@ fun HomeIconGridPane(
                             .animateItem(
                                 placementSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
                             )
-                            .onGloballyPositioned { coords ->
-                                dragState.folderItemBounds[folder.id] = coords.boundsInRoot()
-                            }
+                            .reportBoundsTo(dragState.folderItemBounds, folder.id)
                             .draggableFolderPointer(
                                 folder = folder,
                                 inUnfolded = isUnfoldedContext,
@@ -3932,9 +3954,7 @@ fun HomeIconGridPane(
                         .animateItem(
                             placementSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
                         )
-                        .onGloballyPositioned { coords ->
-                            dragState.homeItemBounds[app.packageName] = coords.boundsInRoot()
-                        }
+                        .reportBoundsTo(dragState.homeItemBounds, app.packageName)
                         .draggableTilePointer(
                             packageName = app.packageName,
                             fromDock = false,
@@ -4016,9 +4036,51 @@ fun HomeIconGridPane(
             }
         }
 
-        // Live Finger-Following, Grid-Snapped Silhouette Preview for Folders & Icons
-        // Uses normalized root->local coordinates (100% immune to workspace zoom-out scale) and
-        // matches LazyVerticalGrid's exact Arrangement.Bottom / Top alignment and item spacing!
+        // Live finger-following silhouette lives in its own composable so per-frame pointer
+        // updates only recompose the silhouette, not the whole icon grid.
+        HomeDropSilhouette(
+            dragState = dragState,
+            gridBounds = gridBounds,
+            gridLocalSize = gridLocalSize,
+            isDraggingFolderHere = isDraggingFolderHere,
+            isDraggingIconHere = isDraggingIconHere,
+            columns = columns,
+            settings = settings,
+            iconSizeDp = iconSizeDp,
+            folderCount = folders.size,
+            appCount = apps.size,
+            bottomAlign = bottomAlign,
+            pageIndex = pageIndex,
+            reportDropSlot = reportDropSlot,
+        )
+    }
+}
+
+/**
+ * Live Finger-Following, Grid-Snapped Silhouette Preview for Folders & Icons.
+ * Uses normalized root->local coordinates (immune to workspace zoom-out scale) and
+ * matches LazyVerticalGrid's exact Arrangement.Bottom / Top alignment and item spacing.
+ * Also reports the hovered Home slot to [HomeDragState] for free placement drops.
+ */
+@Composable
+private fun HomeDropSilhouette(
+    dragState: HomeDragState,
+    gridBounds: Rect?,
+    gridLocalSize: IntSize,
+    isDraggingFolderHere: Boolean,
+    isDraggingIconHere: Boolean,
+    columns: Int,
+    settings: LauncherSettings,
+    iconSizeDp: Float,
+    folderCount: Int,
+    appCount: Int,
+    bottomAlign: Boolean,
+    pageIndex: Int,
+    reportDropSlot: Boolean,
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    run {
         val bounds = gridBounds
         val showMovingSilhouette = (isDraggingFolderHere || isDraggingIconHere) &&
             bounds != null && bounds.width > 16f && bounds.height > 16f &&
@@ -4076,14 +4138,14 @@ fun HomeIconGridPane(
                 // Translate the snapped on-screen cell into a stored Home slot index
                 // (folders always occupy the first cells of the page).
                 val rowFromTop = if (bottomAlign) {
-                    val totalRows = (folders.size + apps.size + safeCols - 1) / safeCols
+                    val totalRows = (folderCount + appCount + safeCols - 1) / safeCols
                     (totalRows.coerceAtLeast(1) - 1 - snapRow).coerceAtLeast(0)
                 } else {
                     snapRow
                 }
-                val capacity = (maxRows * safeCols - folders.size).coerceAtLeast(1)
+                val capacity = (maxRows * safeCols - folderCount).coerceAtLeast(1)
                 reportCapacity = capacity
-                reportSlot = (rowFromTop * safeCols + snapCol - folders.size).coerceIn(0, capacity - 1)
+                reportSlot = (rowFromTop * safeCols + snapCol - folderCount).coerceIn(0, capacity - 1)
             }
 
             val targetCellOffset = IntOffset(cellX, cellY)

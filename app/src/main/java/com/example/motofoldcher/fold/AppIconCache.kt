@@ -1,6 +1,7 @@
 package com.rafyvitto.MotoFoldcher.fold
 
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -152,11 +153,43 @@ object AppIconCache {
     }
 
     suspend fun loadInstalledAppsFast(context: Context): List<AppInfo> = withContext(Dispatchers.IO) {
+        loadViaLauncherApps(context) ?: loadViaPackageManager(context)
+    }
+
+    /**
+     * Primary source: the launcher API ([LauncherApps]), the same list the system launcher shows,
+     * independent of package-visibility rules. Still one entry per package for the current user,
+     * because Home pages, folders and the dock identify apps by package name.
+     * Returns null if the service is unavailable or returns nothing, so the caller falls back.
+     */
+    private fun loadViaLauncherApps(context: Context): List<AppInfo>? = runCatching {
+        val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return@runCatching null
+        val activities = launcherApps.getActivityList(null, Process.myUserHandle())
+        if (activities.isEmpty()) return@runCatching null
+        activities
+            .asSequence()
+            .filter { it.componentName.packageName != context.packageName }
+            .distinctBy { it.componentName.packageName }
+            .map { info ->
+                val pkg = info.componentName.packageName
+                val act = info.componentName.className
+                if (act.isNotEmpty()) packageToActivity[pkg] = act
+                AppInfo(
+                    label = info.label?.toString().orEmpty().ifBlank { pkg },
+                    packageName = pkg,
+                    activityName = act,
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+            .toList()
+    }.getOrNull()
+
+    private fun loadViaPackageManager(context: Context): List<AppInfo> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
-        pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        return pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
             .asSequence()
             .filter { it.activityInfo.packageName != context.packageName }
             .distinctBy { it.activityInfo.packageName }
@@ -347,7 +380,12 @@ object AppIconCache {
         } else {
             null
         }
-        val sysDrawable = packDrawable ?: pm.getApplicationIcon(packageName)
+        // Prefer the launcher activity's own icon (what the system launcher shows), then the app icon.
+        val sysDrawable = packDrawable
+            ?: activityName.takeIf { it.isNotBlank() }?.let { act ->
+                runCatching { pm.getActivityIcon(ComponentName(packageName, act)) }.getOrNull()
+            }
+            ?: pm.getApplicationIcon(packageName)
         val full = drawableToBitmap(sysDrawable, iconPx).asImageBitmap()
         val mono = if (needMonochrome && packDrawable == null) {
             extractMonochromeBitmap(sysDrawable, iconPx)?.asImageBitmap()

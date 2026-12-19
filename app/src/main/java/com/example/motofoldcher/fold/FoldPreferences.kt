@@ -10,9 +10,12 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 val Context.launcherDataStore by preferencesDataStore(name = "lawnchair_fold_prefs")
@@ -1240,6 +1243,8 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
     return launcherDataStore.data.map { prefs ->
         parseLauncherSettings(prefs, defaultInstalledPackages)
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 }
 
 /**
@@ -1249,9 +1254,13 @@ fun Context.observeLauncherSettings(defaultInstalledPackages: List<String>): Flo
 fun Context.observeLauncherSettings(
     defaultInstalledPackagesFlow: StateFlow<List<String>>,
 ): Flow<LauncherSettings> {
+    // Parsing every page / folder / widget list is done off the main thread, and identical results
+    // (e.g. a save that changed nothing) don't recompose the launcher.
     return combine(launcherDataStore.data, defaultInstalledPackagesFlow) { prefs, defaults ->
         parseLauncherSettings(prefs, defaults)
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 }
 
 private fun parseLauncherSettings(
