@@ -674,6 +674,7 @@ object PrefKeys {
     val DRAWER_SEARCH_BOTTOM = booleanPreferencesKey("lc_drawer_search_bottom")
     val DRAWER_FAST_SCROLLER = booleanPreferencesKey("lc_drawer_az_rail")
     val DRAWER_COLUMNS_EXPANDED = intPreferencesKey("lc_drawer_cols_expanded")
+    val UNFOLDED_DRAWER_PAGES_ROWS = intPreferencesKey("lc_unfolded_drawer_pages_rows")
     val DRAWER_SURFACE_STYLE = stringPreferencesKey("lc_drawer_surface_style")
     val DRAWER_BG_COLOR = stringPreferencesKey("lc_drawer_bg_color")
     val DRAWER_BG_ALPHA = floatPreferencesKey("lc_drawer_bg_alpha")
@@ -924,6 +925,7 @@ data class LauncherSettings(
     val drawerSearchAtBottom: Boolean = false,
     val drawerShowFastScroller: Boolean = false,
     val drawerExpandedColumns: Int = 6,
+    val unfoldedDrawerPagesRows: Int = 5,
     val drawerSurfaceStyle: SurfaceStyleOption = SurfaceStyleOption.MATCH_THEME,
     val drawerBackgroundColor: SurfaceTintOption = SurfaceTintOption.THEME_SURFACE,
     val drawerBackgroundAlpha: Float = 0.96f,
@@ -1322,6 +1324,7 @@ private fun parseLauncherSettings(
             drawerSearchAtBottom = prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] ?: false,
             drawerShowFastScroller = prefs[PrefKeys.DRAWER_FAST_SCROLLER] ?: false,
             drawerExpandedColumns = (prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] ?: 6).coerceIn(5, 8),
+            unfoldedDrawerPagesRows = (prefs[PrefKeys.UNFOLDED_DRAWER_PAGES_ROWS] ?: 5).coerceIn(3, 7),
             drawerSurfaceStyle = SurfaceStyleOption.fromKey(prefs[PrefKeys.DRAWER_SURFACE_STYLE]),
             drawerBackgroundColor = SurfaceTintOption.fromKey(prefs[PrefKeys.DRAWER_BG_COLOR]),
             drawerBackgroundAlpha = (prefs[PrefKeys.DRAWER_BG_ALPHA] ?: 0.52f).coerceIn(0.05f, 1f),
@@ -1451,6 +1454,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.DRAWER_SEARCH_BOTTOM] = updated.drawerSearchAtBottom
         prefs[PrefKeys.DRAWER_FAST_SCROLLER] = updated.drawerShowFastScroller
         prefs[PrefKeys.DRAWER_COLUMNS_EXPANDED] = updated.drawerExpandedColumns
+        prefs[PrefKeys.UNFOLDED_DRAWER_PAGES_ROWS] = updated.unfoldedDrawerPagesRows
         prefs[PrefKeys.DRAWER_SURFACE_STYLE] = updated.drawerSurfaceStyle.key
         prefs[PrefKeys.DRAWER_BG_COLOR] = updated.drawerBackgroundColor.key
         prefs[PrefKeys.DRAWER_BG_ALPHA] = updated.drawerBackgroundAlpha

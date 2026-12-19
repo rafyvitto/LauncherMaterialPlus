@@ -123,6 +123,32 @@ fun FoldableSettingsSheet(
             onSelect = { selected -> onUpdate { it.copy(drawerLayout = selected) } },
         )
 
+        if (settings.drawerLayout == FoldDrawerLayout.PAGES) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Two pages drawer rows: ${settings.unfoldedDrawerPagesRows}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Number of icon rows per page spread when unfolded",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = settings.unfoldedDrawerPagesRows.toFloat(),
+                    onValueChange = { value -> onUpdate { it.copy(unfoldedDrawerPagesRows = value.roundToInt().coerceIn(3, 7)) } },
+                    valueRange = 3f..7f,
+                    steps = 3,
+                )
+            }
+        }
+
         HorizontalDivider()
         SectionHeading("Transition")
 

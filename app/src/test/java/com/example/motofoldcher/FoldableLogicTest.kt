@@ -920,6 +920,7 @@ class FoldableLogicTest {
             folderOpenAnimation = FolderOpenAnimation.ONE_UI_MORPH_ICON,
             drawerTransitionAnimation = DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM,
             taskbarDrawerTransitionAnimation = DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING,
+            unfoldedDrawerPagesRows = 4,
             popupMenuAnimation = PopupMenuAnimation.GLIDE_REVEAL,
             appOpenAnimation = AppOpenAnimation.ONE_UI_SPRING_ZOOM,
         )
@@ -930,6 +931,7 @@ class FoldableLogicTest {
         assertEquals(FolderOpenAnimation.ONE_UI_MORPH_ICON, restored.folderOpenAnimation)
         assertEquals(DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM, restored.drawerTransitionAnimation)
         assertEquals(DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING, restored.taskbarDrawerTransitionAnimation)
+        assertEquals(4, restored.unfoldedDrawerPagesRows)
         assertEquals(PopupMenuAnimation.GLIDE_REVEAL, restored.popupMenuAnimation)
         assertEquals(AppOpenAnimation.ONE_UI_SPRING_ZOOM, restored.appOpenAnimation)
 

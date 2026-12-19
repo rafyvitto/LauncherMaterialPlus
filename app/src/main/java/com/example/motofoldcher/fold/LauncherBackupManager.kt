@@ -243,6 +243,7 @@ object LauncherBackupManager {
         put("gestureSensitivity", settings.gestureSensitivity.toDouble())
         put("appPairFirstPkg", settings.appPairFirstPkg)
         put("appPairSecondPkg", settings.appPairSecondPkg)
+        put("unfoldedDrawerPagesRows", settings.unfoldedDrawerPagesRows)
         put("homeSwipeAnimation", settings.homeSwipeAnimation.key)
         put("wallpaperDepthEffect", settings.wallpaperDepthEffect)
         put("wallpaperTopShadow", settings.wallpaperTopShadow)
@@ -324,6 +325,7 @@ object LauncherBackupManager {
         gestureSensitivity = json.optDouble("gestureSensitivity", base.gestureSensitivity.toDouble()).toFloat().coerceIn(0.6f, 1.6f),
         appPairFirstPkg = json.optString("appPairFirstPkg", base.appPairFirstPkg),
         appPairSecondPkg = json.optString("appPairSecondPkg", base.appPairSecondPkg),
+        unfoldedDrawerPagesRows = json.optInt("unfoldedDrawerPagesRows", base.unfoldedDrawerPagesRows).coerceIn(3, 7),
         homeSwipeAnimation = HomeSwipeAnimation.fromKey(json.optString("homeSwipeAnimation", base.homeSwipeAnimation.key)),
         wallpaperDepthEffect = json.optBoolean("wallpaperDepthEffect", base.wallpaperDepthEffect),
         wallpaperTopShadow = json.optBoolean("wallpaperTopShadow", base.wallpaperTopShadow),

@@ -379,7 +379,7 @@ fun LawnchairAppDrawer(
     val searchPill: @Composable () -> Unit = {
         Surface(
             shape = searchPillShape,
-            color = searchPillBg,
+            color = Color.Transparent,
             contentColor = searchTextTint,
             shadowElevation = if (spec.shadows) 2.dp else 0.dp,
             border = BorderStroke(
@@ -639,10 +639,9 @@ fun LawnchairAppDrawer(
                     .navigationBarsPadding(),
             ) {
                 if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES) {
-                    val rowsPerPane = ((configuration.screenHeightDp - 190) / (effectiveIconSize + 44f))
-                        .toInt()
-                        .coerceIn(5, 7)
-                    val perPane = (effectiveColumns * rowsPerPane).coerceAtLeast(12)
+                    val targetPageRows = if (effectiveImePadding > 0.dp) 2 else settings.unfoldedDrawerPagesRows.coerceIn(3, 7)
+                    val rowsPerPane = targetPageRows
+                    val perPane = (effectiveColumns * rowsPerPane).coerceAtLeast(6)
                     val pages = remember(filteredApps, perPane) {
                         filteredApps.chunked(perPane).ifEmpty { listOf(emptyList()) }
                     }
@@ -671,8 +670,12 @@ fun LawnchairAppDrawer(
                             )
 
                             Row(modifier = Modifier.fillMaxSize()) {
-                                val pagePaneTopClearanceDp = if (!isSearchAtBottom) 36.dp else 20.dp
-                                val pagePaneBottomClearanceDp = if (isSearchAtBottom) 42.dp + effectiveImePadding else 20.dp + effectiveImePadding
+                                val pagePaneTopClearanceDp = if (!isSearchAtBottom) 96.dp + effectiveImePadding else 52.dp
+                                val pagePaneBottomClearanceDp = if (isSearchAtBottom) {
+                                    if (effectiveImePadding > 0.dp) 82.dp + effectiveImePadding else 98.dp
+                                } else {
+                                    28.dp + effectiveImePadding
+                                }
                                 DrawerScrollableGrid(
                                     apps = pages.getOrElse(leftIdx) { emptyList() },
                                     columns = effectiveColumns,

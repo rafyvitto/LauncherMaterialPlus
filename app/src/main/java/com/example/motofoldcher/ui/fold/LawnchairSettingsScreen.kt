@@ -137,6 +137,7 @@ import com.rafyvitto.MotoFoldcher.fold.ColorStyleOption
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
+import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
@@ -2209,14 +2210,32 @@ private fun AppDrawerSettingsContent(
             )
         }
         if (isFoldableDevice) {
-            Column {
-                Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = settings.drawerExpandedColumns.toFloat(),
-                    onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt()) } },
-                    valueRange = 5f..8f,
-                    steps = 2,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column {
+                    Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Slider(
+                        value = settings.drawerExpandedColumns.toFloat(),
+                        onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt().coerceIn(5, 8)) } },
+                        valueRange = 5f..8f,
+                        steps = 2,
+                    )
+                }
+                if (settings.drawerLayout == FoldDrawerLayout.PAGES) {
+                    Column {
+                        Text("Two pages drawer rows: ${settings.unfoldedDrawerPagesRows}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Number of icon rows per page spread when unfolded",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Slider(
+                            value = settings.unfoldedDrawerPagesRows.toFloat(),
+                            onValueChange = { value -> onUpdate { it.copy(unfoldedDrawerPagesRows = value.roundToInt().coerceIn(3, 7)) } },
+                            valueRange = 3f..7f,
+                            steps = 3,
+                        )
+                    }
+                }
             }
         }
 

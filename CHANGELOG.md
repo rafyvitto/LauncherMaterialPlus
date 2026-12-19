@@ -2,6 +2,24 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.6] - 2026-12-18
+
+Introduces customizable row counts (3 to 7 rows) for the "Two pages" foldable app drawer, transparent search pill surface rendering for crystal-clear frosted icon backdrops, keyboard IME height compensation, and floating taskbar overlay fixes.
+
+### New Features & Enhancements
+- **Customizable Two Pages Drawer Rows (`FoldPreferences.kt`, `LawnchairAppDrawer.kt`, `FoldableSettingsSheet.kt`)**:
+  - Added **Two pages drawer rows** setting (`unfoldedDrawerPagesRows`) allowing users to select 3, 4, 5, 6, or 7 rows of app icons per page spread on the unfolded inner display.
+  - Dynamically calculates page spread chunking (`filteredApps.chunked(perPane)`) so all chosen rows render without truncating or leaving empty gaps.
+- **Crystal-Clear Frosted Search Bar Backdrop Overlay (`LawnchairAppDrawer.kt`)**:
+  - Updated `Surface` rendering in `searchPill()` to use `color = Color.Transparent`, preventing solid surface color fills from obscuring the Haze 2 backdrop.
+  - App icons and text labels gliding underneath the search bar remain **100% visibly frosted, blurred, and readable behind the search pill**.
+
+### Bug Fixes
+- **Software Keyboard Inset & Top Clearance Fixes (`LawnchairAppDrawer.kt`, `TaskbarOverlayHost.kt`)**:
+  - Dynamically caps `rowsPerPane` to 2 rows when the virtual keyboard opens, preventing app tiles from being trapped behind the keyboard or search bar.
+  - Adjusted top clearance padding (`pagePaneTopClearanceDp = 52.dp`) so top row icons sit comfortably inside the sheet card without clipping against top drag handle pills or rounded corners.
+  - Fixed floating taskbar app drawer container height (`fillMaxHeight(1.0f)` when keyboard is active) to eliminate card collapsing.
+
 ## [v1.6.5] - 2026-12-17
 
 Introduces Material 3 Expressive animated page indicator dots, frosted translucent search bar backdrop overlays across all screen modes, and horizontal-only paging for the "Two pages" foldable app drawer.
