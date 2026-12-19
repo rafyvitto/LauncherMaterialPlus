@@ -6,7 +6,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.view.Display
 import android.view.Surface
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
@@ -284,12 +286,12 @@ fun rememberLiquidLightDirection(enabled: Boolean): State<LiquidLightVector> {
                     lastRawY = rawY
                 }
 
-                @Suppress("DEPRECATION")
                 val rotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    runCatching { context.display.rotation }.getOrNull()
-                        ?: windowManager?.defaultDisplay?.rotation
-                        ?: Surface.ROTATION_0
+                    val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+                    val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: runCatching { context.display }.getOrNull()
+                    display?.rotation ?: Surface.ROTATION_0
                 } else {
+                    @Suppress("DEPRECATION")
                     windowManager?.defaultDisplay?.rotation ?: Surface.ROTATION_0
                 }
 

@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Android 17 (API 37) & Platform Transition Safeguards
+-keepclassmembers class * {
+    public void onActivityResult(int, int, android.content.Intent);
+}

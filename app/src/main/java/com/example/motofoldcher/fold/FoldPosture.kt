@@ -282,10 +282,10 @@ fun rememberFoldScreenState(): FoldScreenState {
 
 private fun currentDisplayRotation(context: Context): Int {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        try {
-            return context.display.rotation
-        } catch (_: UnsupportedOperationException) {
-            // Fall through to WindowManager for non-display contexts
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val display = dm?.getDisplay(Display.DEFAULT_DISPLAY) ?: runCatching { context.display }.getOrNull()
+        if (display != null) {
+            return display.rotation
         }
     }
     @Suppress("DEPRECATION")
