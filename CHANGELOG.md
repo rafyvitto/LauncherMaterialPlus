@@ -2,6 +2,27 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.9] - 2026-12-19
+
+A performance and reliability release: smoother drags on Home, lighter frosted & Liquid Glass rendering, faster widget cards, and more dependable system actions.
+
+### Improvements
+- **Smoother Home drags (`LawnchairHomeComponents.kt`, `HomeLayoutEditor.kt`)**:
+  - The "Drop here" outline now updates on its own, so moving your finger no longer redraws the whole icon grid.
+  - Drop-target tracking no longer forces the whole Home screen to redraw on every frame of a drag.
+- **Lighter glass effects (`Material3FrostedEngine.kt`, `LiquidGlassEngine.kt`)**:
+  - Frosted wallpaper backdrop, frosted acrylic bevel and the Liquid Glass rim reuse their shapes and shaders instead of rebuilding them every frame (the Liquid Glass rim redraws constantly while you tilt the phone).
+  - The frosted wallpaper backdrop now stays aligned with the wallpaper while surfaces slide or zoom.
+  - Haze blur and glass styles are only rebuilt when their settings change.
+- **Settings off the main thread (`FoldPreferences.kt`)**: launcher settings are read in the background, and saves that change nothing no longer refresh the screen.
+- **Faster widget cards (`WidgetPickerSheet.kt`)**: the installed-widget list is cached (refreshed when Android reports a change) and widget names load in the background.
+- **App list (`AppIconCache.kt`)**: apps now come from the same system launcher list your phone's own launcher uses (with the previous method as a fallback), and icons use each launcher entry's own icon.
+- **Notification shade & Quick Settings (`MainActivity.kt`, `TaskbarAccessibilityService.kt`)**: open through the accessibility service when the Taskbar Accessibility Service is on, which is more reliable on newer Android; otherwise the previous method is used.
+- Removed a duplicate icon-pack preload and made the hidden wallpaper-zoom call look itself up only once (and stop trying if Android blocks it).
+
+### Bug Fixes
+- Fixed icons that were removed, hidden, moved to the dock or into a folder still acting as invisible drop targets on Home, in folders and on the dock.
+
 ## [v1.6.8] - 2026-12-19
 
 Home icons now stay exactly where you drop them, the inner screen two-pages App Drawer gets proper search and swipe-to-close behaviour, scrollable widgets no longer trigger the drawer, the outer screen Edit mode keeps true proportions, and the floating taskbar App Drawer gets smooth, distinct opening animations.
