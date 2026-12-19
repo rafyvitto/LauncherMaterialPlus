@@ -2,6 +2,41 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.7] - 2026-12-19
+
+Reworks Home folder drag & drop (drag apps in, out, and freely around inside folders, across folder pages), makes every App Drawer transition visibly distinct, gives the taskbar drawer its own animated transition, and adds two-finger swipe gestures plus a lock screen action.
+
+### New Features & Enhancements
+- **Folder Drag & Drop (`HomeLayoutEditor.kt`, `LawnchairHomeComponents.kt`, `MainActivity.kt`)**:
+  - Drag an app from Home, the Dock, or the App Drawer onto a folder to add it. Hovering over a folder for a moment springs it open so you can place the app exactly where you want.
+  - Drag an app **out** of an open folder: the folder closes as soon as you leave its panel and the app can be dropped on Home, the Dock, another folder, or Remove ("Removed from folder"). Folders left empty are deleted automatically.
+  - **Free reordering inside folders**: icons shift live around the dragged app (a faded silhouette marks where it will land), and dropping saves exactly the order you saw.
+  - **Move between folder pages**: hold the dragged app near the left or right edge of a paginated folder to flip pages (repeats while held, with haptic feedback).
+  - Long-pressing an app inside a folder now opens the full app menu (Widgets, Pin to dock, Add to Home, Hide, Edit icon, Remove from folder).
+- **Distinct App Drawer Transitions (`DrawerTransitionMath.kt`, `MainActivity.kt`, `LawnchairAppDrawer.kt`)**:
+  - **Supernova Depth & Blur**: the drawer zooms in and fades while Home falls back to 0.85x and blurs (blur on Android 12+).
+  - **M3 Expressive Spring**: bouncy slide-up with app rows popping in one after another.
+  - **OneUI Depth Slide**: short rise and fade while Home lifts up and darkens.
+  - **Classic Vertical Slide**: plain 1:1 slide with no fade, zoom, scrim or bounce.
+  - Every style also applies while dragging the drawer with your finger, and the selected style's spring is now used when you let go.
+- **Taskbar Drawer Transitions (`TaskbarOverlayHost.kt`)**:
+  - The floating taskbar App Drawer now animates open **and** closed using its own **Taskbar drawer transition** setting (previously it had no animation and the setting was ignored). Launching an app still closes it instantly.
+- **Two-Finger Swipe Gestures & Lock Screen Action (`MainActivity.kt`, `FoldPreferences.kt`, `TaskbarAccessibilityService.kt`, `LawnchairSettingsScreen.kt`)**:
+  - New configurable **two-finger swipe up** (default: Search) and **two-finger swipe down** (default: Notifications) gestures.
+  - New **Lock screen / Sleep device** gesture action (requires the Taskbar Accessibility Service).
+
+### Bug Fixes
+- **Folders**:
+  - Fixed tapping an app inside a folder launching it twice.
+  - Fixed dropping an app from the App Drawer onto Home also silently removing it from unrelated folders.
+  - Fixed apps dragged from a folder to the Dock or Remove staying inside the folder.
+  - Fixed Home pages flipping underneath an open folder while flipping folder pages at the edge.
+- **App Drawer**: Fixed the drawer's release animation being fought by a second, hard-coded spring when opening by swipe or pulling it closed.
+- **Android 17 (API 37) (`FoldPosture.kt`, `LiquidGlassEngine.kt`, `proguard-rules.pro`)**: Display rotation is now read through `DisplayManager` (with safe fallbacks) and ProGuard keep rules were added for platform transition callbacks.
+
+### Tests
+- Added `HomeFolderDragTest` (20 tests) and `DrawerTransitionMathTest` (10 tests).
+
 ## [v1.6.6] - 2026-12-18
 
 Introduces customizable row counts (3 to 7 rows) for the "Two pages" foldable app drawer, transparent search pill surface rendering for crystal-clear frosted icon backdrops, keyboard IME height compensation, and floating taskbar overlay fixes.
