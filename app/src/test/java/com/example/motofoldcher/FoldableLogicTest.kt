@@ -400,8 +400,9 @@ class FoldableLogicTest {
             targetPage = 2,
             targetPkg = null,
         )
+        // Free placement: com.b stays in its own cell (index 1), leaving an empty cell where com.a was
         assertEquals(
-            listOf(listOf("com.b"), listOf("com.c"), listOf("com.a")),
+            listOf(listOf("", "com.b"), listOf("com.c"), listOf("com.a")),
             movedToNewPage,
         )
 

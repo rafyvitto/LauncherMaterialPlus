@@ -786,11 +786,33 @@ enum class DrawerTransitionAnimation(
     val key: String,
     val label: String,
     val description: String,
+    /** Description of the same style on the floating taskbar app drawer (a card over another app). */
+    val taskbarDescription: String,
 ) {
-    SUPERNOVA_DEPTH_ZOOM("supernova_depth_zoom", "Supernova Depth & Blur", "Drawer zooms in and fades while Home falls back (0.85x) and blurs"),
-    M3_EXPRESSIVE_SPRING("m3_expressive_spring", "M3 Expressive Spring", "Bouncy slide-up with app rows popping in one after another"),
-    ONE_UI_SLIDE("one_ui_slide", "OneUI Depth Slide", "Short rise and fade while Home lifts up and darkens"),
-    CLASSIC_SLIDE("classic_slide", "Classic Vertical Slide", "Plain 1:1 slide-up, no fade, zoom or bounce"),
+    SUPERNOVA_DEPTH_ZOOM(
+        "supernova_depth_zoom",
+        "Supernova Depth & Blur",
+        "Drawer zooms in and fades while Home falls back (0.85x) and blurs",
+        "Card grows from 82% and fades in place while the app behind blurs and dims",
+    ),
+    M3_EXPRESSIVE_SPRING(
+        "m3_expressive_spring",
+        "M3 Expressive Spring",
+        "Bouncy slide-up with app rows popping in one after another",
+        "Card springs up out of the taskbar with a slight overshoot, app rows pop in one by one",
+    ),
+    ONE_UI_SLIDE(
+        "one_ui_slide",
+        "OneUI Depth Slide",
+        "Short rise and fade while Home lifts up and darkens",
+        "Card rises a short distance and fades in over a strongly darkened app",
+    ),
+    CLASSIC_SLIDE(
+        "classic_slide",
+        "Classic Vertical Slide",
+        "Plain 1:1 slide-up, no fade, zoom or bounce",
+        "Card slides up from below the screen: no fade, zoom or blur, light dim",
+    ),
     ;
 
     companion object {
@@ -987,8 +1009,8 @@ data class LauncherSettings(
     val taskbarOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
     val taskbarDrawerTransitionAnimation: DrawerTransitionAnimation = DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM,
 ) {
-    val coverHomePackages: List<String> get() = coverHomePages.flatten()
-    val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten()
+    val coverHomePackages: List<String> get() = coverHomePages.flatten().filter { it.isNotEmpty() }
+    val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten().filter { it.isNotEmpty() }
 
     /**
      * Returns the fixed Hotseat dock slots owned by the requested display.
@@ -1073,7 +1095,7 @@ data class LauncherSettings(
         if (newLayout != FoldHomeLayout.INDEPENDENT) {
             return copy(homeLayout = newLayout)
         }
-        val nextUnfoldedPages = if (unfoldedHomePages.flatten().isEmpty() && coverHomePages.flatten().isNotEmpty()) {
+        val nextUnfoldedPages = if (unfoldedHomePackages.isEmpty() && coverHomePackages.isNotEmpty()) {
             coverHomePages.map { it.toList() }
         } else {
             unfoldedHomePages
@@ -1152,8 +1174,9 @@ internal fun decodeHomePages(
         return emptyList()
     }
     return if (encoded.contains(';')) {
+        // Empty entries inside a page are free-placement gaps (empty grid cells); trailing ones are dropped.
         val rawPages = encoded.split(';')
-            .map { page -> page.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+            .map { page -> page.split(',').map { it.trim() }.dropLastWhile { it.isEmpty() } }
             .toMutableList()
         while (rawPages.size > 1 && rawPages.last().isEmpty()) {
             rawPages.removeAt(rawPages.lastIndex)
@@ -1167,13 +1190,17 @@ internal fun decodeHomePages(
 
 internal fun encodeHomePages(pages: List<List<String>>): String {
     val seen = HashSet<String>()
+    // Keep empty cells (free placement) in place; a duplicate package becomes an empty cell so nothing shifts.
     val cleaned = pages.map { page ->
-        page.filter { it.isNotEmpty() && seen.add(it) }
+        page.map { if (it.isNotEmpty() && seen.add(it)) it else EMPTY_HOME_SLOT }.dropLastWhile { it.isEmpty() }
     }.toMutableList()
     while (cleaned.size > 1 && cleaned.last().isEmpty()) {
         cleaned.removeAt(cleaned.lastIndex)
     }
-    return cleaned.joinToString(";") { it.joinToString(",") }
+    val joined = cleaned.joinToString(";") { it.joinToString(",") }
+    // A single page without ';' would be read back as the legacy flat list (which drops gaps),
+    // so mark it as paged format; the trailing empty page is trimmed again on decode.
+    return if (cleaned.size == 1 && cleaned[0].any { it.isEmpty() }) "$joined;" else joined
 }
 
 private fun decodeFolderList(encoded: String?): List<HomeFolderEntry> =
@@ -1265,7 +1292,7 @@ private fun parseLauncherSettings(
         )
         val unfoldedPages = decodeHomePages(
             prefs[PrefKeys.UNFOLDED_HOME_ORDER],
-            coverPages.flatten(),
+            coverPages.flatten().filter { it.isNotEmpty() },
             unfoldedPerPage,
         )
 

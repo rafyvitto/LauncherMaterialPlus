@@ -80,6 +80,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -205,6 +209,7 @@ class TaskbarOverlayHost(
     private var barParams: WindowManager.LayoutParams? = null
     private var lastBarDockedInButtonBar: Boolean? = null
     private var drawerContainerView: FrameLayout? = null
+    private var drawerParams: WindowManager.LayoutParams? = null
     private var pendingHideJob: Job? = null
     private var isStarted: Boolean = false
 
@@ -660,19 +665,20 @@ class TaskbarOverlayHost(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             windowType,
+            // No FLAG_DIM_BEHIND: the dim is drawn and animated by the drawer itself.
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_DIM_BEHIND or
                 (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0),
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.CENTER
-            dimAmount = 0.42f
             @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                blurBehindRadius = 44
+                // Ramped up with the opening motion (see setDrawerBlurFraction)
+                blurBehindRadius = 0
             }
         }
+        drawerParams = params
 
         val container = object : FrameLayout(hostContext) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -713,6 +719,7 @@ class TaskbarOverlayHost(
                         onExitFinished = {
                             if (!drawerShownFlow.value) detachDrawerWindow()
                         },
+                        onBlurFraction = { fraction -> setDrawerBlurFraction(fraction) },
                     )
                 }
             }
@@ -736,6 +743,20 @@ class TaskbarOverlayHost(
         }
     }
 
+    /** Maximum blur-behind radius of the taskbar drawer window (px). */
+    private val drawerMaxBlurRadius = 44
+
+    /** Sets the drawer window's blur-behind to [fraction] of the maximum radius (Android 12+). */
+    private fun setDrawerBlurFraction(fraction: Float) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val view = drawerContainerView ?: return
+        val params = drawerParams ?: return
+        val radius = (drawerMaxBlurRadius * fraction.coerceIn(0f, 1f)).roundToInt()
+        if (params.blurBehindRadius == radius || !view.isAttachedToWindow) return
+        params.blurBehindRadius = radius
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
     /** Plays the selected taskbar drawer transition in reverse, then removes the window (with a safety timeout). */
     private fun closeDrawerWindowAnimated() {
         if (drawerContainerView == null) return
@@ -753,6 +774,7 @@ class TaskbarOverlayHost(
         drawerShownFlow.value = false
         val view = drawerContainerView ?: return
         drawerContainerView = null
+        drawerParams = null
         if (view.isAttachedToWindow) {
             runCatching { windowManager.removeViewImmediate(view) }
         }
@@ -1202,6 +1224,7 @@ private fun FloatingAppDrawerOverlay(
     onLaunchPackage: (String) -> Unit,
     onDismiss: () -> Unit,
     onExitFinished: () -> Unit,
+    onBlurFraction: (Float) -> Unit = {},
 ) {
     val spec = LocalThemeSpec.current
     val installedApps by installedAppsFlow.collectAsState()
@@ -1211,11 +1234,27 @@ private fun FloatingAppDrawerOverlay(
     val shown by shownFlow.collectAsState()
     val transitionProgress = remember { Animatable(0f) }
     LaunchedEffect(shown, transitionStyle) {
+        if (shown && transitionProgress.value == 0f) {
+            // The window and its first (heavy) composition take a moment: start the clock only once the
+            // first frame is on screen, otherwise the opening part of the motion is skipped (pause + jump).
+            withFrameNanos { }
+            withFrameNanos { }
+        }
         transitionProgress.animateTo(
             targetValue = if (shown) 1f else 0f,
             animationSpec = DrawerTransitionMath.spring(transitionStyle, opening = shown),
         )
         if (!shown) onExitFinished()
+    }
+    // Window blur-behind follows the motion in a few steps (each step is a window layout update).
+    val latestBlurFraction by rememberUpdatedState(onBlurFraction)
+    LaunchedEffect(transitionStyle) {
+        snapshotFlow {
+            val f = DrawerTransitionMath.floatingFrame(transitionStyle, transitionProgress.value).blurFraction
+            (f.coerceIn(0f, 1f) * 4f).roundToInt()
+        }
+            .distinctUntilChanged()
+            .collect { step -> latestBlurFraction(step / 4f) }
     }
     val screenHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
     val drawerEntrance = remember(transitionStyle) { DrawerEntrance(transitionStyle) { transitionProgress.value } }
@@ -1271,8 +1310,9 @@ private fun FloatingAppDrawerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val p = transitionProgress.value.coerceIn(0f, 1f)
-                drawRect(Color.Black.copy(alpha = 0.28f * p))
+                // Animated dim (replaces the window's instant FLAG_DIM_BEHIND)
+                val f = DrawerTransitionMath.floatingFrame(transitionStyle, transitionProgress.value)
+                drawRect(Color.Black.copy(alpha = f.scrimAlpha.coerceIn(0f, 1f)))
             }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -1306,14 +1346,14 @@ private fun FloatingAppDrawerOverlay(
             },
             modifier = Modifier
                 .graphicsLayer {
-                    // Same per-style motion as the Home drawer; translations are relative to the screen height
-                    // so slide styles start fully off-screen even though this card is centered.
-                    val f = DrawerTransitionMath.frame(transitionStyle, transitionProgress.value)
-                    translationY = f.drawerTranslationYFraction * screenHeightPx
-                    scaleX = f.drawerScale
-                    scaleY = f.drawerScale
-                    transformOrigin = TransformOrigin(0.5f, f.drawerPivotY)
-                    alpha = f.drawerAlpha
+                    // Card-sized per-style motion; translations are relative to the screen height so the
+                    // slide styles start fully off-screen even though this card is centred.
+                    val f = DrawerTransitionMath.floatingFrame(transitionStyle, transitionProgress.value)
+                    translationY = f.translationYFraction * screenHeightPx
+                    scaleX = f.scale
+                    scaleY = f.scale
+                    transformOrigin = TransformOrigin(0.5f, f.pivotY)
+                    alpha = f.alpha
                 }
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()

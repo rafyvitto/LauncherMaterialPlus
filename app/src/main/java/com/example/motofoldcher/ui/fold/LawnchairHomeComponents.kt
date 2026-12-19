@@ -112,6 +112,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -156,6 +157,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1163,8 +1165,21 @@ fun LawnchairWorkspace(
     val bounceStiffness = if (spec.lite) 600f else (420f - settings.expressiveBounce * 120f).coerceAtLeast(220f)
     // Pure GPU Draw-phase zoom-out (never animates HorizontalPager.contentPadding, eliminating
     // per-frame widget re-layout / half-width squishing when dropping an icon, folder, or widget!)
+    // Outer screen Edit mode: the page keeps its exact normal Home layout size (measured outside Edit
+    // mode) and is only scaled down to fit above the edit toolbar, so its proportions match Home.
+    var normalWorkspaceHeightPx by remember { mutableFloatStateOf(0f) }
+    var workspaceSlotHeightPx by remember { mutableFloatStateOf(0f) }
+    val coverOverviewFit = isOverviewMode && !screenState.isLargeScreen &&
+        normalWorkspaceHeightPx > 0f && workspaceSlotHeightPx > 0f
     val overviewScaleTarget = when {
-        isOverviewMode -> if (!screenState.isLargeScreen && screenState.screenWidthDp < 400) 0.90f else 0.85f
+        isOverviewMode -> {
+            val cap = if (!screenState.isLargeScreen && screenState.screenWidthDp < 400) 0.90f else 0.85f
+            if (coverOverviewFit) {
+                minOf(cap, workspaceSlotHeightPx / normalWorkspaceHeightPx * 0.97f).coerceAtLeast(0.6f)
+            } else {
+                cap
+            }
+        }
         isDragging -> 0.87f
         else -> 1f
     }
@@ -1262,8 +1277,12 @@ fun LawnchairWorkspace(
 
     // Build persisted multi-page lists (and extend for any screen-scoped widgets or folders on higher pages)
     val coverPages = remember(allApps, settings.coverHomePages, settings.hiddenPackages, coverWidgets, coverFolders, appByPkg) {
-        val mapped = settings.coverHomePages.map { page ->
-            page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
+        // Free placement: each stored entry is one grid cell. Empty slots, hidden apps and
+        // uninstalled apps render as gaps (null) so the on-screen cell index always matches the
+        // stored index used when dropping an icon.
+        val mapped: MutableList<List<AppInfo?>> = settings.coverHomePages.map { page ->
+            page.map { pkg -> mapHomeCell(pkg, settings.hiddenPackages, appByPkg) }
+                .dropLastWhile { it == null }
         }.toMutableList()
         if (mapped.isEmpty() && coverFolders.isEmpty() && coverWidgets.isEmpty()) {
             mapped.add(allApps.filterNot { settings.hiddenPackages.contains(it.packageName) }.take(12))
@@ -1282,8 +1301,9 @@ fun LawnchairWorkspace(
 
     val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, unfoldedWidgets, unfoldedFolders, appByPkg) {
         if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
-            val mapped = settings.unfoldedHomePages.map { page ->
-                page.filterNot { settings.hiddenPackages.contains(it) }.mapNotNull { appByPkg[it] }
+            val mapped: MutableList<List<AppInfo?>> = settings.unfoldedHomePages.map { page ->
+                page.map { pkg -> mapHomeCell(pkg, settings.hiddenPackages, appByPkg) }
+                    .dropLastWhile { it == null }
             }.toMutableList()
             if (mapped.isEmpty()) mapped.add(emptyList())
             val maxExtraPage = maxOf(
@@ -1348,6 +1368,9 @@ fun LawnchairWorkspace(
             dragState.workspaceBounds = coords.boundsInRoot()
             if (coords.size.height > 0) {
                 workspaceLocalHeightPx = coords.size.height.toFloat()
+                if (!isOverviewMode && !isDragging) {
+                    normalWorkspaceHeightPx = coords.size.height.toFloat()
+                }
             }
         }
         .nestedScroll(drawerPullConnection)
@@ -1360,7 +1383,28 @@ fun LawnchairWorkspace(
         }
         .let { if (isOverviewMode) it.clickable(onClick = onExitOverview) else it }
 
-    Box(modifier = modifier.then(overviewFrameModifier)) {
+    Box(
+        modifier = modifier
+            .onSizeChanged { workspaceSlotHeightPx = it.height.toFloat() }
+            .layout { measurable, constraints ->
+                val forcedHeight = normalWorkspaceHeightPx.roundToInt()
+                if (coverOverviewFit && constraints.hasBoundedHeight && forcedHeight > 0) {
+                    // Lay the page out at its normal Home height and centre it in the (smaller) Edit
+                    // slot; the graphicsLayer scale below shrinks it to fit.
+                    val placeable = measurable.measure(
+                        constraints.copy(minHeight = forcedHeight, maxHeight = forcedHeight),
+                    )
+                    val slotHeight = constraints.maxHeight
+                    layout(placeable.width, slotHeight) {
+                        placeable.place(0, (slotHeight - forcedHeight) / 2)
+                    }
+                } else {
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+            }
+            .then(overviewFrameModifier),
+    ) {
         if (!screenState.isLargeScreen) {
             DragEdgeAutoFlip(
                 isDragging = isDragging,
@@ -1370,13 +1414,14 @@ fun LawnchairWorkspace(
 
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
-                    val coverOverviewPadding = if (screenState.screenWidthDp < 400) 20.dp else 32.dp
+                    // No Edit-mode content padding: it narrowed the page (re-laying out icons & widgets).
+                    // The workspace scale alone shrinks the page and lets the neighbours peek in.
                     HorizontalPager(
                         state = coverPagerState,
                         userScrollEnabled = !isDragging && resizingWidgetId == null,
                         beyondViewportPageCount = 1,
-                        pageSpacing = if (isOverviewMode) 12.dp else 14.dp,
-                        contentPadding = if (isOverviewMode) PaddingValues(horizontal = coverOverviewPadding, vertical = 6.dp) else PaddingValues(0.dp),
+                        pageSpacing = 14.dp,
+                        contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer { clip = false }
@@ -1601,6 +1646,8 @@ fun LawnchairWorkspace(
                                             isSplitPane = false,
                                             isWidgetResizing = resizingWidgetId != null,
                                             bottomAlign = hasOnlyTopWidgets,
+                                            // Re-flowed cells don't map 1:1 to stored slots.
+                                            reportDropSlot = false,
                                             onAppClick = { pkg ->
                                                 lastTouchedLargePage = pageIdx
                                                 onLaunchApp(pkg)
@@ -1673,7 +1720,8 @@ fun LawnchairWorkspace(
                 FoldHomeLayout.EXPAND -> {
                     val totalCols = settings.unfoldedColumns * 2
                     val expandedPages = remember(coverPages, totalCols, activeWidgets, activeFolders) {
-                        val list = coverPages.flatten().chunked(totalCols * 4).toMutableList()
+                        // Expanded view re-flows the cover pages, so free-placement gaps are dropped here.
+                        val list = coverPages.flatten().filterNotNull().chunked(totalCols * 4).toMutableList()
                         if (list.isEmpty()) list.add(emptyList())
                         val maxExtraPage = maxOf(
                             activeWidgets.maxOfOrNull { it.pageIndex } ?: 0,
@@ -1780,6 +1828,8 @@ fun LawnchairWorkspace(
                                             isSplitPane = false,
                                             isWidgetResizing = resizingWidgetId != null,
                                             bottomAlign = hasOnlyTopWidgets,
+                                            // Re-flowed cells don't map 1:1 to stored slots.
+                                            reportDropSlot = false,
                                             onAppClick = { pkg ->
                                                 lastTouchedLargePage = pageIdx
                                                 onLaunchApp(pkg)
@@ -2479,7 +2529,7 @@ private fun FreeWidgetLayer(
 
 @Composable
 private fun UnfoldedSplitPane(
-    paneApps: List<AppInfo>,
+    paneApps: List<AppInfo?>,
     paneFolders: List<HomeFolderEntry>,
     paneWidgets: List<PinnedWidgetEntry>,
     appByPkg: Map<String, AppInfo>,
@@ -3686,9 +3736,13 @@ fun LawnchairSideDock(
     }
 }
 
+/** Maps one stored Home cell to an app, or null for an empty / hidden / uninstalled cell. */
+private fun mapHomeCell(pkg: String, hidden: Set<String>, appByPkg: Map<String, AppInfo>): AppInfo? =
+    if (pkg.isEmpty() || pkg in hidden) null else appByPkg[pkg]
+
 @Composable
 fun HomeIconGridPane(
-    apps: List<AppInfo>,
+    apps: List<AppInfo?>,
     columns: Int,
     settings: LauncherSettings,
     iconSizeDp: Float,
@@ -3719,6 +3773,7 @@ fun HomeIconGridPane(
     paneIndex: Int = 0,
     isSplitPane: Boolean = false,
     isWidgetResizing: Boolean = false,
+    reportDropSlot: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -3842,9 +3897,31 @@ fun HomeIconGridPane(
             }
             itemsIndexed(
                 items = apps,
-                key = { _, app -> app.packageName },
-                contentType = { _, _ -> "home_app_tile" },
-            ) { index, app ->
+                key = { index, cell -> cell?.packageName ?: "gap:$index" },
+                contentType = { _, cell -> if (cell == null) "home_gap_cell" else "home_app_tile" },
+            ) { index, cell ->
+                if (cell == null) {
+                    // Empty cell kept by free placement: same footprint as an icon tile so the
+                    // following icons stay in their own columns/rows.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp)
+                            .then(
+                                if (showGridGuides) {
+                                    Modifier.border(
+                                        1.dp,
+                                        Color.White.copy(alpha = 0.16f),
+                                        RoundedCornerShape(14.dp),
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                    return@itemsIndexed
+                }
+                val app: AppInfo = cell
                 val col = (index + folders.size) % columns.coerceAtLeast(1)
                 val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
                 val isDragged = dragState.draggingPkg == app.packageName
@@ -3949,6 +4026,8 @@ fun HomeIconGridPane(
             !(isDraggingFolderHere && dragState.hoveredTargetFolderId != null) &&
             !(isDraggingIconHere && dragState.hoveredTargetPkg != null)
 
+        var reportSlot: Int? = null
+        var reportCapacity: Int? = null
         if (showMovingSilhouette && bounds != null) {
             val safeCols = columns.coerceAtLeast(1)
             val localW = gridLocalSize.width.toFloat()
@@ -3993,6 +4072,20 @@ fun HomeIconGridPane(
                 cellY = (topPadPx + rowFromTop * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
             }
 
+            if (isDraggingIconHere) {
+                // Translate the snapped on-screen cell into a stored Home slot index
+                // (folders always occupy the first cells of the page).
+                val rowFromTop = if (bottomAlign) {
+                    val totalRows = (folders.size + apps.size + safeCols - 1) / safeCols
+                    (totalRows.coerceAtLeast(1) - 1 - snapRow).coerceAtLeast(0)
+                } else {
+                    snapRow
+                }
+                val capacity = (maxRows * safeCols - folders.size).coerceAtLeast(1)
+                reportCapacity = capacity
+                reportSlot = (rowFromTop * safeCols + snapCol - folders.size).coerceIn(0, capacity - 1)
+            }
+
             val targetCellOffset = IntOffset(cellX, cellY)
             // Initialize directly at finger's snapped cell so silhouette never flies in from (0, 0)
             val cellOffsetAnim = remember(isDraggingFolderHere, isDraggingIconHere, pageIndex) {
@@ -4031,6 +4124,16 @@ fun HomeIconGridPane(
                     },
                     isFolder = isDraggingFolderHere,
                 )
+            }
+        }
+
+        if (reportDropSlot && isDraggingIconHere) {
+            val slot = reportSlot
+            val capacity = reportCapacity
+            SideEffect {
+                dragState.hoveredHomeSlot = slot
+                dragState.hoveredHomeSlotCapacity = capacity
+                dragState.hoveredHomeSlotPage = pageIndex
             }
         }
     }

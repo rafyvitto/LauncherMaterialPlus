@@ -10,9 +10,16 @@ import androidx.compose.ui.geometry.Rect
 import com.rafyvitto.MotoFoldcher.ui.fold.AvailableWidgetItem
 import kotlin.math.roundToInt
 
+/** Marker for an empty Home grid cell (free placement). Never a real package name. */
+const val EMPTY_HOME_SLOT = ""
+
 /**
  * Pure reorder utilities for movable home icons (including across pages / new page),
  * dock icons, and widgets.
+ *
+ * Home pages use **free placement**: each page is a list of grid cells where [EMPTY_HOME_SLOT]
+ * marks an empty cell, so icons stay exactly where they are dropped. Trailing empty cells and
+ * trailing empty pages are always trimmed.
  */
 object HomeReorderLogic {
 
@@ -38,19 +45,49 @@ object HomeReorderLogic {
         return moveItem(packages, fromIdx, toIdx)
     }
 
-    private fun trimTrailingEmptyPages(pages: List<List<String>>): List<List<String>> {
-        val mutable = pages.toMutableList()
-        while (mutable.isNotEmpty() && mutable.last().isEmpty()) {
-            mutable.removeAt(mutable.lastIndex)
+    /** Trims trailing empty cells on every page, then trailing empty pages (middle empty pages are kept). */
+    private fun normalizePages(pages: List<List<String>>): List<List<String>> {
+        val trimmed = pages.map { page -> page.dropLastWhile { it.isEmpty() } }.toMutableList()
+        while (trimmed.isNotEmpty() && trimmed.last().isEmpty()) {
+            trimmed.removeAt(trimmed.lastIndex)
         }
-        return mutable
+        return trimmed
+    }
+
+    /**
+     * Puts [pkg] into grid cell [slot] of [page]. An empty cell is simply filled; an occupied cell
+     * makes room by shifting only the icons between [slot] and the nearest empty cell (after or before).
+     */
+    private fun placeAt(page: MutableList<String>, slot: Int, pkg: String) {
+        while (page.size <= slot) page.add(EMPTY_HOME_SLOT)
+        if (page[slot].isEmpty()) {
+            page[slot] = pkg
+            return
+        }
+        val gapAfter = (slot + 1 until page.size).firstOrNull { page[it].isEmpty() }
+        val gapBefore = (slot - 1 downTo 0).firstOrNull { page[it].isEmpty() }
+        val useAfter = gapAfter != null && (gapBefore == null || gapAfter - slot <= slot - gapBefore)
+        when {
+            useAfter -> {
+                page.add(slot, pkg)
+                page.removeAt(gapAfter + 1)
+            }
+            gapBefore != null -> {
+                page.removeAt(gapBefore)
+                page.add(slot, pkg)
+            }
+            else -> page.add(slot, pkg)
+        }
     }
 
     /**
      * Moves or inserts [draggedPkg] into [targetPage] (creating a new trailing page if
-     * [targetPage] == pages.size), optionally inserting at [targetPkg]'s slot.
-     * Preserves intermediate empty pages (e.g., widget-only or folder-only pages) so icons
-     * always stay on the exact page the user dropped them onto.
+     * [targetPage] == pages.size).
+     *
+     * Placement: [targetSlot] (the grid cell under the finger) wins; otherwise [targetPkg]'s cell;
+     * otherwise the first empty cell. Lifting the icon leaves an empty cell behind, so no other icon
+     * moves unless the drop cell is occupied. Intermediate empty pages (widget-only / folder-only)
+     * are preserved so icons always stay on the exact page they were dropped onto.
      */
     fun movePackageToPage(
         pages: List<List<String>>,
@@ -58,29 +95,42 @@ object HomeReorderLogic {
         targetPage: Int,
         targetPkg: String?,
         maxPerPage: Int = 16,
+        targetSlot: Int? = null,
     ): List<List<String>> {
+        val capacity = maxPerPage.coerceAtLeast(1)
         val safePage = targetPage.coerceAtLeast(0)
-        val mutablePages = pages.map { it.filterNot { pkg -> pkg == draggedPkg }.toMutableList() }.toMutableList()
+        val mutablePages = pages.map { page ->
+            page.map { if (it == draggedPkg) EMPTY_HOME_SLOT else it }.toMutableList()
+        }.toMutableList()
         while (mutablePages.size <= safePage) {
             mutablePages.add(mutableListOf())
         }
+        // A page that already uses more cells than [capacity] (e.g. icons placed on extra rows of a
+        // taller grid) keeps its size: only icons pushed beyond it by this drop spill over.
+        val pageLimits = mutablePages.map { page -> maxOf(capacity, page.dropLastWhile { it.isEmpty() }.size) }
+        fun limitOf(index: Int) = pageLimits.getOrElse(index) { capacity }
         val destPage = mutablePages[safePage]
-        val insertIdx = if (targetPkg != null) {
-            destPage.indexOf(targetPkg).let { if (it >= 0) it else destPage.size }
-        } else {
-            destPage.size
+        val requested = when {
+            targetSlot != null -> targetSlot
+            targetPkg != null && destPage.indexOf(targetPkg) >= 0 -> destPage.indexOf(targetPkg)
+            else -> destPage.indexOf(EMPTY_HOME_SLOT).takeIf { it >= 0 } ?: destPage.size
         }
-        destPage.add(insertIdx.coerceIn(0, destPage.size), draggedPkg)
+        placeAt(destPage, requested.coerceIn(0, limitOf(safePage) - 1), draggedPkg)
 
-        // Overflow only if user dropped onto an already-full page
+        // Overflow only if the user dropped onto an already-full page: spill the last icons onto the next page.
         var i = safePage
-        while (i < mutablePages.size && mutablePages[i].size > maxPerPage.coerceAtLeast(1)) {
-            val overflow = mutablePages[i].removeAt(mutablePages[i].lastIndex)
+        while (i < mutablePages.size) {
+            val page = mutablePages[i]
+            while (page.isNotEmpty() && page.last().isEmpty()) page.removeAt(page.lastIndex)
+            val limit = limitOf(i)
+            if (page.size <= limit) break
+            val spilled = page.subList(limit, page.size).filter { it.isNotEmpty() }
+            while (page.size > limit) page.removeAt(page.lastIndex)
             if (i + 1 >= mutablePages.size) mutablePages.add(mutableListOf())
-            mutablePages[i + 1].add(0, overflow)
+            spilled.forEachIndexed { idx, pkg -> placeAt(mutablePages[i + 1], idx, pkg) }
             i++
         }
-        return trimTrailingEmptyPages(mutablePages.map { it.toList() })
+        return normalizePages(mutablePages)
     }
 
     fun togglePackageInPages(
@@ -90,17 +140,18 @@ object HomeReorderLogic {
     ): List<List<String>> {
         val exists = pages.any { it.contains(packageName) }
         return if (exists) {
-            trimTrailingEmptyPages(pages.map { page -> page.filterNot { it == packageName } })
+            removePackageFromPages(pages, packageName)
         } else {
             movePackageToPage(pages, packageName, targetPage, targetPkg = null, maxPerPage = 16)
         }
     }
 
+    /** Removes [packageName], leaving an empty cell so every other icon stays where it is. */
     fun removePackageFromPages(
         pages: List<List<String>>,
         packageName: String,
     ): List<List<String>> =
-        trimTrailingEmptyPages(pages.map { page -> page.filterNot { it == packageName } })
+        normalizePages(pages.map { page -> page.map { if (it == packageName) EMPTY_HOME_SLOT else it } })
 
     /**
      * Moves a home screen folder to [targetPage], optionally reordering it before [targetFolderId].
@@ -417,6 +468,18 @@ class HomeDragState {
 
     /** Grid slot index inside the open folder popup under (or nearest to) the pointer. */
     var hoveredFolderSlot by mutableStateOf<Int?>(null)
+
+    /**
+     * Home grid cell (index into the drop page's cell list) under the finger, reported by the Home grid
+     * pane that is the current drop target. Null when not over an empty/snappable Home cell.
+     */
+    var hoveredHomeSlot by mutableStateOf<Int?>(null)
+
+    /** Number of app cells the drop-target Home grid can show (used to clamp/overflow free placement). */
+    var hoveredHomeSlotCapacity by mutableStateOf<Int?>(null)
+
+    /** Home page index the [hoveredHomeSlot] was measured on (guards against stale slots). */
+    var hoveredHomeSlotPage by mutableStateOf<Int?>(null)
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
     var hoveredWidgetXFraction by mutableStateOf(0f)
@@ -464,6 +527,9 @@ class HomeDragState {
         draggingFromDock = fromDock
         draggingFromDrawer = fromDrawer
         draggingFromFolderId = fromFolderId
+        hoveredHomeSlot = null
+        hoveredHomeSlotCapacity = null
+        hoveredHomeSlotPage = null
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredTargetPkg = null
@@ -640,6 +706,16 @@ class HomeDragState {
         }
     }
 
+    /**
+     * Hit tests registered by live Home widgets: true when a root position lies on widget content that
+     * scrolls by itself. Plain map (not state): only read on touch down.
+     */
+    val widgetScrollHitTests = mutableMapOf<Any, (Offset) -> Boolean>()
+
+    /** Whether a touch at [posInRoot] starts on scrollable widget content (lists, scroll views, stacks). */
+    fun isPointOverScrollableWidget(posInRoot: Offset): Boolean =
+        widgetScrollHitTests.values.any { test -> runCatching { test(posInRoot) }.getOrDefault(false) }
+
     fun isPointOverInteractiveItem(posInRoot: Offset): Boolean {
         if (dockContainerBounds?.inflate(12f)?.contains(posInRoot) == true) return true
         if (homeItemBounds.values.any { it.inflate(10f).contains(posInRoot) }) return true
@@ -660,6 +736,9 @@ class HomeDragState {
         draggingFromFolderId = null
         hoveredOverOpenFolder = false
         hoveredFolderSlot = null
+        hoveredHomeSlot = null
+        hoveredHomeSlotCapacity = null
+        hoveredHomeSlotPage = null
         draggingFolderId = null
         draggingFolderTitle = ""
         draggingWidgetId = null

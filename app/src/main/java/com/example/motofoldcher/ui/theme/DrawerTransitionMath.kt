@@ -27,6 +27,18 @@ data class DrawerTransitionFrame(
     val scrimAlpha: Float,
 )
 
+/** One frame of the floating taskbar app drawer transition (translation = fraction of screen height). */
+@Immutable
+data class FloatingDrawerFrame(
+    val translationYFraction: Float,
+    val scale: Float,
+    val alpha: Float,
+    val pivotY: Float,
+    val scrimAlpha: Float,
+    /** 0..1 of the window's maximum blur-behind radius. */
+    val blurFraction: Float,
+)
+
 /** Per-row icon entrance (M3 Expressive staggered pop-in). */
 @Immutable
 data class RowEntrance(val scale: Float, val alpha: Float)
@@ -99,6 +111,59 @@ object DrawerTransitionMath {
                 homeTranslationYFraction = 0f,
                 homeBlurFraction = 0f,
                 scrimAlpha = 0f,
+            )
+        }
+    }
+
+    /**
+     * Motion for the floating taskbar app drawer: a centred card over another app (not a full-screen
+     * sheet over Home), so each style gets its own card-sized motion. Scales stay modest (never larger
+     * than the resting card) so nothing looks stretched.
+     */
+    fun floatingFrame(style: DrawerTransitionAnimation, rawProgress: Float): FloatingDrawerFrame {
+        val p = rawProgress.coerceIn(0f, 1f)
+        return when (style) {
+            // Depth: the card rises out of the blurred app from 82% size while fading in.
+            DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> FloatingDrawerFrame(
+                translationYFraction = 0f,
+                scale = 0.82f + 0.18f * p,
+                alpha = (p * 1.6f).coerceIn(0f, 1f),
+                pivotY = 0.5f,
+                scrimAlpha = 0.42f * p,
+                blurFraction = p,
+            )
+
+            // Grows out of the taskbar (bottom pivot) with a springy overshoot past full size.
+            DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> {
+                val springy = rawProgress.coerceIn(0f, 1.06f)
+                FloatingDrawerFrame(
+                    translationYFraction = 0.08f * (1f - p),
+                    scale = 0.60f + 0.40f * springy,
+                    alpha = (p * 2.5f).coerceIn(0f, 1f),
+                    pivotY = 1f,
+                    scrimAlpha = 0.34f * p,
+                    blurFraction = 0.8f * p,
+                )
+            }
+
+            // Short rise with a fade over a strongly darkened app.
+            DrawerTransitionAnimation.ONE_UI_SLIDE -> FloatingDrawerFrame(
+                translationYFraction = 0.18f * (1f - p),
+                scale = 1f,
+                alpha = p,
+                pivotY = 1f,
+                scrimAlpha = 0.56f * p,
+                blurFraction = p,
+            )
+
+            // Plain slide up from below the screen: no fade, zoom or blur.
+            DrawerTransitionAnimation.CLASSIC_SLIDE -> FloatingDrawerFrame(
+                translationYFraction = 1f - p,
+                scale = 1f,
+                alpha = 1f,
+                pivotY = 1f,
+                scrimAlpha = 0.30f * p,
+                blurFraction = 0f,
             )
         }
     }

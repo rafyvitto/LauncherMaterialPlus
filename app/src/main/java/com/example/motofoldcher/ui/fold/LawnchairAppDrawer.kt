@@ -3,6 +3,8 @@ package com.rafyvitto.MotoFoldcher.ui.fold
 import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -12,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -77,6 +80,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.runtime.rememberUpdatedState
+import kotlin.math.abs
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -94,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
+import com.rafyvitto.MotoFoldcher.fold.DrawerPagesMath
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.ui.fold.ExpressivePageDot
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
@@ -641,11 +649,14 @@ fun LawnchairAppDrawer(
                     .navigationBarsPadding(),
             ) {
                 if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.PAGES) {
-                    val targetPageRows = if (effectiveImePadding > 0.dp) 2 else settings.unfoldedDrawerPagesRows.coerceIn(3, 7)
-                    val rowsPerPane = targetPageRows
+                    val imeUp = effectiveImePadding > 0.dp
+                    // While searching (keyboard up) both panes keep 3 rows so the spread stays cohesive.
+                    val rowsPerPane = DrawerPagesMath.rowsPerPane(settings.unfoldedDrawerPagesRows, imeUp)
                     val perPane = (effectiveColumns * rowsPerPane).coerceAtLeast(6)
+                    // Even page count so every spread shows two DIFFERENT pages (an odd count made the
+                    // last spread - or a single page of search results - appear on both panes).
                     val pages = remember(filteredApps, perPane) {
-                        filteredApps.chunked(perPane).ifEmpty { listOf(emptyList()) }
+                        DrawerPagesMath.paginateForSpreads(filteredApps, perPane)
                     }
                     val pairCount = ((pages.size + 1) / 2).coerceAtLeast(1)
                     val pagerState = rememberPagerState(pageCount = { pairCount })
@@ -654,6 +665,14 @@ fun LawnchairAppDrawer(
                         modifier = Modifier
                             .fillMaxSize()
                             .hazeSource(state = drawerGridHazeState)
+                            // The page grids don't scroll, so they never feed drawerCloseScroll: detect the
+                            // swipe-down-to-close directly over the whole spread instead.
+                            .drawerPullDownToClose(
+                                onPullDelta = onInteractivePullDelta,
+                                onPullRelease = onInteractivePullRelease,
+                                closeThresholdPx = closeThresholdPx,
+                                onClose = onClose,
+                            )
                             .padding(horizontal = drawerHorizontalPad),
                     ) {
                         HorizontalPager(
@@ -671,23 +690,42 @@ fun LawnchairAppDrawer(
                                 isMovingHalfLeftNow = screenState.isMovingHalfLeftNow,
                             )
 
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                val pagePaneTopClearanceDp = if (!isSearchAtBottom) 96.dp + effectiveImePadding else 52.dp
-                                val pagePaneBottomClearanceDp = if (isSearchAtBottom) {
-                                    if (effectiveImePadding > 0.dp) 82.dp + effectiveImePadding else 98.dp
-                                } else {
-                                    28.dp + effectiveImePadding
+                            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                // The keyboard height is reserved exactly once: the page dots already sit above
+                                // the bottom search pill + keyboard, so the panes must not add it again, and a
+                                // top search pill never needs keyboard room at the top.
+                                val pagePaneTopClearanceDp = if (!isSearchAtBottom) 96.dp else 52.dp
+                                val pagePaneBottomClearanceDp = when {
+                                    !imeUp -> if (isSearchAtBottom) 98.dp else 28.dp
+                                    isSearchAtBottom && pairCount > 1 -> 16.dp
+                                    isSearchAtBottom -> 82.dp + effectiveImePadding
+                                    else -> 28.dp + effectiveImePadding
                                 }
+                                // While searching, shrink icons only as much as needed for all 3 rows to fit.
+                                val availableGridDp = (maxHeight - pagePaneTopClearanceDp - pagePaneBottomClearanceDp).value -
+                                    if (spreadIdx == 0 && showSuggestionsRow) 120f else 0f
+                                val targetPaneIconSize = if (imeUp) {
+                                    DrawerPagesMath.fitIconSizeDp(effectiveIconSize, rowsPerPane, availableGridDp)
+                                } else {
+                                    effectiveIconSize
+                                }
+                                val paneIconSize by animateFloatAsState(
+                                    targetValue = targetPaneIconSize,
+                                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                    label = "DrawerPaneIconSize",
+                                )
+                            Row(modifier = Modifier.fillMaxSize()) {
                                 DrawerScrollableGrid(
                                     apps = pages.getOrElse(leftIdx) { emptyList() },
                                     columns = effectiveColumns,
                                     settings = settings,
-                                    iconSizeDp = effectiveIconSize,
+                                    iconSizeDp = paneIconSize,
                                     isUnfolded = true,
                                     menuPkg = menuPkg,
                                     gridState = rememberLazyGridState(),
                                     haptics = haptics,
-                                    userScrollEnabled = false,
+                                    userScrollEnabled = imeUp,
+                                    animateReflow = true,
                                     contentPadding = PaddingValues(top = pagePaneTopClearanceDp, bottom = pagePaneBottomClearanceDp),
                                     headerContent = if (spreadIdx == 0 && showSuggestionsRow) suggestionsBlock else null,
                                     onAppClick = onAppClick,
@@ -709,12 +747,13 @@ fun LawnchairAppDrawer(
                                     apps = pages.getOrElse(rightIdx) { emptyList() },
                                     columns = effectiveColumns,
                                     settings = settings,
-                                    iconSizeDp = effectiveIconSize,
+                                    iconSizeDp = paneIconSize,
                                     isUnfolded = true,
                                     menuPkg = menuPkg,
                                     gridState = rememberLazyGridState(),
                                     haptics = haptics,
-                                    userScrollEnabled = false,
+                                    userScrollEnabled = imeUp,
+                                    animateReflow = true,
                                     contentPadding = PaddingValues(top = pagePaneTopClearanceDp, bottom = pagePaneBottomClearanceDp),
                                     onAppClick = onAppClick,
                                     onOpenMenu = { pkg ->
@@ -730,6 +769,7 @@ fun LawnchairAppDrawer(
                                         .weight(1f)
                                         .fillMaxHeight(),
                                 )
+                            }
                             }
                         }
                         if (pairCount > 1) {
@@ -833,26 +873,13 @@ fun LawnchairAppDrawer(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .pointerInput(onInteractivePullDelta, onInteractivePullRelease) {
-                            var lastDragDy = 0f
-                            detectVerticalDragGestures(
-                                onDragStart = { lastDragDy = 0f },
-                                onVerticalDrag = { _, dragAmount ->
-                                    lastDragDy = dragAmount
-                                    if (onInteractivePullDelta != null) {
-                                        onInteractivePullDelta(dragAmount)
-                                    } else if (dragAmount > 40f) {
-                                        onClose()
-                                    }
-                                },
-                                onDragEnd = {
-                                    onInteractivePullRelease?.invoke(lastDragDy * 35f)
-                                },
-                                onDragCancel = {
-                                    onInteractivePullRelease?.invoke(0f)
-                                },
-                            )
-                        }
+                        // Handle + search strip: same detector, with real finger velocity on release
+                        .drawerPullDownToClose(
+                            onPullDelta = onInteractivePullDelta,
+                            onPullRelease = onInteractivePullRelease,
+                            closeThresholdPx = closeThresholdPx,
+                            onClose = onClose,
+                        )
                         .padding(horizontal = drawerHorizontalPad),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -912,6 +939,7 @@ private fun DrawerScrollableGrid(
     userScrollEnabled: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(vertical = 4.dp),
     headerContent: (@Composable () -> Unit)? = null,
+    animateReflow: Boolean = false,
 ) {
     val entrance = LocalDrawerEntrance.current
     val safeColumns = columns.coerceAtLeast(1)
@@ -940,11 +968,29 @@ private fun DrawerScrollableGrid(
             contentType = { _, _ -> "drawer_app_tile" },
         ) { index, app ->
             DrawerTileHost(
-                // M3 Expressive: rows pop in top-to-bottom, counted from the first row on screen
-                modifier = Modifier.drawerEntranceRow(entrance) {
-                    val firstAppRow = (gridState.firstVisibleItemIndex - headerRows).coerceAtLeast(0) / safeColumns
-                    index / safeColumns - firstAppRow + headerRows
-                },
+                modifier = Modifier
+                    .then(
+                        if (animateReflow) {
+                            // Rows count changes (e.g. 5 -> 3 when the search keyboard opens) and search
+                            // filtering: tiles staying in this pane glide to their new cell, tiles moving to
+                            // another pane/page fade out here and fade + scale in where they land.
+                            Modifier.animateItem(
+                                fadeInSpec = tween(durationMillis = 220, delayMillis = 90),
+                                placementSpec = spring(
+                                    dampingRatio = 0.8f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                fadeOutSpec = tween(durationMillis = 140),
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    // M3 Expressive: rows pop in top-to-bottom, counted from the first row on screen
+                    .drawerEntranceRow(entrance) {
+                        val firstAppRow = (gridState.firstVisibleItemIndex - headerRows).coerceAtLeast(0) / safeColumns
+                        index / safeColumns - firstAppRow + headerRows
+                    },
                 app = app,
                 iconSizeDp = iconSizeDp,
                 settings = settings,
@@ -1132,6 +1178,89 @@ private fun AlphabetFastScroller(
                     .clickable { onSelectLetter(letter) }
                     .padding(horizontal = 4.dp),
             )
+        }
+    }
+}
+
+/**
+ * Swipe-down-to-close for drawer areas that don't scroll (two-pages spread, handle/search strip).
+ *
+ * Runs in the Main pass after its children, so it backs off whenever a child already claimed the
+ * gesture (pager page swipe, scrolling grid, long-press drag-to-Home). A vertical, downward move past
+ * touch slop claims it: the drawer follows the finger 1:1 and the release uses real finger velocity.
+ *
+ * Keyed on Unit with the callbacks read through [rememberUpdatedState], so recompositions during the
+ * pull (the drawer progress changes every frame) never cancel the gesture halfway.
+ */
+@Composable
+private fun Modifier.drawerPullDownToClose(
+    onPullDelta: ((Float) -> Unit)?,
+    onPullRelease: ((Float) -> Unit)?,
+    closeThresholdPx: Float,
+    onClose: () -> Unit,
+): Modifier {
+    val latestDelta by rememberUpdatedState(onPullDelta)
+    val latestRelease by rememberUpdatedState(onPullRelease)
+    val latestClose by rememberUpdatedState(onClose)
+    val latestThreshold by rememberUpdatedState(closeThresholdPx)
+    return this.pointerInput(Unit) {
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            var total = Offset.Zero
+            var pulling = false
+            var fallbackAccum = 0f
+            var closedByFallback = false
+
+            fun deliver(dy: Float) {
+                val delta = latestDelta
+                if (delta != null) {
+                    delta(dy)
+                } else if (!closedByFallback) {
+                    fallbackAccum += dy
+                    if (fallbackAccum >= latestThreshold) {
+                        closedByFallback = true
+                        latestClose()
+                    }
+                }
+            }
+
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    // Pointer cancelled mid-pull: let the drawer settle from where it is
+                    if (pulling) latestRelease?.invoke(0f)
+                    break
+                }
+                tracker.addPosition(change.uptimeMillis, change.position)
+
+                if (!pulling) {
+                    if (!change.pressed || change.isConsumed) break
+                    total += change.positionChange()
+                    if (abs(total.x) > slop || abs(total.y) > slop) {
+                        if (total.y > 0f && total.y > abs(total.x) * 1.2f) {
+                            pulling = true
+                            change.consume()
+                            deliver(total.y)
+                        } else {
+                            break // horizontal page swipe or upward move: not ours
+                        }
+                    }
+                    continue
+                }
+
+                if (!change.pressed) {
+                    change.consume()
+                    latestRelease?.invoke(tracker.calculateVelocity().y)
+                    break
+                }
+                val dy = change.positionChange().y
+                change.consume()
+                if (dy != 0f) deliver(dy)
+            }
         }
     }
 }

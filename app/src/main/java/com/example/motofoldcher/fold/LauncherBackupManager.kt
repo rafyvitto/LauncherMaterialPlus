@@ -408,12 +408,12 @@ object LauncherBackupManager {
                 val parsed = mutableListOf<List<String>>()
                 for (i in 0 until pagesArr.length()) {
                     val inner = pagesArr.optJSONArray(i) ?: continue
+                    // Empty strings are free-placement gaps (empty Home grid cells); only trailing ones are dropped.
                     val page = buildList {
                         for (j in 0 until inner.length()) {
-                            val v = inner.optString(j).trim()
-                            if (v.isNotEmpty()) add(v)
+                            add(inner.optString(j).trim())
                         }
-                    }
+                    }.dropLastWhile { it.isEmpty() }
                     parsed.add(page)
                 }
                 while (parsed.size > 1 && parsed.last().isEmpty()) {

@@ -111,4 +111,40 @@ class DrawerTransitionMathTest {
             assertEquals(RowEntrance(1f, 1f), DrawerTransitionMath.rowEntrance(style, 0.1f, 3))
         }
     }
+
+    @Test
+    fun floatingFrame_everyStyleRestsAtFullCardWhenOpen() {
+        styles.forEach { style ->
+            val f = DrawerTransitionMath.floatingFrame(style, 1f)
+            assertEquals("$style translation", 0f, f.translationYFraction, eps)
+            assertEquals("$style scale", 1f, f.scale, eps)
+            assertEquals("$style alpha", 1f, f.alpha, eps)
+        }
+    }
+
+    @Test
+    fun floatingFrame_neverStartsLargerThanTheCard() {
+        styles.forEach { style ->
+            for (step in 0..10) {
+                val f = DrawerTransitionMath.floatingFrame(style, step / 10f)
+                assertTrue("$style step $step scale ${f.scale}", f.scale <= 1f + eps)
+            }
+        }
+    }
+
+    @Test
+    fun floatingFrame_stylesAreVisiblyDistinctMidway() {
+        val mid = styles.map { DrawerTransitionMath.floatingFrame(it, 0.35f) }
+        assertEquals(styles.size, mid.toSet().size)
+        // Supernova zooms in place, M3 grows from the taskbar (bottom pivot) with overshoot, Classic slides fully
+        val supernova = DrawerTransitionMath.floatingFrame(DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM, 0.35f)
+        assertEquals(0f, supernova.translationYFraction, eps)
+        assertTrue(supernova.scale < 0.95f)
+        val m3Overshoot = DrawerTransitionMath.floatingFrame(DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING, 1.05f)
+        assertTrue(m3Overshoot.scale > 1f)
+        assertEquals(1f, m3Overshoot.pivotY, eps)
+        val classic = DrawerTransitionMath.floatingFrame(DrawerTransitionAnimation.CLASSIC_SLIDE, 0f)
+        assertEquals(1f, classic.translationYFraction, eps)
+        assertEquals(0f, classic.blurFraction, eps)
+    }
 }

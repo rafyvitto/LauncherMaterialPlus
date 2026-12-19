@@ -3266,7 +3266,7 @@ private fun TaskbarSettingsContent(
                     options = DrawerTransitionAnimation.entries,
                     selectedOption = settings.taskbarDrawerTransitionAnimation,
                     getLabel = { it.label },
-                    getDescription = { it.description },
+                    getDescription = { it.taskbarDescription },
                     onSelect = { anim -> onUpdate { it.copy(taskbarDrawerTransitionAnimation = anim) } },
                     onDismiss = { showTaskbarDrawerAnimPicker = false },
                 )

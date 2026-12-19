@@ -18,9 +18,11 @@ import android.provider.Settings
 import android.util.LruCache
 import android.util.SizeF
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.RemoteViews
+import android.widget.StackView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,6 +116,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -197,6 +200,30 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     private var hasRenderedContent: Boolean = false
     private var lastLayoutSizeKey: Long = -1L
+
+    /**
+     * True when the point ([x], [y] in this view's pixels) lies on widget content that scrolls by
+     * itself (a list/grid/scroll view that can still scroll, or a StackView), so Home swipe gestures
+     * must leave that touch to the widget.
+     */
+    fun hasScrollableContentAt(x: Float, y: Float): Boolean = findScrollableAt(this, x, y)
+
+    private fun findScrollableAt(view: View, x: Float, y: Float): Boolean {
+        if (view !== this && (view.canScrollVertically(1) || view.canScrollVertically(-1) || view is StackView)) {
+            return true
+        }
+        if (view !is ViewGroup) return false
+        for (i in view.childCount - 1 downTo 0) {
+            val child = view.getChildAt(i) ?: continue
+            if (child.visibility != View.VISIBLE) continue
+            val cx = x + view.scrollX - child.left - child.translationX
+            val cy = y + view.scrollY - child.top - child.translationY
+            if (cx >= 0f && cy >= 0f && cx < child.width && cy < child.height && findScrollableAt(child, cx, cy)) {
+                return true
+            }
+        }
+        return false
+    }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
@@ -1260,7 +1287,33 @@ fun HostedWidgetCard(
                     }
 
                     // Layer 2: Unclipped live Android AppWidgetHostView
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    // Registers a hit test so Home swipe gestures (drawer / notifications) skip touches that
+                    // start on scrollable widget content, letting the widget scroll instead.
+                    val hostLayerRect = remember(entry.appWidgetId) { arrayOfNulls<Rect>(1) }
+                    DisposableEffect(entry.appWidgetId, dragState) {
+                        val token = Any()
+                        dragState.widgetScrollHitTests[token] = hit@{ pos ->
+                            val rect = hostLayerRect[0] ?: return@hit false
+                            val view = hostViewRef ?: return@hit false
+                            if (!view.isAttachedToWindow || !rect.contains(pos)) return@hit false
+                            view.hasScrollableContentAt(pos.x - rect.left, pos.y - rect.top)
+                        }
+                        onDispose { dragState.widgetScrollHitTests.remove(token) }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { coords ->
+                                // Unclipped rect (pager swipes clip boundsInRoot) in root pixels
+                                val topLeft = coords.positionInRoot()
+                                hostLayerRect[0] = Rect(
+                                    topLeft.x,
+                                    topLeft.y,
+                                    topLeft.x + coords.size.width,
+                                    topLeft.y + coords.size.height,
+                                )
+                            },
+                    ) {
                         if (providerInfo != null) {
                             val widthDpInt = committedWidthDp.value.roundToInt().coerceAtLeast(72)
                             key(entry.appWidgetId, viewEpoch) {

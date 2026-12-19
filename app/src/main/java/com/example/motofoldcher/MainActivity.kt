@@ -1114,7 +1114,9 @@ fun ExpressiveFoldableHome(
         toDock: Boolean,
         toRemove: Boolean,
         inUnfolded: Boolean,
-    ) -> Unit = { draggedPkg, targetPkg, targetFolderId, targetFolderSlot, targetPage, targetDockRank, fromDock, fromDrawer, fromFolderId, toDock, toRemove, inUnfolded ->
+        targetHomeSlot: Int?,
+        homeSlotCapacity: Int?,
+    ) -> Unit = { draggedPkg, targetPkg, targetFolderId, targetFolderSlot, targetPage, targetDockRank, fromDock, fromDrawer, fromFolderId, toDock, toRemove, inUnfolded, targetHomeSlot, homeSlotCapacity ->
         // App was dragged out of a folder popup (it is not on a Home page, so never prune Home pages for it)
         val fromFolder = fromFolderId != null
         val fromHome = !fromDock && !fromDrawer && !fromFolder
@@ -1229,12 +1231,15 @@ fun ExpressiveFoldableHome(
 
                         // Dropped onto Home screen (from Home, App Drawer, or dragged OUT of Dock/Folder!)
                         else -> {
+                            // Free placement: an exact grid cell wins; dropping onto an icon uses that
+                            // icon's cell (it shifts to the nearest gap).
                             val updatedPages = HomeReorderLogic.movePackageToPage(
                                 pages = homePages,
                                 draggedPkg = draggedPkg,
                                 targetPage = targetPage,
                                 targetPkg = targetPkg,
-                                maxPerPage = maxPerPage,
+                                maxPerPage = maxOf(maxPerPage, homeSlotCapacity ?: 0),
+                                targetSlot = if (targetPkg == null) targetHomeSlot else null,
                             )
                             val updatedDock = if (fromDock) {
                                 HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)
@@ -1282,7 +1287,7 @@ fun ExpressiveFoldableHome(
 
     val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
         { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
-            handleHotseatDrop(draggedPkg, targetPkg, null, null, targetPage, null, fromDock, false, null, toDock, false, inUnfolded)
+            handleHotseatDrop(draggedPkg, targetPkg, null, null, targetPage, null, fromDock, false, null, toDock, false, inUnfolded, null, null)
         }
 
     val baseSwipeThresholdPx = with(density) { 32.dp.toPx() }
@@ -1404,6 +1409,10 @@ fun ExpressiveFoldableHome(
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val startPos = down.position
                     val downTime = SystemClock.uptimeMillis()
+                    // A touch starting on a scrollable widget list belongs to the widget: Home swipe
+                    // gestures must not steal (and cancel) its scroll.
+                    val downOnScrollableWidget = !dragState.isDraggingAnything &&
+                        dragState.isPointOverScrollableWidget(startPos)
                     var trackingInteractiveDrawer = false
                     var drawerDragAnchorY = startPos.y
                     var lastY = startPos.y
@@ -1472,6 +1481,10 @@ fun ExpressiveFoldableHome(
                                 } else {
                                     latestActiveHomePage
                                 }
+                                // Exact Home cell under the finger (only trusted if measured on the drop page)
+                                val homeSlotValid = dragState.hoveredHomeSlotPage == resolvedPage
+                                val homeSlot = if (homeSlotValid) dragState.hoveredHomeSlot else null
+                                val homeSlotCapacity = if (homeSlotValid) dragState.hoveredHomeSlotCapacity else null
                                 dragState.clear()
 
                                 when {
@@ -1496,6 +1509,8 @@ fun ExpressiveFoldableHome(
                                         toDock,
                                         toRemove,
                                         unfolded,
+                                        homeSlot,
+                                        homeSlotCapacity,
                                     )
                                 }
                                 if (latestSettings.dragHapticsEnabled) {
@@ -1605,6 +1620,11 @@ fun ExpressiveFoldableHome(
                             latestResizingWidgetId != null ||
                             !latestSettings.hasCompletedOnboarding
                         ) {
+                            if (!change.pressed) break
+                            continue
+                        }
+
+                        if (downOnScrollableWidget) {
                             if (!change.pressed) break
                             continue
                         }
