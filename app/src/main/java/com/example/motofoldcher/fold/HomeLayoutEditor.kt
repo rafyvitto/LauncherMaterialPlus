@@ -295,12 +295,102 @@ object HotseatLogic {
     }
 }
 
+/** Pure helpers for moving app icons into, out of, and within Home folders. */
+object HomeFolderLogic {
+
+    /** Removes [pkg] from folder [folderId]. A folder left empty is deleted. */
+    fun removeFromFolder(folders: List<HomeFolderEntry>, folderId: String?, pkg: String): List<HomeFolderEntry> {
+        if (folderId == null) return folders
+        return folders.mapNotNull { folder ->
+            if (folder.id != folderId) {
+                folder
+            } else {
+                val remaining = folder.packages.filterNot { it == pkg }
+                if (remaining.isEmpty()) null else folder.copy(packages = remaining)
+            }
+        }
+    }
+
+    /**
+     * Order of [packages] with [pkg] placed at [slot] (clamped). Used both for the live drag preview
+     * and for the final drop, so what you see while dragging is exactly what gets saved.
+     * A null [slot] keeps [pkg] where it is, or appends it if it isn't in the list yet.
+     */
+    fun insertAt(packages: List<String>, pkg: String, slot: Int?): List<String> {
+        val without = packages.filterNot { it == pkg }
+        val index = (slot ?: packages.indexOf(pkg).takeIf { it >= 0 } ?: without.size)
+            .coerceIn(0, without.size)
+        return without.toMutableList().apply { add(index, pkg) }
+    }
+
+    /**
+     * Like [insertAt], but [slot] counts only packages for which [isVisible] is true (what the folder popup
+     * actually shows). Hidden entries (e.g. uninstalled apps) are kept, after the visible ones.
+     */
+    fun insertAmongVisible(
+        packages: List<String>,
+        pkg: String,
+        slot: Int?,
+        isVisible: (String) -> Boolean = { true },
+    ): List<String> {
+        val visible = packages.filter { it == pkg || isVisible(it) }
+        val hidden = packages.filter { it != pkg && !isVisible(it) }
+        return insertAt(visible, pkg, slot) + hidden
+    }
+
+    /** Adds [pkg] to folder [folderId] at [slot] (end if null). No-op if already inside or folder missing. */
+    fun addToFolder(
+        folders: List<HomeFolderEntry>,
+        folderId: String,
+        pkg: String,
+        slot: Int? = null,
+        isVisible: (String) -> Boolean = { true },
+    ): List<HomeFolderEntry> = folders.map { folder ->
+        if (folder.id == folderId && pkg !in folder.packages) {
+            folder.copy(packages = insertAmongVisible(folder.packages, pkg, slot, isVisible))
+        } else {
+            folder
+        }
+    }
+
+    /** Moves [pkg] out of [fromFolderId] (if any) into [toFolderId] at [slot]. Same folder leaves everything unchanged. */
+    fun moveIntoFolder(
+        folders: List<HomeFolderEntry>,
+        fromFolderId: String?,
+        toFolderId: String,
+        pkg: String,
+        slot: Int? = null,
+        isVisible: (String) -> Boolean = { true },
+    ): List<HomeFolderEntry> {
+        if (fromFolderId == toFolderId) return folders
+        return addToFolder(removeFromFolder(folders, fromFolderId, pkg), toFolderId, pkg, slot, isVisible)
+    }
+
+    /** Moves [pkg] inside folder [folderId] to grid slot [slot] (clamped to the folder size). */
+    fun moveToSlot(
+        folders: List<HomeFolderEntry>,
+        folderId: String,
+        pkg: String,
+        slot: Int,
+        isVisible: (String) -> Boolean = { true },
+    ): List<HomeFolderEntry> = folders.map { folder ->
+        if (folder.id != folderId || pkg !in folder.packages) {
+            folder
+        } else {
+            folder.copy(packages = insertAmongVisible(folder.packages, pkg, slot, isVisible))
+        }
+    }
+}
+
 @Stable
 class HomeDragState {
     var draggingPkg by mutableStateOf<String?>(null)
     var draggingFromDock by mutableStateOf(false)
     var draggingFromDrawer by mutableStateOf(false)
     var draggingInUnfolded by mutableStateOf(false)
+
+    /** Folder the dragged app was picked up from (inside an open folder popup), or null. */
+    var draggingFromFolderId by mutableStateOf<String?>(null)
 
     var draggingFolderId by mutableStateOf<String?>(null)
     var draggingFolderTitle by mutableStateOf<String>("")
@@ -321,6 +411,12 @@ class HomeDragState {
     var hoveredDockRank by mutableStateOf<Int?>(null)
     var hoveredOverRemove by mutableStateOf(false)
     var hoveredOverWidgetSettings by mutableStateOf(false)
+
+    /** Pointer is over the open folder popup panel (drop goes into / reorders inside that folder). */
+    var hoveredOverOpenFolder by mutableStateOf(false)
+
+    /** Grid slot index inside the open folder popup under (or nearest to) the pointer. */
+    var hoveredFolderSlot by mutableStateOf<Int?>(null)
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
     var hoveredWidgetXFraction by mutableStateOf(0f)
@@ -340,6 +436,16 @@ class HomeDragState {
     var widgetSettingsTargetBounds by mutableStateOf<Rect?>(null)
     var workspaceBounds by mutableStateOf<Rect?>(null)
 
+    /** Bounds of the open folder popup panel (null when no folder popup is visible). */
+    var openFolderPanelBounds by mutableStateOf<Rect?>(null)
+
+    /**
+     * Bounds of each grid slot inside the open folder popup, keyed by slot index. Slot positions depend
+     * only on the index (not on which app is shown there), so the live reorder preview can't make the
+     * hovered slot jump around under the finger.
+     */
+    val folderPopupSlotBounds = mutableStateMapOf<Int, Rect>()
+
     val isDraggingAnything: Boolean
         get() = draggingPkg != null || draggingFolderId != null || draggingWidgetId != null || draggingPickerWidget != null
 
@@ -349,6 +455,7 @@ class HomeDragState {
         fromDrawer: Boolean = false,
         unfolded: Boolean,
         startPosInRoot: Offset,
+        fromFolderId: String? = null,
     ) {
         draggingFolderId = null
         draggingWidgetId = null
@@ -356,6 +463,7 @@ class HomeDragState {
         draggingPkg = packageName
         draggingFromDock = fromDock
         draggingFromDrawer = fromDrawer
+        draggingFromFolderId = fromFolderId
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredTargetPkg = null
@@ -377,6 +485,7 @@ class HomeDragState {
         draggingPickerWidget = null
         draggingFromDock = false
         draggingFromDrawer = false
+        draggingFromFolderId = null
         draggingFolderId = folderId
         draggingFolderTitle = title
         draggingInUnfolded = unfolded
@@ -448,8 +557,28 @@ class HomeDragState {
             !hoveredOverRemove &&
             settingsRect.inflate(24f).contains(posInRoot)
 
+        // Open folder popup panel sits above Home/Dock, so it wins over anything underneath it.
+        val panelRect = openFolderPanelBounds
+        val overOpenFolder = draggingPkg != null &&
+            !hoveredOverRemove &&
+            panelRect != null &&
+            panelRect.contains(posInRoot)
+        hoveredOverOpenFolder = overOpenFolder
+        hoveredFolderSlot = if (overOpenFolder) {
+            // Off-screen pager pages report clipped (empty) bounds, so only on-screen slots are candidates.
+            val onScreen = folderPopupSlotBounds.entries.filter { (_, r) -> r.width > 1f && r.height > 1f }
+            onScreen.firstOrNull { (_, r) -> r.inflate(6f).contains(posInRoot) }?.key
+                ?: onScreen.minByOrNull { (_, r) ->
+                    val dx = posInRoot.x - r.center.x
+                    val dy = posInRoot.y - r.center.y
+                    dx * dx + dy * dy
+                }?.key
+        } else {
+            null
+        }
+
         val dockRect = dockContainerBounds
-        val overDock = if (draggingPkg != null && !hoveredOverRemove && dockRect != null) {
+        val overDock = if (draggingPkg != null && !hoveredOverRemove && !overOpenFolder && dockRect != null) {
             if (dockRect.width >= dockRect.height) {
                 posInRoot.y >= dockRect.top - 20f &&
                     posInRoot.x >= dockRect.left - 32f &&
@@ -495,10 +624,14 @@ class HomeDragState {
         }
 
         val map = if (overDock) dockItemBounds else homeItemBounds
-        hoveredTargetPkg = map.entries
-            .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.inflate(16f).contains(posInRoot) }
-            ?.key
-        hoveredTargetFolderId = if (draggingFolderId != null && !hoveredOverRemove) {
+        hoveredTargetPkg = if (overOpenFolder) {
+            null
+        } else {
+            map.entries
+                .firstOrNull { (pkg, rect) -> pkg != draggingPkg && rect.inflate(16f).contains(posInRoot) }
+                ?.key
+        }
+        hoveredTargetFolderId = if (!hoveredOverRemove && !overOpenFolder) {
             folderItemBounds.entries
                 .firstOrNull { (fid, rect) -> fid != draggingFolderId && rect.inflate(22f).contains(posInRoot) }
                 ?.key
@@ -524,6 +657,9 @@ class HomeDragState {
         draggingPkg = null
         draggingFromDock = false
         draggingFromDrawer = false
+        draggingFromFolderId = null
+        hoveredOverOpenFolder = false
+        hoveredFolderSlot = null
         draggingFolderId = null
         draggingFolderTitle = ""
         draggingWidgetId = null

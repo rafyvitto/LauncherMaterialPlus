@@ -109,6 +109,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -185,6 +187,7 @@ import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
 import com.rafyvitto.MotoFoldcher.fold.PopupMenuAnimation
@@ -228,6 +231,8 @@ import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
 import com.rafyvitto.MotoFoldcher.ui.theme.toRoundedShape
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -2766,6 +2771,9 @@ private fun DragEdgeAutoFlip(
 
     val direction = when {
         !isDragging || bounds == null -> 0
+        // A folder popup is open on top of Home: its own edge zones flip *folder* pages, so Home must not
+        // flip underneath it. (Bounds are cleared as soon as the popup closes, e.g. after dragging out.)
+        dragState.openFolderPanelBounds != null -> 0
         px >= bounds.right - edgeWidthPx -> 1
         px <= bounds.left + edgeWidthPx -> -1
         else -> 0
@@ -4513,6 +4521,7 @@ fun HomeFolderPopupOverlay(
     appByPkg: Map<String, AppInfo>,
     settings: LauncherSettings,
     isLargeScreen: Boolean,
+    dragState: HomeDragState,
     onLaunchApp: (String) -> Unit,
     onEditFolder: () -> Unit,
     onEditAppIcon: (AppInfo) -> Unit,
@@ -4521,24 +4530,75 @@ fun HomeFolderPopupOverlay(
     onDismiss: () -> Unit,
     visible: Boolean = true,
     sourceBounds: Rect? = null,
+    onToggleDockPin: (String) -> Unit = {},
+    onToggleHomePin: ((String, Boolean) -> Unit)? = null,
+    onHideApp: ((String) -> Unit)? = null,
 ) {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val config = LocalConfiguration.current
     val density = LocalDensity.current
-    val folderApps = remember(folder.packages, appByPkg) {
-        folder.packages.mapNotNull { appByPkg[it] }
+    val haptics = LocalHapticFeedback.current
+    val isDraggingActive = dragState.isDraggingAnything && dragState.draggingPkg != null
+    val draggedPkg = if (isDraggingActive) dragState.draggingPkg?.takeIf { it in appByPkg } else null
+    // Live reorder preview: while an app is dragged over the panel it is shown at the hovered slot and the
+    // other icons shift around it. HomeFolderLogic.insertAt is the same function the drop uses.
+    val previewSlot = if (visible && dragState.hoveredOverOpenFolder) dragState.hoveredFolderSlot else null
+
+    val effectiveFolderApps = remember(folder.packages, appByPkg, draggedPkg, previewSlot) {
+        val visiblePkgs = folder.packages.filter { it in appByPkg }
+        val ordered = if (draggedPkg != null) {
+            HomeFolderLogic.insertAt(visiblePkgs, draggedPkg, previewSlot)
+        } else {
+            visiblePkgs
+        }
+        ordered.mapNotNull { appByPkg[it] }
     }
     var appMenuTarget by remember { mutableStateOf<AppInfo?>(null) }
     val shape = RoundedCornerShape(spec.uniformCorner ?: 30.dp)
     val cols = if (isLargeScreen) 4 else 3
     val rowsPerPage = 3
     val perPage = cols * rowsPerPage
-    val pages = remember(folderApps, perPage) {
-        folderApps.chunked(perPage).ifEmpty { listOf(emptyList()) }
+    val pages = remember(effectiveFolderApps, perPage) {
+        effectiveFolderApps.chunked(perPage).ifEmpty { listOf(emptyList()) }
     }
     val isPaginated = settings.folderPopupMode == FolderPopupMode.PAGINATED
     val pagerState = rememberPagerState(pageCount = { pages.size })
+
+    // Hold a dragged app near the left/right edge of the folder panel to flip folder pages
+    // (repeats while held, like Lawnchair). The pager itself can't be swiped during a drag.
+    val pageFlipEdgePx = with(density) { 36.dp.toPx() }
+    if (isPaginated) {
+        LaunchedEffect(pagerState, visible) {
+            if (!visible) return@LaunchedEffect
+            snapshotFlow {
+                val panel = dragState.openFolderPanelBounds
+                if (dragState.draggingPkg == null || !dragState.hoveredOverOpenFolder || panel == null) {
+                    0
+                } else {
+                    val x = dragState.pointerInRoot.x
+                    when {
+                        x < panel.left + pageFlipEdgePx -> -1
+                        x > panel.right - pageFlipEdgePx -> 1
+                        else -> 0
+                    }
+                }
+            }
+                .distinctUntilChanged()
+                .collectLatest { direction ->
+                    if (direction == 0) return@collectLatest
+                    while (true) {
+                        delay(450L)
+                        val target = pagerState.currentPage + direction
+                        if (target !in 0 until pagerState.pageCount) break
+                        if (settings.dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        pagerState.animateScrollToPage(target)
+                        // Pointer may not move after the flip: re-resolve the hovered slot on the new page.
+                        if (dragState.draggingPkg != null) dragState.updatePointer(dragState.pointerInRoot)
+                    }
+                }
+        }
+    }
 
     // Anchor folder morph origin directly toward the tapped folder icon (Lawnchair 16-dev in-place expansion!)
     val morphOrigin = remember(sourceBounds, config.screenWidthDp, config.screenHeightDp) {
@@ -4602,49 +4662,83 @@ fun HomeFolderPopupOverlay(
         FolderOpenAnimation.INSTANT -> fadeOut(tween(20))
     }
 
-    val renderFolderTile: @Composable (AppInfo) -> Unit = { app ->
-        Box {
+    // Expose the panel to the drag hit-testing only while the popup is actually shown.
+    LaunchedEffect(visible) {
+        if (!visible) {
+            dragState.openFolderPanelBounds = null
+            dragState.folderPopupSlotBounds.clear()
+        }
+    }
+
+    val renderFolderTile: @Composable (AppInfo, Int) -> Unit = { app, slotIndex ->
+        var tileBounds by remember(app.packageName) { mutableStateOf<Rect?>(null) }
+        val isGhostTarget = app.packageName == dragState.draggingPkg
+        DisposableEffect(slotIndex) {
+            onDispose { dragState.folderPopupSlotBounds.remove(slotIndex) }
+        }
+        Box(
+            modifier = Modifier
+                .onGloballyPositioned {
+                    val rect = it.boundsInRoot()
+                    tileBounds = rect
+                    if (visible) dragState.folderPopupSlotBounds[slotIndex] = rect
+                }
+                .then(
+                    if (isGhostTarget) {
+                        Modifier
+                            .graphicsLayer { alpha = 0.50f }
+                            .dashedSilhouetteBorder(
+                                color = MaterialTheme.colorScheme.primary,
+                                cornerRadiusDp = 16.dp,
+                            )
+                    } else {
+                        Modifier
+                    },
+                )
+                .draggableTilePointer(
+                    packageName = app.packageName,
+                    fromDock = false,
+                    inUnfolded = isLargeScreen,
+                    canDrag = !settings.lockDesktop && settings.allowMovableItems,
+                    dragHapticsEnabled = settings.dragHapticsEnabled,
+                    haptics = haptics,
+                    boundsLookup = { tileBounds },
+                    dragState = dragState,
+                    onTap = { onLaunchApp(app.packageName) },
+                    onShowMenu = { appMenuTarget = app },
+                    onDragStart = { appMenuTarget = null },
+                    onDrop = { _, _ -> },
+                    fromFolderId = folder.id,
+                ),
+        ) {
+            // Taps / long-presses are handled once by draggableTilePointer above (same as Dock tiles);
+            // leaving the icon interactive too made a single tap launch the app twice.
             FastAppIconTile(
                 app = app,
                 iconSizeDp = settings.iconSizeDp,
                 iconShape = settings.iconShape,
                 showLabel = true,
                 onWallpaper = false,
-                onClick = { onLaunchApp(app.packageName) },
-                onLongClick = if (!settings.lockDesktop) {
-                    { appMenuTarget = app }
-                } else {
-                    null
-                },
+                onClick = {},
+                onLongClick = null,
+                interactive = false,
                 iconPackMode = settings.iconPackMode,
                 customIconPackPackage = settings.customIconPackPackage,
                 customLabel = settings.customAppLabels[app.packageName],
                 customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
             )
-            ThemedContextMenu(
+            AppContextDropdown(
+                app = app,
                 expanded = appMenuTarget?.packageName == app.packageName,
                 settings = settings,
+                isUnfoldedContext = isLargeScreen,
                 onDismiss = { appMenuTarget = null },
-                headerTitle = settings.customAppLabels[app.packageName]?.takeIf { it.isNotBlank() } ?: app.label,
-            ) {
-                ThemedContextMenuRow(
-                    icon = Icons.Default.Edit,
-                    label = "Edit icon",
-                    onClick = {
-                        appMenuTarget = null
-                        onEditAppIcon(app)
-                    },
-                )
-                ThemedContextMenuRow(
-                    icon = Icons.Outlined.DeleteOutline,
-                    label = "Remove from folder",
-                    isDestructive = true,
-                    onClick = {
-                        appMenuTarget = null
-                        onRemoveAppFromFolder(app.packageName)
-                    },
-                )
-            }
+                onToggleDockPin = { onToggleDockPin(app.packageName) },
+                onToggleHomePin = onToggleHomePin?.let { cb -> { cb(app.packageName, isLargeScreen) } },
+                onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
+                onEditIcon = { onEditAppIcon(app) },
+                onRemoveFromFolder = { onRemoveAppFromFolder(app.packageName) },
+            )
         }
     }
 
@@ -4693,6 +4787,9 @@ fun HomeFolderPopupOverlay(
                     modifier = Modifier
                         .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
                         .heightIn(max = 500.dp)
+                        .onGloballyPositioned {
+                            if (visible) dragState.openFolderPanelBounds = it.boundsInRoot()
+                        }
                         .then(
                             if (!spec.isTranslucent) {
                                 Modifier.border(
@@ -4728,12 +4825,13 @@ fun HomeFolderPopupOverlay(
                             val visibleRows = if (pages.size > 1) {
                                 rowsPerPage
                             } else {
-                                ((folderApps.size + cols - 1) / cols).coerceIn(1, rowsPerPage)
+                                ((effectiveFolderApps.size + cols - 1) / cols).coerceIn(1, rowsPerPage)
                             }
 
                             HorizontalPager(
                                 state = pagerState,
                                 beyondViewportPageCount = 1,
+                                userScrollEnabled = !isDraggingActive,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { pageIdx ->
                                 val pageApps = pages.getOrElse(pageIdx) { emptyList() }
@@ -4755,7 +4853,7 @@ fun HomeFolderPopupOverlay(
                                                     val app = pageApps.getOrNull(start + colIndex)
                                                     if (app != null) {
                                                         Box(modifier = Modifier.weight(1f)) {
-                                                            renderFolderTile(app)
+                                                            renderFolderTile(app, pageIdx * perPage + start + colIndex)
                                                         }
                                                     } else {
                                                         Spacer(modifier = Modifier.weight(1f))
@@ -4778,12 +4876,12 @@ fun HomeFolderPopupOverlay(
                                     .fillMaxWidth()
                                     .weight(1f, fill = false),
                             ) {
-                                items(
-                                    items = folderApps,
-                                    key = { it.packageName },
-                                    contentType = { "folder_popup_app" },
-                                ) { app ->
-                                    renderFolderTile(app)
+                                itemsIndexed(
+                                    items = effectiveFolderApps,
+                                    key = { _, app -> app.packageName },
+                                    contentType = { _, _ -> "folder_popup_app" },
+                                ) { index, app ->
+                                    renderFolderTile(app, index)
                                 }
                             }
                         }
@@ -5212,6 +5310,7 @@ fun AppContextDropdown(
     onToggleHomePin: (() -> Unit)?,
     onHideApp: (() -> Unit)?,
     onEditIcon: (() -> Unit)? = null,
+    onRemoveFromFolder: (() -> Unit)? = null,
     alignment: Alignment = Alignment.TopStart,
 ) {
     val context = LocalContext.current
@@ -5367,6 +5466,17 @@ fun AppContextDropdown(
                 },
             )
         }
+        if (onRemoveFromFolder != null && !settings.lockDesktop) {
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.FolderOpen,
+                label = "Remove from folder",
+                isDestructive = true,
+                onClick = {
+                    onDismiss()
+                    onRemoveFromFolder()
+                },
+            )
+        }
 
         // Lawnchair 16-dev Tier 3: Real Android App Shortcuts (e.g. "New tab", "Open dial pad")
         if (shortcuts.isNotEmpty()) {
@@ -5517,7 +5627,9 @@ private fun Modifier.draggableTilePointer(
     onTap: () -> Unit,
     onShowMenu: () -> Unit,
     onDrop: (targetPkg: String?, toDock: Boolean) -> Unit,
-): Modifier = this.pointerInput(packageName, fromDock, inUnfolded, canDrag) {
+    onDragStart: () -> Unit = {},
+    fromFolderId: String? = null,
+): Modifier = this.pointerInput(packageName, fromDock, inUnfolded, canDrag, fromFolderId) {
     val touchSlop = viewConfiguration.touchSlop
     val longPressMs = viewConfiguration.longPressTimeoutMillis
     awaitEachGesture {
@@ -5573,6 +5685,7 @@ private fun Modifier.draggableTilePointer(
             if ((change.position - startPos).getDistance() > touchSlop) {
                 change.consume()
                 dragState.lastItemLongPressMs = SystemClock.uptimeMillis()
+                onDragStart()
                 val itemBounds = boundsLookup()
                 val startRoot = if (itemBounds != null) itemBounds.topLeft + change.position else change.position
                 dragState.startDrag(
@@ -5581,6 +5694,7 @@ private fun Modifier.draggableTilePointer(
                     fromDrawer = false,
                     unfolded = inUnfolded,
                     startPosInRoot = startRoot,
+                    fromFolderId = fromFolderId,
                 )
                 // Root pointerInput(Unit) in MainActivity now tracks & finalizes the drop across page flips.
                 return@awaitEachGesture

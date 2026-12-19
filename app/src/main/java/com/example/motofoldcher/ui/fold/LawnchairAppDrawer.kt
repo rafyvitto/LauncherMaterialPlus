@@ -104,11 +104,13 @@ import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalDrawerEntrance
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.contentColorForSurface
+import com.rafyvitto.MotoFoldcher.ui.theme.drawerEntranceRow
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
@@ -911,6 +913,9 @@ private fun DrawerScrollableGrid(
     contentPadding: PaddingValues = PaddingValues(vertical = 4.dp),
     headerContent: (@Composable () -> Unit)? = null,
 ) {
+    val entrance = LocalDrawerEntrance.current
+    val safeColumns = columns.coerceAtLeast(1)
+    val headerRows = if (headerContent != null) 1 else 0
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Fixed(columns.coerceAtLeast(1)),
@@ -933,8 +938,13 @@ private fun DrawerScrollableGrid(
             items = apps,
             key = { _, app -> app.packageName },
             contentType = { _, _ -> "drawer_app_tile" },
-        ) { _, app ->
+        ) { index, app ->
             DrawerTileHost(
+                // M3 Expressive: rows pop in top-to-bottom, counted from the first row on screen
+                modifier = Modifier.drawerEntranceRow(entrance) {
+                    val firstAppRow = (gridState.firstVisibleItemIndex - headerRows).coerceAtLeast(0) / safeColumns
+                    index / safeColumns - firstAppRow + headerRows
+                },
                 app = app,
                 iconSizeDp = iconSizeDp,
                 settings = settings,

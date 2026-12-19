@@ -787,10 +787,10 @@ enum class DrawerTransitionAnimation(
     val label: String,
     val description: String,
 ) {
-    SUPERNOVA_DEPTH_ZOOM("supernova_depth_zoom", "Supernova Depth & Blur", "Desktop depth zoom-out (0.90x) with backdrop blur activating halfway through transition"),
-    M3_EXPRESSIVE_SPRING("m3_expressive_spring", "M3 Expressive Spring", "Canonical 6-spring physics with app tile scale-in (0.88x -> 1.0x)"),
-    ONE_UI_SLIDE("one_ui_slide", "OneUI Depth Slide", "Samsung OneUI depth slide with dark wallpaper scrim & spring curve"),
-    CLASSIC_SLIDE("classic_slide", "Classic Vertical Slide", "Clean 1:1 vertical slide-up transition"),
+    SUPERNOVA_DEPTH_ZOOM("supernova_depth_zoom", "Supernova Depth & Blur", "Drawer zooms in and fades while Home falls back (0.85x) and blurs"),
+    M3_EXPRESSIVE_SPRING("m3_expressive_spring", "M3 Expressive Spring", "Bouncy slide-up with app rows popping in one after another"),
+    ONE_UI_SLIDE("one_ui_slide", "OneUI Depth Slide", "Short rise and fade while Home lifts up and darkens"),
+    CLASSIC_SLIDE("classic_slide", "Classic Vertical Slide", "Plain 1:1 slide-up, no fade, zoom or bounce"),
     ;
 
     companion object {

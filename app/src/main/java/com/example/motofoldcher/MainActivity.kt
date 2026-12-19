@@ -72,11 +72,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -100,6 +103,7 @@ import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
@@ -138,7 +142,10 @@ import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
+import com.rafyvitto.MotoFoldcher.ui.theme.DrawerEntrance
+import com.rafyvitto.MotoFoldcher.ui.theme.DrawerTransitionMath
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLauncherTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalDrawerEntrance
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LauncherWindowBlurEffect
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalBlurredWallpaper
@@ -153,6 +160,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.rememberBlurredWallpaperSnapshot
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -440,31 +448,15 @@ fun ExpressiveFoldableHome(
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
 
+    // The ONLY place the drawer settles open/closed (taps, flings and finger releases all just flip
+    // isDrawerOpen / isInteractiveDrawerDrag), so the chosen transition's spring is always used.
     LaunchedEffect(isDrawerOpen, isInteractiveDrawerDrag, settings.drawerTransitionAnimation) {
         if (!isInteractiveDrawerDrag) {
             val target = if (isDrawerOpen) 1f else 0f
             if (kotlin.math.abs(drawerProgress.value - target) > 0.001f) {
-                val animSpec = when (settings.drawerTransitionAnimation) {
-                    DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> spring<Float>(
-                        dampingRatio = if (isDrawerOpen) 0.78f else 0.86f,
-                        stiffness = if (isDrawerOpen) 360f else 420f,
-                    )
-                    DrawerTransitionAnimation.ONE_UI_SLIDE -> spring<Float>(
-                        dampingRatio = if (isDrawerOpen) 0.72f else 0.82f,
-                        stiffness = if (isDrawerOpen) 340f else 400f,
-                    )
-                    DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
-                        dampingRatio = if (isDrawerOpen) 0.80f else 0.88f,
-                        stiffness = if (isDrawerOpen) 380f else 440f,
-                    )
-                    DrawerTransitionAnimation.CLASSIC_SLIDE -> spring<Float>(
-                        dampingRatio = 0.94f,
-                        stiffness = 500f,
-                    )
-                }
                 drawerProgress.animateTo(
                     targetValue = target,
-                    animationSpec = animSpec,
+                    animationSpec = DrawerTransitionMath.spring(settings.drawerTransitionAnimation, opening = isDrawerOpen),
                 )
             }
         }
@@ -894,6 +886,26 @@ fun ExpressiveFoldableHome(
         }
     }
 
+    // Drag-reorder inside an open folder: [pkg] is saved at grid [slot] (same order the live preview showed).
+    val moveFolderAppToSlot: (folderId: String, pkg: String, slot: Int) -> Unit = { folderId, pkg, slot ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    cur.copy(
+                        homeFolders = HomeFolderLogic.moveToSlot(
+                            folders = cur.homeFolders,
+                            folderId = folderId,
+                            pkg = pkg,
+                            slot = slot,
+                            isVisible = { it in appByPkg },
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
     val deleteFolder: (String) -> Unit = { folderId ->
         scope.launch {
             context.updateLauncherSettings(
@@ -1092,14 +1104,20 @@ fun ExpressiveFoldableHome(
     val handleHotseatDrop: (
         draggedPkg: String,
         targetPkg: String?,
+        targetFolderId: String?,
+        targetFolderSlot: Int?,
         targetPage: Int,
         targetDockRank: Int?,
         fromDock: Boolean,
         fromDrawer: Boolean,
+        fromFolderId: String?,
         toDock: Boolean,
         toRemove: Boolean,
         inUnfolded: Boolean,
-    ) -> Unit = { draggedPkg, targetPkg, targetPage, targetDockRank, fromDock, fromDrawer, toDock, toRemove, inUnfolded ->
+    ) -> Unit = { draggedPkg, targetPkg, targetFolderId, targetFolderSlot, targetPage, targetDockRank, fromDock, fromDrawer, fromFolderId, toDock, toRemove, inUnfolded ->
+        // App was dragged out of a folder popup (it is not on a Home page, so never prune Home pages for it)
+        val fromFolder = fromFolderId != null
+        val fromHome = !fromDock && !fromDrawer && !fromFolder
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
@@ -1118,7 +1136,9 @@ fun ExpressiveFoldableHome(
                     when {
                         // Lawnchair 16-dev top "Remove" drop target
                         toRemove -> {
-                            if (fromDock) {
+                            if (fromFolder) {
+                                cur.copy(homeFolders = HomeFolderLogic.removeFromFolder(cur.homeFolders, fromFolderId, draggedPkg))
+                            } else if (fromDock) {
                                 val prunedDock = HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)
                                 if (useUnfoldedList) cur.copy(unfoldedDockPackages = prunedDock)
                                 else cur.copy(dockPackages = prunedDock)
@@ -1126,6 +1146,41 @@ fun ExpressiveFoldableHome(
                                 val pruned = HomeReorderLogic.removePackageFromPages(homePages, draggedPkg)
                                 if (useUnfoldedList) cur.copy(unfoldedHomePages = pruned)
                                 else cur.copy(coverHomePages = pruned)
+                            }
+                        }
+
+                        // Dropped onto an existing folder on Home
+                        targetFolderId != null -> {
+                            val updatedFolders = HomeFolderLogic.moveIntoFolder(
+                                folders = cur.homeFolders,
+                                fromFolderId = fromFolderId,
+                                toFolderId = targetFolderId,
+                                pkg = draggedPkg,
+                                slot = targetFolderSlot,
+                                isVisible = { it in appByPkg },
+                            )
+                            val updatedPages = if (fromHome) {
+                                HomeReorderLogic.removePackageFromPages(homePages, draggedPkg)
+                            } else {
+                                homePages
+                            }
+                            val updatedDock = if (fromDock) {
+                                HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)
+                            } else {
+                                activeDockSlots
+                            }
+                            if (useUnfoldedList) {
+                                cur.copy(
+                                    homeFolders = updatedFolders,
+                                    unfoldedHomePages = updatedPages,
+                                    unfoldedDockPackages = updatedDock,
+                                )
+                            } else {
+                                cur.copy(
+                                    homeFolders = updatedFolders,
+                                    coverHomePages = updatedPages,
+                                    dockPackages = updatedDock,
+                                )
                             }
                         }
 
@@ -1138,10 +1193,13 @@ fun ExpressiveFoldableHome(
                                 visibleSlotCount = visibleDockSlots,
                                 maxSlots = 8,
                             )
-                            // Moving Home -> Dock removes it from Home (and puts any displaced full-dock app back onto Home!)
+                            // Moving Home/Folder -> Dock removes it from its source (and puts any displaced full-dock app back onto Home!)
                             var updatedPages = homePages
+                            val updatedFolders = HomeFolderLogic.removeFromFolder(cur.homeFolders, fromFolderId, draggedPkg)
                             if (!fromDock && !fromDrawer) {
-                                updatedPages = HomeReorderLogic.removePackageFromPages(updatedPages, draggedPkg)
+                                if (fromHome) {
+                                    updatedPages = HomeReorderLogic.removePackageFromPages(updatedPages, draggedPkg)
+                                }
                                 if (dropRes.displacedPackage != null) {
                                     updatedPages = HomeReorderLogic.movePackageToPage(
                                         pages = updatedPages,
@@ -1154,12 +1212,14 @@ fun ExpressiveFoldableHome(
                             }
                             if (useUnfoldedList) {
                                 cur.copy(
+                                    homeFolders = updatedFolders,
                                     unfoldedDockPackages = dropRes.slots,
                                     unfoldedHomePages = updatedPages,
                                     showDock = true,
                                 )
                             } else {
                                 cur.copy(
+                                    homeFolders = updatedFolders,
                                     dockPackages = dropRes.slots,
                                     coverHomePages = updatedPages,
                                     showDock = true,
@@ -1167,7 +1227,7 @@ fun ExpressiveFoldableHome(
                             }
                         }
 
-                        // Dropped onto Home screen (from Home, App Drawer, or dragged OUT of Dock!)
+                        // Dropped onto Home screen (from Home, App Drawer, or dragged OUT of Dock/Folder!)
                         else -> {
                             val updatedPages = HomeReorderLogic.movePackageToPage(
                                 pages = homePages,
@@ -1181,13 +1241,18 @@ fun ExpressiveFoldableHome(
                             } else {
                                 activeDockSlots
                             }
+                            // Prune draggedPkg only from the folder it was dragged OUT of (a Drawer -> Home drop
+                            // must not silently strip the same app out of unrelated folders).
+                            val prunedFolders = HomeFolderLogic.removeFromFolder(cur.homeFolders, fromFolderId, draggedPkg)
                             if (useUnfoldedList) {
                                 cur.copy(
+                                    homeFolders = prunedFolders,
                                     unfoldedHomePages = updatedPages,
                                     unfoldedDockPackages = updatedDock,
                                 )
                             } else {
                                 cur.copy(
+                                    homeFolders = prunedFolders,
                                     coverHomePages = updatedPages,
                                     dockPackages = updatedDock,
                                 )
@@ -1198,7 +1263,17 @@ fun ExpressiveFoldableHome(
             )
         }
         when {
-            toRemove -> Toast.makeText(context, if (fromDock) "Removed from dock" else "Removed from home", Toast.LENGTH_SHORT).show()
+            toRemove -> Toast.makeText(
+                context,
+                when {
+                    fromFolder -> "Removed from folder"
+                    fromDock -> "Removed from dock"
+                    else -> "Removed from home"
+                },
+                Toast.LENGTH_SHORT,
+            ).show()
+            targetFolderId != null -> Toast.makeText(context, if (fromFolder) "Moved to folder" else "Added to folder", Toast.LENGTH_SHORT).show()
+            fromFolder && !toDock -> Toast.makeText(context, "Moved out of folder", Toast.LENGTH_SHORT).show()
             !fromDock && toDock -> Toast.makeText(context, "Added to dock", Toast.LENGTH_SHORT).show()
             fromDock && !toDock -> Toast.makeText(context, "Moved from dock to home", Toast.LENGTH_SHORT).show()
             fromDrawer && !toDock -> Toast.makeText(context, "Added to home", Toast.LENGTH_SHORT).show()
@@ -1207,7 +1282,7 @@ fun ExpressiveFoldableHome(
 
     val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
         { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
-            handleHotseatDrop(draggedPkg, targetPkg, targetPage, null, fromDock, false, toDock, false, inUnfolded)
+            handleHotseatDrop(draggedPkg, targetPkg, null, null, targetPage, null, fromDock, false, null, toDock, false, inUnfolded)
         }
 
     val baseSwipeThresholdPx = with(density) { 32.dp.toPx() }
@@ -1224,6 +1299,7 @@ fun ExpressiveFoldableHome(
         LauncherForegroundTracker.reportFoldableHardware(isFoldableDevice)
     }
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
+    val latestMoveFolderAppToSlot by rememberUpdatedState(moveFolderAppToSlot)
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
     val latestRemoveWidget by rememberUpdatedState(removeWidget)
@@ -1357,17 +1433,9 @@ fun ExpressiveFoldableHome(
                                 val pullingDown = velocityYPxPerSec > 200f
                                 val effectiveUpVel = if (pullingDown) velocityYPxPerSec else minOf(velocityYPxPerSec, avgVelY)
                                 val shouldOpen = !pullingDown && (effectiveUpVel < -420f || nextProgress >= 0.22f)
+                                // The drawer LaunchedEffect settles it with the selected transition's spring.
                                 isInteractiveDrawerDrag = false
                                 isDrawerOpen = shouldOpen
-                                scope.launch {
-                                    drawerProgress.animateTo(
-                                        targetValue = if (shouldOpen) 1f else 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = if (shouldOpen) 0.86f else 0.92f,
-                                            stiffness = if (shouldOpen) 420f else 480f,
-                                        ),
-                                    )
-                                }
                                 break
                             } else {
                                 scope.launch { drawerProgress.snapTo(nextProgress) }
@@ -1385,6 +1453,13 @@ fun ExpressiveFoldableHome(
                                 val fromDrawer = dragState.draggingFromDrawer
                                 val target = dragState.hoveredTargetPkg
                                 val toDock = dragState.hoveredOverDock
+                                val fromFolderId = dragState.draggingFromFolderId
+                                val openFolderNow = openFolderId
+                                // Only drops that land ON the open folder panel go into that folder;
+                                // anywhere else is a normal Home/Dock/folder-tile drop (drag-out works).
+                                val overOpenFolder = openFolderNow != null && dragState.hoveredOverOpenFolder
+                                val folderDropSlot = dragState.hoveredFolderSlot
+                                val targetFolder = if (overOpenFolder) openFolderNow else dragState.hoveredTargetFolderId
                                 val dockRank = dragState.hoveredDockRank
                                 val toRemove = dragState.hoveredOverRemove
                                 val unfolded = dragState.draggingInUnfolded
@@ -1399,17 +1474,30 @@ fun ExpressiveFoldableHome(
                                 }
                                 dragState.clear()
 
-                                latestHandleHotseatDrop(
-                                    dragged,
-                                    target,
-                                    resolvedPage,
-                                    dockRank,
-                                    fromDock,
-                                    fromDrawer,
-                                    toDock,
-                                    toRemove,
-                                    unfolded,
-                                )
+                                when {
+                                    // Reorder inside the folder it came from
+                                    overOpenFolder && fromFolderId == openFolderNow -> {
+                                        if (folderDropSlot != null) {
+                                            latestMoveFolderAppToSlot(openFolderNow!!, dragged, folderDropSlot)
+                                        }
+                                    }
+                                    // Dropped back onto its own folder tile on Home: nothing changes
+                                    !toRemove && fromFolderId != null && targetFolder == fromFolderId -> Unit
+                                    else -> latestHandleHotseatDrop(
+                                        dragged,
+                                        target,
+                                        targetFolder,
+                                        if (overOpenFolder) folderDropSlot else null,
+                                        resolvedPage,
+                                        dockRank,
+                                        fromDock,
+                                        fromDrawer,
+                                        fromFolderId,
+                                        toDock,
+                                        toRemove,
+                                        unfolded,
+                                    )
+                                }
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -1715,19 +1803,25 @@ fun ExpressiveFoldableHome(
                     },
                 )
                 .graphicsLayer {
-                    val p = drawerProgress.value.coerceIn(0f, 1f)
-                    val baseDepthScale = when (settings.drawerTransitionAnimation) {
-                        DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 1f - 0.12f * p
-                        DrawerTransitionAnimation.ONE_UI_SLIDE -> 1f - 0.16f * p
-                        DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 1f - 0.08f * p
-                        DrawerTransitionAnimation.CLASSIC_SLIDE -> if (settings.wallpaperDepthEffect) 1f - 0.035f * p else 1f
-                    }
+                    val frame = DrawerTransitionMath.frame(
+                        style = settings.drawerTransitionAnimation,
+                        rawProgress = drawerProgress.value,
+                        wallpaperDepthEffect = settings.wallpaperDepthEffect,
+                    )
                     val launchScale = 1f - 0.10f * appLaunchProgress.value.coerceIn(0f, 1f)
                     val returnScale = 1f - 0.08f * homeReturnProgress.value.coerceIn(0f, 1f)
-                    val s = minOf(depthScaleState.value, baseDepthScale, launchScale, returnScale)
+                    val s = minOf(depthScaleState.value, frame.homeScale, launchScale, returnScale)
                     scaleX = s
                     scaleY = s
+                    translationY = frame.homeTranslationYFraction * size.height
                     transformOrigin = TransformOrigin(0.5f, 0.45f)
+                    // Supernova: Home blurs into the background (RenderEffect needs Android 12+).
+                    val blurPx = frame.homeBlurFraction * DrawerTransitionMath.MAX_HOME_BLUR_DP.dp.toPx()
+                    renderEffect = if (blurPx > 0.5f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        BlurEffect(blurPx, blurPx, TileMode.Decal)
+                    } else {
+                        null
+                    }
                 }
                 .systemBarsPadding()
                 .padding(horizontal = homeHorizontalPad, vertical = homeVerticalPad),
@@ -2085,48 +2179,39 @@ fun ExpressiveFoldableHome(
         // Interactive 1:1 Finger-Following App Drawer (pure GPU Draw-phase slide + fade)
         if (drawerProgress.value > 0.002f || isDrawerOpen || isInteractiveDrawerDrag) {
             val travelPx = (rootHeightPx * 0.72f).coerceAtLeast(360f)
-            val p = drawerProgress.value.coerceIn(0f, 1f)
 
             // Supernova, One UI & M3 Dark Wallpaper Scrim behind App Drawer, App Launch & Home Return
             val returnScrimAlpha = (0.28f * homeReturnProgress.value.coerceIn(0f, 1f))
             val launchScrimAlpha = (0.30f * appLaunchProgress.value.coerceIn(0f, 1f))
 
-            // Supernova commit 006aafd: Blur/scrim waits until the drawer is halfway in (p >= 0.50f)
-            val supernovaBlurProgress = if (p >= 0.50f) ((p - 0.50f) * 2f).coerceIn(0f, 1f) else 0f
-            val drawerScrimMaxAlpha = when (settings.drawerTransitionAnimation) {
-                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.45f * supernovaBlurProgress
-                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.45f * p
-                DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 0.30f * p
-                DrawerTransitionAnimation.CLASSIC_SLIDE -> 0f
-            }
-            val effectiveScrimAlpha = maxOf(drawerScrimMaxAlpha, launchScrimAlpha, returnScrimAlpha)
+            // Per-style transition frame (see DrawerTransitionMath for what each style does)
+            val drawerStyle = settings.drawerTransitionAnimation
+            val drawerFrame = DrawerTransitionMath.frame(drawerStyle, drawerProgress.value, settings.wallpaperDepthEffect)
+            val effectiveScrimAlpha = maxOf(drawerFrame.scrimAlpha, launchScrimAlpha, returnScrimAlpha)
             if (effectiveScrimAlpha > 0f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = effectiveScrimAlpha.coerceIn(0f, 0.50f) }
+                        .graphicsLayer { alpha = effectiveScrimAlpha.coerceIn(0f, 0.65f) }
                         .background(Color.Black),
                 )
             }
 
-            val drawerContentScale = when (settings.drawerTransitionAnimation) {
-                DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> 0.90f + 0.10f * p
-                DrawerTransitionAnimation.ONE_UI_SLIDE -> 0.88f + 0.12f * p
-                DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> 0.85f + 0.15f * p
-                DrawerTransitionAnimation.CLASSIC_SLIDE -> 1f
-            }
-
+            val drawerEntrance = remember(drawerStyle) { DrawerEntrance(drawerStyle) { drawerProgress.value } }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationY = (1f - p) * size.height
-                        scaleX = drawerContentScale
-                        scaleY = drawerContentScale
-                        transformOrigin = TransformOrigin(0.5f, 1.0f)
-                        alpha = (p * 4f).coerceIn(0f, 1f)
+                        // Read progress here (draw phase) so finger-following drags don't recompose the drawer.
+                        val f = DrawerTransitionMath.frame(drawerStyle, drawerProgress.value, settings.wallpaperDepthEffect)
+                        translationY = f.drawerTranslationYFraction * size.height
+                        scaleX = f.drawerScale
+                        scaleY = f.drawerScale
+                        transformOrigin = TransformOrigin(0.5f, f.drawerPivotY)
+                        alpha = f.drawerAlpha
                     },
             ) {
+              CompositionLocalProvider(LocalDrawerEntrance provides drawerEntrance) {
                 LawnchairAppDrawer(
                     apps = apps,
                     screenState = screenState,
@@ -2163,35 +2248,13 @@ fun ExpressiveFoldableHome(
                     onInteractivePullRelease = { velocityY ->
                         val shouldClose = velocityY > 550f ||
                             (velocityY > -450f && drawerProgress.value < 0.76f)
+                        // The drawer LaunchedEffect settles it with the selected transition's spring.
                         isInteractiveDrawerDrag = false
                         isDrawerOpen = !shouldClose
-                        val animSpec = when (settings.drawerTransitionAnimation) {
-                            DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> spring<Float>(
-                                dampingRatio = if (shouldClose) 0.86f else 0.78f,
-                                stiffness = if (shouldClose) 420f else 360f,
-                            )
-                            DrawerTransitionAnimation.ONE_UI_SLIDE -> spring<Float>(
-                                dampingRatio = if (shouldClose) 0.82f else 0.72f,
-                                stiffness = if (shouldClose) 400f else 340f,
-                            )
-                            DrawerTransitionAnimation.M3_EXPRESSIVE_SPRING -> spring<Float>(
-                                dampingRatio = if (shouldClose) 0.88f else 0.80f,
-                                stiffness = if (shouldClose) 440f else 380f,
-                            )
-                            DrawerTransitionAnimation.CLASSIC_SLIDE -> spring<Float>(
-                                dampingRatio = 0.94f,
-                                stiffness = 500f,
-                            )
-                        }
-                        scope.launch {
-                            drawerProgress.animateTo(
-                                targetValue = if (shouldClose) 0f else 1f,
-                                animationSpec = animSpec,
-                            )
-                        }
                     },
                     isFoldableDevice = isFoldableDevice,
                 )
+              }
             }
         }
 
@@ -2312,6 +2375,36 @@ fun ExpressiveFoldableHome(
             }
         }
 
+        // Spring-loaded folder auto-open animation when dragging an app icon over a folder tile
+        val hoveredFolderTargetId = dragState.hoveredTargetFolderId
+        LaunchedEffect(hoveredFolderTargetId, dragState.draggingPkg) {
+            if (hoveredFolderTargetId != null && dragState.draggingPkg != null && openFolderId != hoveredFolderTargetId) {
+                delay(450L) // Spring hover delay threshold
+                if (dragState.hoveredTargetFolderId == hoveredFolderTargetId && dragState.draggingPkg != null) {
+                    if (latestSettings.dragHapticsEnabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    openFolderId = hoveredFolderTargetId // Triggers spring folder open animation!
+                }
+            }
+        }
+
+        // Close the open folder popup once an app being dragged has been over its panel and then leaves it,
+        // so the Home grid underneath is visible for the drop (Lawnchair drag-out-of-folder behaviour).
+        LaunchedEffect(openFolderId, dragState.draggingPkg) {
+            val folderId = openFolderId ?: return@LaunchedEffect
+            if (dragState.draggingPkg == null) return@LaunchedEffect
+            while (true) {
+                snapshotFlow { dragState.hoveredOverOpenFolder }.first { it }
+                snapshotFlow { dragState.hoveredOverOpenFolder }.first { !it }
+                delay(120L) // ignore brief edge jitter
+                if (!dragState.hoveredOverOpenFolder && dragState.draggingPkg != null && openFolderId == folderId) {
+                    openFolderId = null
+                    break
+                }
+            }
+        }
+
         // Floating dragged icon or widget above workspace, dock, drawer & widget sheet
         DraggingItemOverlay(
             dragState = dragState,
@@ -2335,6 +2428,7 @@ fun ExpressiveFoldableHome(
                 appByPkg = appByPkg,
                 settings = settings,
                 isLargeScreen = screenState.isLargeScreen,
+                dragState = dragState,
                 sourceBounds = dragState.folderItemBounds[renderedFolder.id],
                 onLaunchApp = { pkg ->
                     openFolderId = null
@@ -2350,6 +2444,15 @@ fun ExpressiveFoldableHome(
                 },
                 onRemoveAppFromFolder = { pkg ->
                     removeAppFromFolder(renderedFolder.id, pkg)
+                },
+                onToggleDockPin = { pkg ->
+                    toggleDockPin(pkg)
+                },
+                onToggleHomePin = { pkg, unfolded ->
+                    toggleHomePin(pkg, unfolded)
+                },
+                onHideApp = { pkg ->
+                    hideApp(pkg)
                 },
                 onDeleteFolder = {
                     openFolderId = null

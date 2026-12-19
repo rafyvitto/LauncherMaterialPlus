@@ -20,6 +20,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -59,6 +60,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,13 +89,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.FontWeight
@@ -119,7 +125,10 @@ import com.rafyvitto.MotoFoldcher.fold.detectFoldableHardware
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.FastAppIconTile
+import com.rafyvitto.MotoFoldcher.ui.theme.DrawerEntrance
+import com.rafyvitto.MotoFoldcher.ui.theme.DrawerTransitionMath
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLauncherTheme
+import com.rafyvitto.MotoFoldcher.ui.theme.drawerEntranceRow
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
@@ -187,6 +196,10 @@ class TaskbarOverlayHost(
     private val isBarVisibleFlow = MutableStateFlow(false)
     private val isExpandedFlow = MutableStateFlow(false)
     private val isDrawerOpenFlow = MutableStateFlow(false)
+
+    /** Drives the taskbar drawer's open/close animation; the window is removed once the close animation ends. */
+    private val drawerShownFlow = MutableStateFlow(false)
+    private var drawerCloseJob: Job? = null
 
     private var barComposeView: ComposeView? = null
     private var barParams: WindowManager.LayoutParams? = null
@@ -459,9 +472,11 @@ class TaskbarOverlayHost(
             isDrawerOpenFlow.collect { open ->
                 if (open && isBarVisibleFlow.value && settingsFlow.value.taskbarShowAppDrawer) {
                     refreshUsageRecents()
+                    drawerCloseJob?.cancel()
+                    drawerShownFlow.value = true
                     attachDrawerWindow()
                 } else {
-                    detachDrawerWindow()
+                    closeDrawerWindowAnimated()
                 }
             }
         }
@@ -685,12 +700,18 @@ class TaskbarOverlayHost(
                         settings = settings,
                         installedAppsFlow = installedAppsFlow,
                         displayInfoFlow = displayInfoFlow,
+                        shownFlow = drawerShownFlow,
                         onLaunchPackage = { pkg ->
+                            // Launching an app removes the drawer instantly so it never sits over the opening app.
+                            detachDrawerWindow()
                             isDrawerOpenFlow.value = false
                             launchAppFromTaskbar(pkg)
                         },
                         onDismiss = {
                             isDrawerOpenFlow.value = false
+                        },
+                        onExitFinished = {
+                            if (!drawerShownFlow.value) detachDrawerWindow()
                         },
                     )
                 }
@@ -715,7 +736,21 @@ class TaskbarOverlayHost(
         }
     }
 
+    /** Plays the selected taskbar drawer transition in reverse, then removes the window (with a safety timeout). */
+    private fun closeDrawerWindowAnimated() {
+        if (drawerContainerView == null) return
+        drawerShownFlow.value = false
+        drawerCloseJob?.cancel()
+        drawerCloseJob = scope.launch {
+            delay(900L)
+            if (!drawerShownFlow.value) detachDrawerWindow()
+        }
+    }
+
     private fun detachDrawerWindow() {
+        drawerCloseJob?.cancel()
+        drawerCloseJob = null
+        drawerShownFlow.value = false
         val view = drawerContainerView ?: return
         drawerContainerView = null
         if (view.isAttachedToWindow) {
@@ -1163,11 +1198,27 @@ private fun FloatingAppDrawerOverlay(
     settings: LauncherSettings,
     installedAppsFlow: MutableStateFlow<List<AppInfo>>,
     displayInfoFlow: MutableStateFlow<LiveDisplayInfo>,
+    shownFlow: MutableStateFlow<Boolean>,
     onLaunchPackage: (String) -> Unit,
     onDismiss: () -> Unit,
+    onExitFinished: () -> Unit,
 ) {
     val spec = LocalThemeSpec.current
     val installedApps by installedAppsFlow.collectAsState()
+
+    // Taskbar drawer uses its OWN transition setting (separate from the Home drawer).
+    val transitionStyle = settings.taskbarDrawerTransitionAnimation
+    val shown by shownFlow.collectAsState()
+    val transitionProgress = remember { Animatable(0f) }
+    LaunchedEffect(shown, transitionStyle) {
+        transitionProgress.animateTo(
+            targetValue = if (shown) 1f else 0f,
+            animationSpec = DrawerTransitionMath.spring(transitionStyle, opening = shown),
+        )
+        if (!shown) onExitFinished()
+    }
+    val screenHeightPx = LocalWindowInfo.current.containerSize.height.toFloat()
+    val drawerEntrance = remember(transitionStyle) { DrawerEntrance(transitionStyle) { transitionProgress.value } }
     val displayInfo by displayInfoFlow.collectAsState()
     val isLargeScreen = displayInfo.isLargeUnfoldedScreen
     var query by remember { mutableStateOf("") }
@@ -1219,7 +1270,10 @@ private fun FloatingAppDrawerOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.28f))
+            .drawBehind {
+                val p = transitionProgress.value.coerceIn(0f, 1f)
+                drawRect(Color.Black.copy(alpha = 0.28f * p))
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1251,6 +1305,16 @@ private fun FloatingAppDrawerOverlay(
                 )
             },
             modifier = Modifier
+                .graphicsLayer {
+                    // Same per-style motion as the Home drawer; translations are relative to the screen height
+                    // so slide styles start fully off-screen even though this card is centered.
+                    val f = DrawerTransitionMath.frame(transitionStyle, transitionProgress.value)
+                    translationY = f.drawerTranslationYFraction * screenHeightPx
+                    scaleX = f.drawerScale
+                    scaleY = f.drawerScale
+                    transformOrigin = TransformOrigin(0.5f, f.drawerPivotY)
+                    alpha = f.drawerAlpha
+                }
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
                 .heightIn(min = 320.dp)
@@ -1337,11 +1401,12 @@ private fun FloatingAppDrawerOverlay(
                             .fillMaxSize()
                             .hazeSource(state = taskbarHazeState),
                     ) {
-                        items(
+                        itemsIndexed(
                             items = filteredApps,
-                            key = { it.packageName },
-                        ) { app ->
+                            key = { _, app -> app.packageName },
+                        ) { index, app ->
                             FastAppIconTile(
+                                modifier = Modifier.drawerEntranceRow(drawerEntrance) { index / columns.coerceAtLeast(1) },
                                 app = app,
                                 iconSizeDp = settings.iconSizeDp.coerceIn(44f, 56f),
                                 iconShape = settings.iconShape,
