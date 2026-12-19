@@ -2,6 +2,37 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.8] - 2026-12-19
+
+Home icons now stay exactly where you drop them, the inner screen two-pages App Drawer gets proper search and swipe-to-close behaviour, scrollable widgets no longer trigger the drawer, the outer screen Edit mode keeps true proportions, and the floating taskbar App Drawer gets smooth, distinct opening animations.
+
+### New Features & Enhancements
+- **Free Icon Placement on Home (`HomeLayoutEditor.kt`, `LawnchairHomeComponents.kt`, `MainActivity.kt`, `FoldPreferences.kt`, `LauncherBackupManager.kt`)**:
+  - Icons stay in the exact grid cell you drop them in instead of snapping back next to the other icons. Empty cells are kept.
+  - Lifting or removing an icon leaves a gap, so no other icon moves.
+  - Dropping onto another icon takes its cell and only shifts the icons between it and the nearest empty cell. Dropping onto a full page moves the last icon to the next page.
+  - Gaps are saved in your layout and in backups; existing layouts and backups load exactly as before.
+- **Two-Pages App Drawer Search (`LawnchairAppDrawer.kt`, `DrawerPagesMath.kt`)**:
+  - Both panes keep **3 rows** while the search keyboard is open (previously 2). Icons shrink slightly only if 3 rows don't fit.
+  - **Reflow animation**: when the row count changes (keyboard opening/closing) or search results filter, apps glide to their new spot; apps moving to the other pane fade out and back in where they land.
+- **Floating Taskbar App Drawer Animations (`TaskbarOverlayHost.kt`, `DrawerTransitionMath.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Each option now has its own card-sized motion: **Supernova** grows from 82% and fades in place, **M3 Expressive** springs up out of the taskbar with a slight overshoot and row-by-row pop-in, **OneUI** rises a short distance and fades in, **Classic** slides up from below the screen.
+  - The dim and blur behind the drawer now animate with the card instead of appearing instantly.
+  - The taskbar animation picker shows taskbar-specific descriptions.
+
+### Bug Fixes
+- **Home**:
+  - Fixed scrolling inside a scrollable widget (lists, scroll views, card stacks) opening the App Drawer and cancelling the scroll. Swipes on non-scrolling widgets and empty space still work as before.
+  - Fixed the outer screen **Edit home screen** view squeezing the page into different proportions. The page now keeps its real Home layout and is only scaled down, centred above the edit toolbar.
+  - Fixed a single Home page with gaps losing its gaps after a restart.
+- **Inner Screen App Drawer (two pages)**:
+  - Fixed searched apps showing on both the left and right panes (and the last page repeating when the page count was odd).
+  - Fixed swipe-down-to-close being hit or miss: it now works anywhere on the spread, follows your finger, uses your real flick speed, and no longer cancels halfway through.
+- **Taskbar App Drawer**: Fixed the opening animation skipping its start (pause, then jump) and the oversized, warped-looking first frames.
+
+### Tests
+- Added `HomeFreePlacementTest` (15 tests) and `DrawerPagesMathTest` (5 tests), plus 3 new `DrawerTransitionMathTest` tests (89 unit tests in total).
+
 ## [v1.6.7] - 2026-12-19
 
 Reworks Home folder drag & drop (drag apps in, out, and freely around inside folders, across folder pages), makes every App Drawer transition visibly distinct, gives the taskbar drawer its own animated transition, and adds two-finger swipe gestures plus a lock screen action.
