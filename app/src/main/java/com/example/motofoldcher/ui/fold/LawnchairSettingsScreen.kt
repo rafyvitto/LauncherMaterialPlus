@@ -1423,6 +1423,10 @@ private enum class HomeSubMenu {
     POPUP_ANIM,
     FOLDER_MODE,
     FOLDER_OPEN_ANIM,
+    SWIPE_UP,
+    TWO_FINGER_SWIPE_UP,
+    TWO_FINGER_SWIPE_DOWN,
+    DOUBLE_TAP,
 }
 
 @Composable
@@ -2309,47 +2313,99 @@ private fun GesturesAndAppPairContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Gesture behavior", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwitchPreferenceRow(
-            title = "Swipe up from anywhere on home",
-            subtitle = "Trigger swipe-up gesture across the full screen instead of only the bottom edge",
-            checked = settings.swipeUpAnywhere,
-            onCheckedChange = { checked -> onUpdate { it.copy(swipeUpAnywhere = checked) } },
+        var activeSubMenu by remember { mutableStateOf<HomeSubMenu?>(null) }
+
+        SubMenuOptionRow(
+            title = "1-Finger swipe up action",
+            subtitle = "Swipe up with 1 finger from the home screen",
+            currentValueLabel = settings.swipeUpAction.label,
+            onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.SWIPE_UP) null else HomeSubMenu.SWIPE_UP },
         )
-        Column {
-            Text(
-                text = "Swipe gesture sensitivity: ${(settings.gestureSensitivity * 100).roundToInt()}%",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.gestureSensitivity,
-                onValueChange = { value -> onUpdate { it.copy(gestureSensitivity = value) } },
-                valueRange = 0.6f..1.6f,
+        AnimatedVisibility(
+            visible = activeSubMenu == HomeSubMenu.SWIPE_UP,
+            enter = fadeIn(M3ExpressiveMotion.fastEffects()) + expandVertically(animationSpec = M3ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top) + scaleIn(initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()) + shrinkVertically(animationSpec = M3ExpressiveMotion.fastSpatial(), shrinkTowards = Alignment.Top) + scaleOut(targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+        ) {
+            OptionSelectorCard(
+                title = "1-Finger swipe up action",
+                subtitle = "Choose 1-finger swipe up action",
+                options = SwipeUpAction.entries.filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR },
+                selectedOption = settings.swipeUpAction,
+                getLabel = { it.label },
+                getDescription = { "" },
+                onSelect = { action -> onUpdate { it.copy(swipeUpAction = action) } },
+                onDismiss = { activeSubMenu = null },
             )
         }
 
-        HorizontalDivider()
-        Text("Swipe up on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        SwipeUpAction.entries
-            .filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR }
-            .forEach { action ->
-                RadioOptionRow(
-                    label = action.label,
-                    selected = settings.swipeUpAction == action,
-                    onClick = { onUpdate { it.copy(swipeUpAction = action) } },
-                )
-            }
+        SubMenuOptionRow(
+            title = "2-Finger swipe up action",
+            subtitle = "Swipe up with 2 fingers across the home screen",
+            currentValueLabel = settings.twoFingerSwipeUpAction.label,
+            onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.TWO_FINGER_SWIPE_UP) null else HomeSubMenu.TWO_FINGER_SWIPE_UP },
+        )
+        AnimatedVisibility(
+            visible = activeSubMenu == HomeSubMenu.TWO_FINGER_SWIPE_UP,
+            enter = fadeIn(M3ExpressiveMotion.fastEffects()) + expandVertically(animationSpec = M3ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top) + scaleIn(initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()) + shrinkVertically(animationSpec = M3ExpressiveMotion.fastSpatial(), shrinkTowards = Alignment.Top) + scaleOut(targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+        ) {
+            OptionSelectorCard(
+                title = "2-Finger swipe up action",
+                subtitle = "Choose 2-finger swipe up action",
+                options = SwipeUpAction.entries.filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR },
+                selectedOption = settings.twoFingerSwipeUpAction,
+                getLabel = { it.label },
+                getDescription = { "" },
+                onSelect = { action -> onUpdate { it.copy(twoFingerSwipeUpAction = action) } },
+                onDismiss = { activeSubMenu = null },
+            )
+        }
 
-        HorizontalDivider()
-        Text("Double tap on home screen", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        DoubleTapAction.entries
-            .filter { isFoldableDevice || it != DoubleTapAction.APP_PAIR }
-            .forEach { action ->
-                RadioOptionRow(
-                    label = action.label,
-                    selected = settings.doubleTapAction == action,
-                    onClick = { onUpdate { it.copy(doubleTapAction = action) } },
-                )
-            }
+        SubMenuOptionRow(
+            title = "2-Finger swipe down action",
+            subtitle = "Swipe down with 2 fingers across the home screen",
+            currentValueLabel = settings.twoFingerSwipeDownAction.label,
+            onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.TWO_FINGER_SWIPE_DOWN) null else HomeSubMenu.TWO_FINGER_SWIPE_DOWN },
+        )
+        AnimatedVisibility(
+            visible = activeSubMenu == HomeSubMenu.TWO_FINGER_SWIPE_DOWN,
+            enter = fadeIn(M3ExpressiveMotion.fastEffects()) + expandVertically(animationSpec = M3ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top) + scaleIn(initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()) + shrinkVertically(animationSpec = M3ExpressiveMotion.fastSpatial(), shrinkTowards = Alignment.Top) + scaleOut(targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+        ) {
+            OptionSelectorCard(
+                title = "2-Finger swipe down action",
+                subtitle = "Choose 2-finger swipe down action",
+                options = SwipeUpAction.entries.filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR },
+                selectedOption = settings.twoFingerSwipeDownAction,
+                getLabel = { it.label },
+                getDescription = { "" },
+                onSelect = { action -> onUpdate { it.copy(twoFingerSwipeDownAction = action) } },
+                onDismiss = { activeSubMenu = null },
+            )
+        }
+
+        SubMenuOptionRow(
+            title = "Double tap action",
+            subtitle = "Double tap on empty home screen area",
+            currentValueLabel = settings.doubleTapAction.label,
+            onClick = { activeSubMenu = if (activeSubMenu == HomeSubMenu.DOUBLE_TAP) null else HomeSubMenu.DOUBLE_TAP },
+        )
+        AnimatedVisibility(
+            visible = activeSubMenu == HomeSubMenu.DOUBLE_TAP,
+            enter = fadeIn(M3ExpressiveMotion.fastEffects()) + expandVertically(animationSpec = M3ExpressiveMotion.defaultSpatial(), expandFrom = Alignment.Top) + scaleIn(initialScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+            exit = fadeOut(M3ExpressiveMotion.fastEffects()) + shrinkVertically(animationSpec = M3ExpressiveMotion.fastSpatial(), shrinkTowards = Alignment.Top) + scaleOut(targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f), animationSpec = M3ExpressiveMotion.fastSpatial()),
+        ) {
+            OptionSelectorCard(
+                title = "Double tap action",
+                subtitle = "Choose double tap action",
+                options = DoubleTapAction.entries.filter { isFoldableDevice || it != DoubleTapAction.APP_PAIR },
+                selectedOption = settings.doubleTapAction,
+                getLabel = { it.label },
+                getDescription = { "" },
+                onSelect = { action -> onUpdate { it.copy(doubleTapAction = action) } },
+                onDismiss = { activeSubMenu = null },
+            )
+        }
 
         if (isFoldableDevice) {
             HorizontalDivider()

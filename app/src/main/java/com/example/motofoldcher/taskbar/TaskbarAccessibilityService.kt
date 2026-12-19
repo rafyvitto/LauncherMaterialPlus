@@ -25,6 +25,15 @@ class TaskbarAccessibilityService : AccessibilityService() {
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        var instance: TaskbarAccessibilityService? = null
+            private set
+
+        fun performLockScreen(): Boolean {
+            val service = instance ?: return false
+            return service.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+        }
+
         private val IGNORED_PACKAGES = setOf(
             "com.android.systemui",
             "com.samsung.android.app.smartcapture",
@@ -67,6 +76,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isRunning = true
+        instance = this
 
         // Clear any stale external-home flag immediately (user is currently in Accessibility Settings)
         LauncherForegroundTracker.setExternalHomeLauncherForeground(false)
@@ -140,6 +150,8 @@ class TaskbarAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         teardown()
+        isRunning = false
+        if (instance == this) instance = null
         super.onDestroy()
     }
 

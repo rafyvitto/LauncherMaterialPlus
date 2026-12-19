@@ -274,6 +274,7 @@ enum class SwipeUpAction(val key: String, val label: String) {
     APP_DRAWER("app_drawer", "Open app drawer"),
     SEARCH("search", "Open app search"),
     NOTIFICATIONS("notifications", "Open notifications"),
+    LOCK_SCREEN("lock_screen", "Lock screen / Sleep device"),
     APP_PAIR("app_pair", "Launch App Pair"),
     SETTINGS("settings", "Open launcher settings"),
     NONE("none", "Disabled"),
@@ -288,6 +289,7 @@ enum class SwipeUpAction(val key: String, val label: String) {
 enum class DoubleTapAction(val key: String, val label: String) {
     APP_DRAWER("app_drawer", "Open app drawer"),
     SEARCH("search", "Open app search"),
+    LOCK_SCREEN("lock_screen", "Lock screen / Sleep device"),
     APP_PAIR("app_pair", "Launch App Pair"),
     WALLPAPER("wallpaper", "Open Wallpaper & style"),
     SETTINGS("settings", "Open launcher settings"),
@@ -682,6 +684,8 @@ object PrefKeys {
     val RECENT_PACKAGES = stringPreferencesKey("lc_recent_packages")
 
     val SWIPE_UP_ACTION = stringPreferencesKey("lc_swipe_up_action")
+    val TWO_FINGER_SWIPE_UP_ACTION = stringPreferencesKey("lc_two_finger_swipe_up_action")
+    val TWO_FINGER_SWIPE_DOWN_ACTION = stringPreferencesKey("lc_two_finger_swipe_down_action")
     val SWIPE_DOWN_ACTION = stringPreferencesKey("lc_swipe_down_action")
     val DOUBLE_TAP_ACTION = stringPreferencesKey("lc_double_tap_action")
     val HOME_BUTTON_ACTION = stringPreferencesKey("lc_home_button_action")
@@ -933,6 +937,8 @@ data class LauncherSettings(
     val recentPackages: List<String> = emptyList(),
     // Gestures & App Pair
     val swipeUpAction: SwipeUpAction = SwipeUpAction.APP_DRAWER,
+    val twoFingerSwipeUpAction: SwipeUpAction = SwipeUpAction.SEARCH,
+    val twoFingerSwipeDownAction: SwipeUpAction = SwipeUpAction.NOTIFICATIONS,
     val swipeDownAction: SwipeDownAction = SwipeDownAction.NOTIFICATIONS,
     val doubleTapAction: DoubleTapAction = DoubleTapAction.NONE,
     val homeButtonAction: HomeButtonAction = HomeButtonAction.DEFAULT_PAGE,
@@ -1331,6 +1337,8 @@ private fun parseLauncherSettings(
             hiddenPackages = prefs[PrefKeys.HIDDEN_PACKAGES] ?: emptySet(),
             recentPackages = decodePackageList(prefs[PrefKeys.RECENT_PACKAGES]),
             swipeUpAction = SwipeUpAction.fromKey(prefs[PrefKeys.SWIPE_UP_ACTION]),
+            twoFingerSwipeUpAction = SwipeUpAction.fromKey(prefs[PrefKeys.TWO_FINGER_SWIPE_UP_ACTION]),
+            twoFingerSwipeDownAction = SwipeUpAction.fromKey(prefs[PrefKeys.TWO_FINGER_SWIPE_DOWN_ACTION]),
             swipeDownAction = SwipeDownAction.fromKey(prefs[PrefKeys.SWIPE_DOWN_ACTION]),
             doubleTapAction = DoubleTapAction.fromKey(prefs[PrefKeys.DOUBLE_TAP_ACTION]),
             homeButtonAction = HomeButtonAction.fromKey(prefs[PrefKeys.HOME_BUTTON_ACTION]),
@@ -1462,6 +1470,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.RECENT_PACKAGES] = encodePackageList(updated.recentPackages.take(8))
 
         prefs[PrefKeys.SWIPE_UP_ACTION] = updated.swipeUpAction.key
+        prefs[PrefKeys.TWO_FINGER_SWIPE_UP_ACTION] = updated.twoFingerSwipeUpAction.key
+        prefs[PrefKeys.TWO_FINGER_SWIPE_DOWN_ACTION] = updated.twoFingerSwipeDownAction.key
         prefs[PrefKeys.SWIPE_DOWN_ACTION] = updated.swipeDownAction.key
         prefs[PrefKeys.DOUBLE_TAP_ACTION] = updated.doubleTapAction.key
         prefs[PrefKeys.HOME_BUTTON_ACTION] = updated.homeButtonAction.key

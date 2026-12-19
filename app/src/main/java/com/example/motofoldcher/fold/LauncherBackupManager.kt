@@ -236,6 +236,8 @@ object LauncherBackupManager {
         put("drawerBackgroundColor", settings.drawerBackgroundColor.key)
         put("drawerBackgroundAlpha", settings.drawerBackgroundAlpha.toDouble())
         put("swipeUpAction", settings.swipeUpAction.key)
+        put("twoFingerSwipeUpAction", settings.twoFingerSwipeUpAction.key)
+        put("twoFingerSwipeDownAction", settings.twoFingerSwipeDownAction.key)
         put("swipeDownAction", settings.swipeDownAction.key)
         put("doubleTapAction", settings.doubleTapAction.key)
         put("homeButtonAction", settings.homeButtonAction.key)
@@ -318,6 +320,8 @@ object LauncherBackupManager {
         drawerBackgroundColor = SurfaceTintOption.fromKey(json.optString("drawerBackgroundColor", base.drawerBackgroundColor.key)),
         drawerBackgroundAlpha = json.optDouble("drawerBackgroundAlpha", base.drawerBackgroundAlpha.toDouble()).toFloat().coerceIn(0.05f, 1f),
         swipeUpAction = SwipeUpAction.fromKey(json.optString("swipeUpAction", base.swipeUpAction.key)),
+        twoFingerSwipeUpAction = SwipeUpAction.fromKey(json.optString("twoFingerSwipeUpAction", base.twoFingerSwipeUpAction.key)),
+        twoFingerSwipeDownAction = SwipeUpAction.fromKey(json.optString("twoFingerSwipeDownAction", base.twoFingerSwipeDownAction.key)),
         swipeDownAction = SwipeDownAction.fromKey(json.optString("swipeDownAction", base.swipeDownAction.key)),
         doubleTapAction = DoubleTapAction.fromKey(json.optString("doubleTapAction", base.doubleTapAction.key)),
         homeButtonAction = HomeButtonAction.fromKey(json.optString("homeButtonAction", base.homeButtonAction.key)),

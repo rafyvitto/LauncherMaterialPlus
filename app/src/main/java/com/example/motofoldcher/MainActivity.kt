@@ -127,6 +127,7 @@ import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairQsbBar
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
 import com.rafyvitto.MotoFoldcher.taskbar.LauncherForegroundTracker
 import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
+import com.rafyvitto.MotoFoldcher.taskbar.TaskbarAccessibilityService
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
@@ -1567,18 +1568,26 @@ fun ExpressiveFoldableHome(
 
                         val effectiveThreshold = baseSwipeThresholdPx / latestSettings.gestureSensitivity.coerceIn(0.6f, 1.6f)
                         if (elapsed < longPressMs && abs(dy) > effectiveThreshold && abs(dy) > abs(dx) * 1.25f) {
+                            val isTwoFinger = event.changes.size >= 2
                             if (dy < 0f) {
                                 val allowedByZone = latestSettings.swipeUpAnywhere || startPos.y >= size.height * 0.72f
                                 if (allowedByZone) {
                                     isOverviewMode = false
                                     homeOptionsAnchor = null
                                     resizingWidgetId = null
-                                    when (latestSettings.swipeUpAction) {
+                                    val action = if (isTwoFinger) latestSettings.twoFingerSwipeUpAction else latestSettings.swipeUpAction
+                                    when (action) {
                                         SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> {
                                             isInteractiveDrawerDrag = false
                                             isDrawerOpen = true
                                         }
                                         SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
+                                        SwipeUpAction.LOCK_SCREEN -> {
+                                            val locked = TaskbarAccessibilityService.performLockScreen()
+                                            if (!locked) {
+                                                Toast.makeText(context, "Enable Taskbar Accessibility Service to support Lock Screen gesture", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
                                         SwipeUpAction.APP_PAIR -> latestTriggerAppPair()
                                         SwipeUpAction.SETTINGS -> {
                                             settingsOpenDestination = null
@@ -1588,19 +1597,42 @@ fun ExpressiveFoldableHome(
                                     }
                                 }
                             } else {
-                                when (latestSettings.swipeDownAction) {
-                                    SwipeDownAction.NOTIFICATIONS -> expandNotificationShade(context)
-                                    SwipeDownAction.QUICK_SETTINGS -> expandQuickSettingsPanel(context)
-                                    SwipeDownAction.SEARCH -> {
-                                        isInteractiveDrawerDrag = false
-                                        isDrawerOpen = true
+                                if (isTwoFinger) {
+                                    val action = latestSettings.twoFingerSwipeDownAction
+                                    when (action) {
+                                        SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> {
+                                            isInteractiveDrawerDrag = false
+                                            isDrawerOpen = true
+                                        }
+                                        SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
+                                        SwipeUpAction.LOCK_SCREEN -> {
+                                            val locked = TaskbarAccessibilityService.performLockScreen()
+                                            if (!locked) {
+                                                Toast.makeText(context, "Enable Taskbar Accessibility Service to support Lock Screen gesture", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                        SwipeUpAction.APP_PAIR -> latestTriggerAppPair()
+                                        SwipeUpAction.SETTINGS -> {
+                                            settingsOpenDestination = null
+                                            isSettingsOpen = true
+                                        }
+                                        SwipeUpAction.NONE -> Unit
                                     }
-                                    SwipeDownAction.APP_PAIR -> latestTriggerAppPair()
-                                    SwipeDownAction.SETTINGS -> {
-                                        settingsOpenDestination = null
-                                        isSettingsOpen = true
+                                } else {
+                                    when (latestSettings.swipeDownAction) {
+                                        SwipeDownAction.NOTIFICATIONS -> expandNotificationShade(context)
+                                        SwipeDownAction.QUICK_SETTINGS -> expandQuickSettingsPanel(context)
+                                        SwipeDownAction.SEARCH -> {
+                                            isInteractiveDrawerDrag = false
+                                            isDrawerOpen = true
+                                        }
+                                        SwipeDownAction.APP_PAIR -> latestTriggerAppPair()
+                                        SwipeDownAction.SETTINGS -> {
+                                            settingsOpenDestination = null
+                                            isSettingsOpen = true
+                                        }
+                                        SwipeDownAction.NONE -> Unit
                                     }
-                                    SwipeDownAction.NONE -> Unit
                                 }
                             }
                             break
@@ -1641,6 +1673,12 @@ fun ExpressiveFoldableHome(
                     onDoubleTap = {
                         when (settings.doubleTapAction) {
                             DoubleTapAction.APP_DRAWER, DoubleTapAction.SEARCH -> isDrawerOpen = true
+                            DoubleTapAction.LOCK_SCREEN -> {
+                                val locked = TaskbarAccessibilityService.performLockScreen()
+                                if (!locked) {
+                                    Toast.makeText(context, "Enable Taskbar Accessibility Service to support Lock Screen gesture", Toast.LENGTH_LONG).show()
+                                }
+                            }
                             DoubleTapAction.APP_PAIR -> triggerAppPair()
                             DoubleTapAction.WALLPAPER -> {
                                 val chooser = Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper & style")
