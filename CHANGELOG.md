@@ -2,6 +2,25 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.11] - 2026-12-20
+
+Smoother motion across Home, folders and the floating taskbar, plus playful hint animations on settings and menu icons.
+
+### New Features
+- **Folders morph out of their icon**: with the One UI morph, Spring zoom and Morph expand folder animations, the folder panel now grows out of the folder icon itself and shrinks back into it when closed. Each style keeps its own feel (smooth, bouncy, snappy).
+- **Settings icon animations**: each category icon on the main settings list plays a subtle Material 3 Expressive hint of what's inside (a hop for Home, a fold for Foldable screen, a slide for Taskbar, and so on), rippling down the list every few seconds.
+- **Long-press menu icon animations**: the icons in the Home, app, drawer and folder long-press menus play the same kind of hint animations when the menu opens (the eye blinks for Hide, the pin presses in for Pin to dock, etc.).
+
+### Improvements
+- **Edge-to-edge page swipes on the outer screen**: widgets and icons now slide all the way off the screen edge when swiping between Home pages, instead of being cut off by hard lines near the edges.
+- **Edit home screen**: removed the jiggle effect on icons and folders.
+- **Floating taskbar open/close**: the bar now opens and closes smoothly, growing out of the handle, without the delayed, deformed morph. The handle fades only once instead of animating twice.
+- **Home search bar settings**: the section is now called "Home Search Bar".
+
+### Bug Fixes
+- Fixed the search bar shape choice ("Full pill" / "Rounded card") being overridden by the theme or the Liquid Glass look.
+- Fixed the Material You and Default Google search bar looks still drawing as glass on Liquid Glass and Frosted themes.
+
 ## [v1.6.10] - 2026-12-19
 
 Home folders can now be placed freely on the grid, and drops near the top of a page no longer shift your whole layout.

@@ -20,8 +20,8 @@ android {
         applicationId = "com.rafyvitto.MotoFoldcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.6.10"
+        versionCode = 26
+        versionName = "1.6.11"
     }
 
     signingConfigs {
