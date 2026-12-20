@@ -1529,7 +1529,7 @@ private fun HomeScreenSettingsContent(
             }
         }
 
-        SettingsCategoryCard(title = "Home Search Bar (Lawnchair QSB)", icon = Icons.Default.Search) {
+        SettingsCategoryCard(title = "Home Search Bar", icon = Icons.Default.Search) {
             SwitchPreferenceRow(
                 title = "Show search bar on home screen",
                 subtitle = "Enable or hide the Google / Launcher search bar pill",

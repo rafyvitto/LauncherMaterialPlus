@@ -449,18 +449,21 @@ fun LawnchairQsbBar(
         settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS
     val isExplicitFrostedQsb = settings.searchBarLook == SearchBarLook.FROSTED_GLASS
 
-    val barShape = when {
-        settings.searchBarLook == SearchBarLook.LIQUID_GLASS || settings.searchBarCornerStyle == SearchBarCornerStyle.GLASS -> CircleShape
-        spec.uniformCorner != null -> RoundedCornerShape(spec.uniformCorner)
-        settings.searchBarCornerStyle == SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(if (isCompactCover) 24.dp else 20.dp)
-        else -> CircleShape
+    // The user's "Search bar shape & surface" choice always decides the shape (it used to be
+    // overridden by the theme's uniform corners and by the Liquid Glass look).
+    val barShape = when (settings.searchBarCornerStyle) {
+        SearchBarCornerStyle.PILL, SearchBarCornerStyle.GLASS -> CircleShape
+        SearchBarCornerStyle.ROUNDED -> RoundedCornerShape(spec.uniformCorner ?: if (isCompactCover) 24.dp else 20.dp)
     }
+    // Likewise the chosen look decides the surface: glass only for the glass looks, solid for Material You
+    // and Default Google even on a glass launcher theme (switching theme resets the look to match it).
+    val useGlassBar = isExplicitLiquidQsb || isExplicitFrostedQsb
     val qsbStyleOverride = when {
         isExplicitLiquidQsb -> LauncherStyle.LIQUID_GLASS
         isExplicitFrostedQsb -> LauncherStyle.FROSTED_GLASS
+        spec.isTranslucent -> LauncherStyle.EXPRESSIVE
         else -> null
     }
-    val useGlassBar = isExplicitLiquidQsb || isExplicitFrostedQsb || spec.isTranslucent
     val fieldColor = when {
         settings.searchBarLook == SearchBarLook.DEFAULT_GOOGLE -> if (isDarkSurface) Color(0xFF303134) else Color.White
         spec.accentChrome -> accent.field
@@ -633,9 +636,9 @@ fun LawnchairQsbBar(
                 expressiveColor = fieldColor,
                 contentColor = contentTint,
                 alphaOverride = when {
-                    spec.frosted -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
-                    useGlassBar -> (settings.glassOpacity + 0.06f).coerceIn(0.22f, 0.64f)
-                    else -> 0.96f
+                    !useGlassBar -> 0.96f
+                    isExplicitFrostedQsb -> (settings.glassOpacity + 0.08f).coerceIn(0.30f, 0.58f)
+                    else -> (settings.glassOpacity + 0.06f).coerceIn(0.22f, 0.64f)
                 },
                 styleOverride = qsbStyleOverride,
                 modifier = barModifier,

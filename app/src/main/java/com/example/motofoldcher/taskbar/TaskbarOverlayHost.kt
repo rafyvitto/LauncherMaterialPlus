@@ -30,6 +30,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -853,6 +855,9 @@ private fun TaskbarThemedRoot(
     }
 }
 
+/** Collapsing keeps the expanded window size until the bar's closing motion has played out. */
+private const val TASKBAR_COLLAPSE_RESIZE_DELAY_MS = 300
+
 @Composable
 private fun PersistentTaskbarPillHost(
     settings: LauncherSettings,
@@ -957,18 +962,21 @@ private fun PersistentTaskbarPillHost(
         else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f)
     }
 
+    // The bar grows out of the handle at the bottom edge.
+    val barOrigin = TransformOrigin(0.5f, 1f)
     AnimatedContent(
         targetState = isExpanded,
+        contentAlignment = Alignment.BottomCenter,
         transitionSpec = {
             val enterAnim = when (settings.taskbarOpenAnimation) {
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.ONE_UI_MORPH_ICON ->
-                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(M3ExpressiveMotion.fastSpatial()) { it / 6 } + scaleIn(initialScale = 0.88f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(M3ExpressiveMotion.fastSpatial()) { it / 6 } + scaleIn(initialScale = 0.88f, transformOrigin = barOrigin, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SPRING_ZOOM ->
-                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.62f, animationSpec = M3ExpressiveMotion.defaultSpatial())
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.62f, transformOrigin = barOrigin, animationSpec = M3ExpressiveMotion.defaultSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.MORPH_EXPAND ->
-                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.36f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + scaleIn(initialScale = 0.36f, transformOrigin = barOrigin, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SLIDE_UP ->
-                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(animationSpec = M3ExpressiveMotion.defaultSpatial()) { it / 4 } + scaleIn(initialScale = 0.90f, animationSpec = M3ExpressiveMotion.defaultSpatial())
+                    fadeIn(M3ExpressiveMotion.defaultEffects()) + slideInVertically(animationSpec = M3ExpressiveMotion.defaultSpatial()) { it / 4 } + scaleIn(initialScale = 0.90f, transformOrigin = barOrigin, animationSpec = M3ExpressiveMotion.defaultSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.FADE ->
                     fadeIn(M3ExpressiveMotion.defaultEffects())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.INSTANT ->
@@ -977,11 +985,11 @@ private fun PersistentTaskbarPillHost(
 
             val exitAnim = when (settings.taskbarOpenAnimation) {
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.ONE_UI_MORPH_ICON ->
-                    fadeOut(M3ExpressiveMotion.fastEffects()) + slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 6 } + scaleOut(targetScale = 0.88f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                    fadeOut(M3ExpressiveMotion.fastEffects()) + slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 6 } + scaleOut(targetScale = 0.88f, transformOrigin = barOrigin, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SPRING_ZOOM ->
-                    fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(targetScale = 0.72f, animationSpec = M3ExpressiveMotion.fastSpatial())
+                    fadeOut(M3ExpressiveMotion.fastEffects()) + scaleOut(targetScale = 0.72f, transformOrigin = barOrigin, animationSpec = M3ExpressiveMotion.fastSpatial())
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.MORPH_EXPAND ->
-                    fadeOut(tween(120)) + scaleOut(targetScale = 0.50f, animationSpec = tween(120))
+                    fadeOut(tween(120)) + scaleOut(targetScale = 0.50f, transformOrigin = barOrigin, animationSpec = tween(120))
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.SLIDE_UP ->
                     fadeOut(tween(140)) + slideOutVertically(tween(150)) { it / 5 }
                 com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation.FADE ->
@@ -990,10 +998,19 @@ private fun PersistentTaskbarPillHost(
                     fadeOut(tween(40))
             }
 
+            // The bar lives in a WRAP_CONTENT overlay window: animating the container size resized that
+            // window every frame (lagging behind the motion) and clipped the bar while it scaled, which
+            // was the delayed / deformed morph. Instead the size changes in ONE step, unclipped: at the
+            // start when opening, and only after the closing motion has finished when collapsing.
+            // The handle animates exactly once each way: it leaves quickly as the bar grows, and only fades
+            // back in after the window has shrunk (fading in earlier made it animate in the big window and
+            // then shift again when the window resized).
             if (targetState) {
-                enterAnim togetherWith fadeOut(M3ExpressiveMotion.fastEffects())
+                (enterAnim togetherWith fadeOut(tween(90)))
+                    .using(SizeTransform(clip = false) { _, _ -> snap() })
             } else {
-                fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith exitAnim
+                (fadeIn(tween(160, delayMillis = TASKBAR_COLLAPSE_RESIZE_DELAY_MS)) togetherWith exitAnim)
+                    .using(SizeTransform(clip = false) { _, _ -> snap(delayMillis = TASKBAR_COLLAPSE_RESIZE_DELAY_MS) })
             }
         },
         label = "PersistentTaskbarExpandTransition",
