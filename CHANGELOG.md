@@ -2,6 +2,22 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.10] - 2026-12-19
+
+Home folders can now be placed freely on the grid, and drops near the top of a page no longer shift your whole layout.
+
+### New Features & Enhancements
+- **Free Folder Placement on Home (`HomeLayoutEditor.kt`, `LawnchairHomeComponents.kt`, `MainActivity.kt`)**:
+  - Folders stay in the exact grid cell you drop them in, just like app icons: an empty cell, onto an icon or another folder (the icons in between shift toward the nearest gap), or on another page.
+  - Deleting a folder leaves a gap so nothing else moves; "Move to page" from the folder menu uses the first empty cell of the new page.
+  - Existing layouts look exactly the same: folders saved before this update keep their place in the first cells until you move them.
+- **Add rows on top**: on Home pages whose icons line up from the bottom, dropping an app or folder above the top row now adds a new row there. Dropping on an empty page lands in the row you dropped on.
+
+### Bug Fixes
+- Fixed folders snapping back to their original place after being dragged to another cell (the outline moved, but only the page was saved).
+- Fixed a drop above the top row pushing every icon and folder on the page up a row.
+- Fixed a single Home page with more than 16 cells being split into two pages after a restart.
+
 ## [v1.6.9] - 2026-12-19
 
 A performance and reliability release: smoother drags on Home, lighter frosted & Liquid Glass rendering, faster widget cards, and more dependable system actions.
