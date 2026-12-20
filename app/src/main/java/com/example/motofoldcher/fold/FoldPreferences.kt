@@ -1012,8 +1012,8 @@ data class LauncherSettings(
     val taskbarOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
     val taskbarDrawerTransitionAnimation: DrawerTransitionAnimation = DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM,
 ) {
-    val coverHomePackages: List<String> get() = coverHomePages.flatten().filter { it.isNotEmpty() }
-    val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten().filter { it.isNotEmpty() }
+    val coverHomePackages: List<String> get() = coverHomePages.flatten().filter { it.isNotEmpty() && !HomeFolderSlots.isToken(it) }
+    val unfoldedHomePackages: List<String> get() = unfoldedHomePages.flatten().filter { it.isNotEmpty() && !HomeFolderSlots.isToken(it) }
 
     /**
      * Returns the fixed Hotseat dock slots owned by the requested display.
@@ -1112,6 +1112,8 @@ data class LauncherSettings(
             unfoldedDockPackages
         }
         val hasUnfoldedFolders = homeFolders.any { it.isUnfolded }
+        // Folder cell tokens copied from the cover pages must point at the unfolded clones.
+        val tokenRemap = HashMap<String, String>()
         val nextFolders = if (!hasUnfoldedFolders && homeFolders.any { !it.isUnfolded }) {
             val existingIds = homeFolders.mapTo(HashSet()) { it.id }
             val cloned = homeFolders
@@ -1123,16 +1125,22 @@ data class LauncherSettings(
                         candidateId = "${folder.id}_unfolded_$suffix"
                         suffix++
                     }
+                    tokenRemap[HomeFolderSlots.token(folder.id)] = HomeFolderSlots.token(candidateId)
                     folder.copy(id = candidateId, isUnfolded = true)
                 }
             homeFolders + cloned
         } else {
             homeFolders
         }
+        val remappedUnfoldedPages = if (tokenRemap.isEmpty()) {
+            nextUnfoldedPages
+        } else {
+            nextUnfoldedPages.map { page -> page.map { tokenRemap[it] ?: it } }
+        }
         return copy(
             homeLayout = newLayout,
             independentInitialized = true,
-            unfoldedHomePages = nextUnfoldedPages,
+            unfoldedHomePages = remappedUnfoldedPages,
             unfoldedDockPackages = nextUnfoldedDock,
             homeFolders = nextFolders,
         )
@@ -1203,7 +1211,9 @@ internal fun encodeHomePages(pages: List<List<String>>): String {
     val joined = cleaned.joinToString(";") { it.joinToString(",") }
     // A single page without ';' would be read back as the legacy flat list (which drops gaps),
     // so mark it as paged format; the trailing empty page is trimmed again on decode.
-    return if (cleaned.size == 1 && cleaned[0].any { it.isEmpty() }) "$joined;" else joined
+    // (Also for any non-empty single page: the legacy flat format re-chunks long pages into 16s,
+    // which would split a page that has folder cells or extra rows.)
+    return if (cleaned.size == 1 && cleaned[0].isNotEmpty()) "$joined;" else joined
 }
 
 private fun decodeFolderList(encoded: String?): List<HomeFolderEntry> =

@@ -104,6 +104,7 @@ import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderSlots
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
@@ -903,15 +904,57 @@ fun ExpressiveFoldableHome(
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    cur.copy(homeFolders = cur.homeFolders.filterNot { it.id == folderId })
+                    cur.copy(
+                        homeFolders = cur.homeFolders.filterNot { it.id == folderId },
+                        // Leave a gap where the folder was so nothing else moves.
+                        coverHomePages = HomeFolderSlots.removeFolderCell(cur.coverHomePages, folderId),
+                        unfoldedHomePages = HomeFolderSlots.removeFolderCell(cur.unfoldedHomePages, folderId),
+                    )
                 },
             )
         }
         Toast.makeText(context, "Folder removed", Toast.LENGTH_SHORT).show()
     }
 
-    val handleMoveFolder: (folderId: String, targetPage: Int, targetFolderId: String?, toRemove: Boolean) -> Unit =
-        { folderId, targetPage, targetFolderId, toRemove ->
+    // Free placement for folders: the folder is stored in the grid cell it was dropped in.
+    fun LauncherSettings.withFolderMoved(
+        folderId: String,
+        targetPage: Int,
+        targetSlot: Int?,
+        targetFolderId: String?,
+        capacity: Int?,
+        columns: Int?,
+    ): LauncherSettings {
+        val folder = homeFolders.firstOrNull { it.id == folderId } ?: return this
+        val pages = if (folder.isUnfolded) unfoldedHomePages else coverHomePages
+        val cols = if (folder.isUnfolded) unfoldedColumns else coverColumns
+        val (newPages, newFolders) = HomeFolderSlots.moveFolder(
+            pages = pages,
+            folders = homeFolders,
+            folderId = folderId,
+            targetPage = targetPage,
+            targetSlot = targetSlot,
+            targetFolderId = targetFolderId,
+            maxPerPage = maxOf((cols * 4).coerceAtLeast(8), capacity ?: 0),
+            columns = columns ?: 0,
+        )
+        return if (folder.isUnfolded) {
+            copy(unfoldedHomePages = newPages, homeFolders = newFolders)
+        } else {
+            copy(coverHomePages = newPages, homeFolders = newFolders)
+        }
+    }
+
+    val handleMoveFolder: (
+        folderId: String,
+        targetPage: Int,
+        targetFolderId: String?,
+        toRemove: Boolean,
+        targetSlot: Int?,
+        slotCapacity: Int?,
+        slotColumns: Int?,
+    ) -> Unit =
+        { folderId, targetPage, targetFolderId, toRemove, targetSlot, slotCapacity, slotColumns ->
             if (toRemove) {
                 deleteFolder(folderId)
             } else {
@@ -919,14 +962,7 @@ fun ExpressiveFoldableHome(
                     context.updateLauncherSettings(
                         current = latestSettings,
                         transform = { cur ->
-                            cur.copy(
-                                homeFolders = HomeReorderLogic.moveFolderToPage(
-                                    folders = cur.homeFolders,
-                                    folderId = folderId,
-                                    targetPage = targetPage,
-                                    targetFolderId = targetFolderId,
-                                ),
-                            )
+                            cur.withFolderMoved(folderId, targetPage, targetSlot, targetFolderId, slotCapacity, slotColumns)
                         },
                     )
                 }
@@ -940,14 +976,8 @@ fun ExpressiveFoldableHome(
                 transform = { cur ->
                     val targetFolder = cur.homeFolders.firstOrNull { it.id == folderId } ?: return@updateLauncherSettings cur
                     val nextPage = (targetFolder.pageIndex + delta).coerceAtLeast(0)
-                    cur.copy(
-                        homeFolders = HomeReorderLogic.moveFolderToPage(
-                            folders = cur.homeFolders,
-                            folderId = folderId,
-                            targetPage = nextPage,
-                            targetFolderId = null,
-                        ),
-                    )
+                    // First empty cell of the new page.
+                    cur.withFolderMoved(folderId, nextPage, targetSlot = null, targetFolderId = null, capacity = null, columns = null)
                 },
             )
         }
@@ -1108,7 +1138,8 @@ fun ExpressiveFoldableHome(
         inUnfolded: Boolean,
         targetHomeSlot: Int?,
         homeSlotCapacity: Int?,
-    ) -> Unit = { draggedPkg, targetPkg, targetFolderId, targetFolderSlot, targetPage, targetDockRank, fromDock, fromDrawer, fromFolderId, toDock, toRemove, inUnfolded, targetHomeSlot, homeSlotCapacity ->
+        homeSlotColumns: Int?,
+    ) -> Unit = { draggedPkg, targetPkg, targetFolderId, targetFolderSlot, targetPage, targetDockRank, fromDock, fromDrawer, fromFolderId, toDock, toRemove, inUnfolded, targetHomeSlot, homeSlotCapacity, homeSlotColumns ->
         // App was dragged out of a folder popup (it is not on a Home page, so never prune Home pages for it)
         val fromFolder = fromFolderId != null
         val fromHome = !fromDock && !fromDrawer && !fromFolder
@@ -1224,14 +1255,17 @@ fun ExpressiveFoldableHome(
                         // Dropped onto Home screen (from Home, App Drawer, or dragged OUT of Dock/Folder!)
                         else -> {
                             // Free placement: an exact grid cell wins; dropping onto an icon uses that
-                            // icon's cell (it shifts to the nearest gap).
+                            // icon's cell (it shifts to the nearest gap). Folders are stored in the grid
+                            // first (materialize) so on-screen cell indices match the stored ones.
+                            val contextFolders = cur.homeFolders.filter { it.isUnfolded == useUnfoldedList }
                             val updatedPages = HomeReorderLogic.movePackageToPage(
-                                pages = homePages,
+                                pages = HomeFolderSlots.materialize(homePages, contextFolders),
                                 draggedPkg = draggedPkg,
                                 targetPage = targetPage,
                                 targetPkg = targetPkg,
                                 maxPerPage = maxOf(maxPerPage, homeSlotCapacity ?: 0),
                                 targetSlot = if (targetPkg == null) targetHomeSlot else null,
+                                columns = homeSlotColumns ?: 0,
                             )
                             val updatedDock = if (fromDock) {
                                 HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)
@@ -1240,7 +1274,11 @@ fun ExpressiveFoldableHome(
                             }
                             // Prune draggedPkg only from the folder it was dragged OUT of (a Drawer -> Home drop
                             // must not silently strip the same app out of unrelated folders).
-                            val prunedFolders = HomeFolderLogic.removeFromFolder(cur.homeFolders, fromFolderId, draggedPkg)
+                            val prunedFolders = HomeFolderSlots.syncFolderPages(
+                                pages = updatedPages,
+                                folders = HomeFolderLogic.removeFromFolder(cur.homeFolders, fromFolderId, draggedPkg),
+                                contextIsUnfolded = useUnfoldedList,
+                            )
                             if (useUnfoldedList) {
                                 cur.copy(
                                     homeFolders = prunedFolders,
@@ -1279,7 +1317,7 @@ fun ExpressiveFoldableHome(
 
     val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
         { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
-            handleHotseatDrop(draggedPkg, targetPkg, null, null, targetPage, null, fromDock, false, null, toDock, false, inUnfolded, null, null)
+            handleHotseatDrop(draggedPkg, targetPkg, null, null, targetPage, null, fromDock, false, null, toDock, false, inUnfolded, null, null, null)
         }
 
     val baseSwipeThresholdPx = with(density) { 32.dp.toPx() }
@@ -1477,6 +1515,7 @@ fun ExpressiveFoldableHome(
                                 val homeSlotValid = dragState.hoveredHomeSlotPage == resolvedPage
                                 val homeSlot = if (homeSlotValid) dragState.hoveredHomeSlot else null
                                 val homeSlotCapacity = if (homeSlotValid) dragState.hoveredHomeSlotCapacity else null
+                                val homeSlotColumns = if (homeSlotValid) dragState.hoveredHomeSlotColumns else null
                                 dragState.clear()
 
                                 when {
@@ -1503,6 +1542,7 @@ fun ExpressiveFoldableHome(
                                         unfolded,
                                         homeSlot,
                                         homeSlotCapacity,
+                                        homeSlotColumns,
                                     )
                                 }
                                 if (latestSettings.dragHapticsEnabled) {
@@ -1531,9 +1571,22 @@ fun ExpressiveFoldableHome(
                                 } else {
                                     latestActiveHomePage
                                 }
+                                // Exact Home cell under the finger (only trusted if measured on the drop page)
+                                val slotValid = !toRemove && dragState.hoveredHomeSlotPage == resolvedPage
+                                val folderSlot = if (slotValid) dragState.hoveredHomeSlot else null
+                                val folderSlotCapacity = if (slotValid) dragState.hoveredHomeSlotCapacity else null
+                                val folderSlotColumns = if (slotValid) dragState.hoveredHomeSlotColumns else null
                                 dragState.clear()
 
-                                latestHandleMoveFolder(draggedFolder, resolvedPage, targetFolder, toRemove)
+                                latestHandleMoveFolder(
+                                    draggedFolder,
+                                    resolvedPage,
+                                    targetFolder,
+                                    toRemove,
+                                    folderSlot,
+                                    folderSlotCapacity,
+                                    folderSlotColumns,
+                                )
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }

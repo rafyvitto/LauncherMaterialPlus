@@ -13,6 +13,117 @@ import kotlin.math.roundToInt
 /** Marker for an empty Home grid cell (free placement). Never a real package name. */
 const val EMPTY_HOME_SLOT = ""
 
+/** Prefix of a Home grid cell that holds a folder (`@folder:<id>`). Never a real package name. */
+const val HOME_FOLDER_CELL_PREFIX = "@folder:"
+
+/**
+ * Free placement for Home folders: a folder is stored as a cell token inside its page's cell list,
+ * exactly like an app icon, so it stays in the cell it was dropped in.
+ *
+ * Folders saved before this existed have no token: they are drawn in the first cells of their page
+ * (the old behaviour) until the next Home write, when [materialize] stores them there for real, so
+ * nothing moves on screen.
+ */
+object HomeFolderSlots {
+    fun token(folderId: String): String =
+        HOME_FOLDER_CELL_PREFIX + folderId.replace(',', '_').replace(';', '_')
+
+    fun isToken(cell: String): Boolean = cell.startsWith(HOME_FOLDER_CELL_PREFIX)
+
+    /**
+     * Where folders appear on one page: [leadingCells] legacy (token-less) folders come first, and
+     * [slots] maps every folder id of the page to its on-screen cell (including those leading cells).
+     */
+    data class PageLayout(val leadingCells: Int, val slots: Map<String, Int>)
+
+    /** [pageFolders] = every folder of this screen context whose pageIndex is this page (hidden ones too). */
+    fun pageLayout(page: List<String>, pageFolders: List<HomeFolderEntry>): PageLayout {
+        val legacy = pageFolders.filter { token(it.id) !in page }
+        val slots = HashMap<String, Int>()
+        legacy.forEachIndexed { i, folder -> slots[folder.id] = i }
+        val byToken = pageFolders.associateBy { token(it.id) }
+        page.forEachIndexed { i, cell ->
+            byToken[cell]?.let { folder -> slots.putIfAbsent(folder.id, legacy.size + i) }
+        }
+        return PageLayout(legacy.size, slots)
+    }
+
+    /**
+     * Gives every folder of one screen context ([contextFolders]) exactly one stored cell on its own
+     * page, matching [pageLayout]: legacy folders are inserted at the start of their page in draw
+     * order; tokens of deleted folders, duplicates, or folders now on another page become gaps.
+     */
+    fun materialize(pages: List<List<String>>, contextFolders: List<HomeFolderEntry>): List<List<String>> {
+        val byToken = contextFolders.associateBy { token(it.id) }
+        val lastPage = maxOf(pages.size - 1, contextFolders.maxOfOrNull { it.pageIndex } ?: -1)
+        return List(lastPage + 1) { p ->
+            val page = pages.getOrElse(p) { emptyList() }.toMutableList()
+            val seen = HashSet<String>()
+            for (i in page.indices) {
+                val cell = page[i]
+                if (!isToken(cell)) continue
+                val folder = byToken[cell]
+                if (folder == null || folder.pageIndex != p || !seen.add(cell)) page[i] = EMPTY_HOME_SLOT
+            }
+            val legacy = contextFolders.filter { it.pageIndex == p && token(it.id) !in seen }
+            page.addAll(0, legacy.map { token(it.id) })
+            page.dropLastWhile { it.isEmpty() }
+        }
+    }
+
+    /** Updates each folder's pageIndex to the page its token ended up on (e.g. after a page overflow). */
+    fun syncFolderPages(
+        pages: List<List<String>>,
+        folders: List<HomeFolderEntry>,
+        contextIsUnfolded: Boolean,
+    ): List<HomeFolderEntry> {
+        val pageOfToken = HashMap<String, Int>()
+        pages.forEachIndexed { p, page -> page.forEach { if (isToken(it)) pageOfToken.putIfAbsent(it, p) } }
+        return folders.map { folder ->
+            if (folder.isUnfolded != contextIsUnfolded) return@map folder
+            val p = pageOfToken[token(folder.id)] ?: return@map folder
+            if (p == folder.pageIndex) folder else folder.copy(pageIndex = p)
+        }
+    }
+
+    /**
+     * Moves [folderId] to [targetPage]: onto [targetFolderId]'s cell if given, else [targetSlot] (the
+     * cell under the finger; negative = rows above the top row of a bottom-aligned page), else the
+     * first empty cell. Returns the updated pages of the folder's screen context and all folders.
+     */
+    fun moveFolder(
+        pages: List<List<String>>,
+        folders: List<HomeFolderEntry>,
+        folderId: String,
+        targetPage: Int,
+        targetSlot: Int?,
+        targetFolderId: String?,
+        maxPerPage: Int,
+        columns: Int,
+    ): Pair<List<List<String>>, List<HomeFolderEntry>> {
+        val folder = folders.firstOrNull { it.id == folderId } ?: return pages to folders
+        val context = folders.filter { it.isUnfolded == folder.isUnfolded }
+        val base = materialize(pages, context)
+        val targetToken = targetFolderId?.takeIf { it != folderId }?.let { token(it) }?.takeIf { t -> base.any { t in it } }
+        val moved = HomeReorderLogic.movePackageToPage(
+            pages = base,
+            draggedPkg = token(folderId),
+            targetPage = targetPage,
+            targetPkg = targetToken,
+            maxPerPage = maxPerPage,
+            targetSlot = if (targetToken == null) targetSlot else null,
+            columns = columns,
+        )
+        return moved to syncFolderPages(moved, folders, folder.isUnfolded)
+    }
+
+    /** Clears a deleted folder's cell (leaves a gap so nothing else moves). */
+    fun removeFolderCell(pages: List<List<String>>, folderId: String): List<List<String>> {
+        val t = token(folderId)
+        return pages.map { page -> page.map { if (it == t) EMPTY_HOME_SLOT else it }.dropLastWhile { it.isEmpty() } }
+    }
+}
+
 /**
  * Pure reorder utilities for movable home icons (including across pages / new page),
  * dock icons, and widgets.
@@ -96,6 +207,7 @@ object HomeReorderLogic {
         targetPkg: String?,
         maxPerPage: Int = 16,
         targetSlot: Int? = null,
+        columns: Int = 0,
     ): List<List<String>> {
         val capacity = maxPerPage.coerceAtLeast(1)
         val safePage = targetPage.coerceAtLeast(0)
@@ -105,13 +217,25 @@ object HomeReorderLogic {
         while (mutablePages.size <= safePage) {
             mutablePages.add(mutableListOf())
         }
+        // Negative slot = a drop above the top row of a bottom-aligned page: add empty rows on top
+        // (existing rows keep their place on screen) instead of pushing everything up a row.
+        var resolvedSlot = targetSlot
+        if (resolvedSlot != null && resolvedSlot < 0) {
+            if (columns > 0) {
+                val rows = (-resolvedSlot + columns - 1) / columns
+                repeat(rows * columns) { mutablePages[safePage].add(0, EMPTY_HOME_SLOT) }
+                resolvedSlot += rows * columns
+            } else {
+                resolvedSlot = 0
+            }
+        }
         // A page that already uses more cells than [capacity] (e.g. icons placed on extra rows of a
         // taller grid) keeps its size: only icons pushed beyond it by this drop spill over.
         val pageLimits = mutablePages.map { page -> maxOf(capacity, page.dropLastWhile { it.isEmpty() }.size) }
         fun limitOf(index: Int) = pageLimits.getOrElse(index) { capacity }
         val destPage = mutablePages[safePage]
         val requested = when {
-            targetSlot != null -> targetSlot
+            resolvedSlot != null -> resolvedSlot
             targetPkg != null && destPage.indexOf(targetPkg) >= 0 -> destPage.indexOf(targetPkg)
             else -> destPage.indexOf(EMPTY_HOME_SLOT).takeIf { it >= 0 } ?: destPage.size
         }
@@ -480,6 +604,9 @@ class HomeDragState {
 
     /** Home page index the [hoveredHomeSlot] was measured on (guards against stale slots). */
     var hoveredHomeSlotPage by mutableStateOf<Int?>(null)
+
+    /** Column count of the grid that reported [hoveredHomeSlot] (resolves negative "rows above" slots). */
+    var hoveredHomeSlotColumns by mutableStateOf<Int?>(null)
     var hoveredPlaceAtBottom by mutableStateOf(false)
     var hoveredPaneIndex by mutableStateOf(0)
     var hoveredWidgetXFraction by mutableStateOf(0f)
@@ -533,6 +660,7 @@ class HomeDragState {
         hoveredHomeSlot = null
         hoveredHomeSlotCapacity = null
         hoveredHomeSlotPage = null
+        hoveredHomeSlotColumns = null
         draggingInUnfolded = unfolded
         pointerInRoot = startPosInRoot
         hoveredTargetPkg = null
@@ -558,6 +686,10 @@ class HomeDragState {
         draggingFolderId = folderId
         draggingFolderTitle = title
         draggingInUnfolded = unfolded
+        hoveredHomeSlot = null
+        hoveredHomeSlotCapacity = null
+        hoveredHomeSlotPage = null
+        hoveredHomeSlotColumns = null
         pointerInRoot = startPosInRoot
         hoveredTargetPkg = null
         hoveredTargetFolderId = null
@@ -742,6 +874,7 @@ class HomeDragState {
         hoveredHomeSlot = null
         hoveredHomeSlotCapacity = null
         hoveredHomeSlotPage = null
+        hoveredHomeSlotColumns = null
         draggingFolderId = null
         draggingFolderTitle = ""
         draggingWidgetId = null

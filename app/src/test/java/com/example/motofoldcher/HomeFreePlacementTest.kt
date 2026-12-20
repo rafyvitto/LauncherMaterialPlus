@@ -109,8 +109,10 @@ class HomeFreePlacementTest {
     fun prefsEncoding_singlePageWithGaps_isNotReadAsLegacyFlatList() {
         val pages = listOf(listOf("a", e, e, "d"))
         assertEquals(pages, decodeHomePages(encodeHomePages(pages)))
-        // Gap-free single page keeps the old stored format
-        assertEquals("a,b", encodeHomePages(listOf(listOf("a", "b"))))
+        // Any non-empty single page uses the paged format (the legacy flat format re-chunks long
+        // pages into 16s); it still round-trips and older versions read it the same way.
+        assertEquals("a,b;", encodeHomePages(listOf(listOf("a", "b"))))
+        assertEquals(listOf(listOf("a", "b")), decodeHomePages("a,b;"))
     }
 
     @Test

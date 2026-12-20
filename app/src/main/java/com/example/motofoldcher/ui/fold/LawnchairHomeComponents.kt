@@ -189,6 +189,7 @@ import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
+import com.rafyvitto.MotoFoldcher.fold.HomeFolderSlots
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
@@ -1228,6 +1229,20 @@ fun LawnchairWorkspace(
             }
             .groupBy { it.pageIndex }
     }
+    // Stored folder cells per page (free placement for folders). Uses every folder of the screen
+    // context, hidden ones too, so on-screen cell indices match what the drop handler stores.
+    val activeRawHomePages = if (screenState.isLargeScreen && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
+        settings.unfoldedHomePages
+    } else {
+        settings.coverHomePages
+    }
+    val folderLayoutsByPage = remember(activeRawHomePages, activeFolders) {
+        val byPage = activeFolders.groupBy { it.pageIndex }
+        val lastPage = maxOf(activeRawHomePages.size - 1, byPage.keys.maxOrNull() ?: -1)
+        (0..lastPage).associateWith { p ->
+            HomeFolderSlots.pageLayout(activeRawHomePages.getOrElse(p) { emptyList() }, byPage[p].orEmpty())
+        }
+    }
 
     val editingLayout = isOverviewMode && settings.allowMovableItems && !settings.lockDesktop
     val jiggleAngleState = if (editingLayout && !spec.lite) {
@@ -1499,6 +1514,7 @@ fun LawnchairWorkspace(
                                     isSplitPane = false,
                                     isWidgetResizing = resizingWidgetId != null,
                                     bottomAlign = hasOnlyTopWidgets,
+                                    folderLayout = folderLayoutsByPage[pageIndex],
                                     onAppClick = onLaunchApp,
                                     onOpenFolder = onOpenFolder,
                                     onEditFolder = onEditFolder,
@@ -1648,6 +1664,7 @@ fun LawnchairWorkspace(
                                             bottomAlign = hasOnlyTopWidgets,
                                             // Re-flowed cells don't map 1:1 to stored slots.
                                             reportDropSlot = false,
+                                            folderLayout = folderLayoutsByPage[pageIdx],
                                             onAppClick = { pkg ->
                                                 lastTouchedLargePage = pageIdx
                                                 onLaunchApp(pkg)
@@ -1830,6 +1847,7 @@ fun LawnchairWorkspace(
                                             bottomAlign = hasOnlyTopWidgets,
                                             // Re-flowed cells don't map 1:1 to stored slots.
                                             reportDropSlot = false,
+                                            folderLayout = folderLayoutsByPage[pageIdx],
                                             onAppClick = { pkg ->
                                                 lastTouchedLargePage = pageIdx
                                                 onLaunchApp(pkg)
@@ -1993,6 +2011,7 @@ fun LawnchairWorkspace(
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(leftPageIdx) { emptyList() },
                                         paneFolders = foldersByPage[leftPageIdx].orEmpty(),
+                            paneFolderLayout = folderLayoutsByPage[leftPageIdx],
                                         paneWidgets = widgetsByPage[leftPageIdx].orEmpty(),
                                         appByPkg = appByPkg,
                                         pageIndex = leftPageIdx,
@@ -2053,6 +2072,7 @@ fun LawnchairWorkspace(
                                     UnfoldedSplitPane(
                                         paneApps = paddedPanes.getOrElse(rightPageIdx) { emptyList() },
                                         paneFolders = foldersByPage[rightPageIdx].orEmpty(),
+                            paneFolderLayout = folderLayoutsByPage[rightPageIdx],
                                         paneWidgets = widgetsByPage[rightPageIdx].orEmpty(),
                                         appByPkg = appByPkg,
                                         pageIndex = rightPageIdx,
@@ -2531,6 +2551,7 @@ private fun FreeWidgetLayer(
 private fun UnfoldedSplitPane(
     paneApps: List<AppInfo?>,
     paneFolders: List<HomeFolderEntry>,
+    paneFolderLayout: HomeFolderSlots.PageLayout?,
     paneWidgets: List<PinnedWidgetEntry>,
     appByPkg: Map<String, AppInfo>,
     pageIndex: Int,
@@ -2604,6 +2625,7 @@ private fun UnfoldedSplitPane(
                 HomeIconGridPane(
                     apps = paneApps,
                     folders = paneFolders,
+                    folderLayout = paneFolderLayout,
                     appByPkg = appByPkg,
                     columns = settings.unfoldedColumns,
                     settings = settings,
@@ -3761,6 +3783,48 @@ private fun <K> Modifier.reportBoundsTo(map: MutableMap<K, Rect>, key: K): Modif
     }
 }
 
+/** One on-screen cell of a Home grid page. */
+private sealed interface HomeGridCell {
+    data class Folder(val folder: HomeFolderEntry) : HomeGridCell
+    data class App(val app: AppInfo) : HomeGridCell
+    data object Gap : HomeGridCell
+}
+
+/**
+ * Merges a page's app cells and folders into the on-screen cell list. With a [layout], folders sit
+ * in their stored cells (legacy token-less folders in the first [HomeFolderSlots.PageLayout.leadingCells]);
+ * without one (expanded layout) folders simply come first, as before.
+ */
+private fun buildHomeGridCells(
+    apps: List<AppInfo?>,
+    folders: List<HomeFolderEntry>,
+    layout: HomeFolderSlots.PageLayout?,
+): List<HomeGridCell> {
+    if (layout == null) {
+        return folders.map { HomeGridCell.Folder(it) } + apps.map { it?.let { a -> HomeGridCell.App(a) } ?: HomeGridCell.Gap }
+    }
+    val cells = ArrayList<HomeGridCell>(layout.leadingCells + apps.size + folders.size)
+    repeat(layout.leadingCells) { cells.add(HomeGridCell.Gap) }
+    apps.forEach { cells.add(it?.let { a -> HomeGridCell.App(a) } ?: HomeGridCell.Gap) }
+    val unplaced = ArrayList<HomeFolderEntry>()
+    folders.forEach { folder ->
+        val slot = layout.slots[folder.id]
+        if (slot == null) {
+            unplaced.add(folder)
+            return@forEach
+        }
+        while (cells.size <= slot) cells.add(HomeGridCell.Gap)
+        if (cells[slot] == HomeGridCell.Gap) cells[slot] = HomeGridCell.Folder(folder) else unplaced.add(folder)
+    }
+    // Never lose a folder (shouldn't happen: a stored folder cell maps to no app).
+    unplaced.forEach { folder ->
+        val gap = cells.indexOfFirst { it == HomeGridCell.Gap }
+        if (gap >= 0) cells[gap] = HomeGridCell.Folder(folder) else cells.add(HomeGridCell.Folder(folder))
+    }
+    while (cells.isNotEmpty() && cells.last() == HomeGridCell.Gap) cells.removeAt(cells.lastIndex)
+    return cells
+}
+
 /** Maps one stored Home cell to an app, or null for an empty / hidden / uninstalled cell. */
 private fun mapHomeCell(pkg: String, hidden: Set<String>, appByPkg: Map<String, AppInfo>): AppInfo? =
     if (pkg.isEmpty() || pkg in hidden) null else appByPkg[pkg]
@@ -3799,9 +3863,11 @@ fun HomeIconGridPane(
     isSplitPane: Boolean = false,
     isWidgetResizing: Boolean = false,
     reportDropSlot: Boolean = true,
+    folderLayout: HomeFolderSlots.PageLayout? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
+    val gridCells = remember(apps, folders, folderLayout) { buildHomeGridCells(apps, folders, folderLayout) }
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
     var gridBounds by remember { mutableStateOf<Rect?>(null) }
@@ -3835,12 +3901,26 @@ fun HomeIconGridPane(
             verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (folders.isNotEmpty()) {
-                itemsIndexed(
-                    items = folders,
-                    key = { _, folder -> "folder:${folder.id}" },
-                    contentType = { _, _ -> "home_folder_tile" },
-                ) { index, folder ->
+            itemsIndexed(
+                items = gridCells,
+                key = { index, cell ->
+                    when (cell) {
+                        is HomeGridCell.Folder -> "folder:${cell.folder.id}"
+                        is HomeGridCell.App -> cell.app.packageName
+                        HomeGridCell.Gap -> "gap:$index"
+                    }
+                },
+                contentType = { _, cell ->
+                    when (cell) {
+                        is HomeGridCell.Folder -> "home_folder_tile"
+                        is HomeGridCell.App -> "home_app_tile"
+                        HomeGridCell.Gap -> "home_gap_cell"
+                    }
+                },
+            ) { index, gridCell ->
+                when (gridCell) {
+                is HomeGridCell.Folder -> {
+                    val folder = gridCell.folder
                     val col = index % columns.coerceAtLeast(1)
                     val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
                     val isDraggedFolder = dragState.draggingFolderId == folder.id
@@ -3916,13 +3996,7 @@ fun HomeIconGridPane(
                         }
                     }
                 }
-            }
-            itemsIndexed(
-                items = apps,
-                key = { index, cell -> cell?.packageName ?: "gap:$index" },
-                contentType = { _, cell -> if (cell == null) "home_gap_cell" else "home_app_tile" },
-            ) { index, cell ->
-                if (cell == null) {
+                HomeGridCell.Gap -> {
                     // Empty cell kept by free placement: same footprint as an icon tile so the
                     // following icons stay in their own columns/rows.
                     Box(
@@ -3941,10 +4015,10 @@ fun HomeIconGridPane(
                                 },
                             ),
                     )
-                    return@itemsIndexed
                 }
-                val app: AppInfo = cell
-                val col = (index + folders.size) % columns.coerceAtLeast(1)
+                is HomeGridCell.App -> {
+                val app: AppInfo = gridCell.app
+                val col = index % columns.coerceAtLeast(1)
                 val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
                 val isDragged = dragState.draggingPkg == app.packageName
                 val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && !dragState.hoveredOverDock
@@ -4033,6 +4107,8 @@ fun HomeIconGridPane(
                         )
                     }
                 }
+                }
+                }
             }
         }
 
@@ -4047,8 +4123,7 @@ fun HomeIconGridPane(
             columns = columns,
             settings = settings,
             iconSizeDp = iconSizeDp,
-            folderCount = folders.size,
-            appCount = apps.size,
+            cellCount = gridCells.size,
             bottomAlign = bottomAlign,
             pageIndex = pageIndex,
             reportDropSlot = reportDropSlot,
@@ -4072,8 +4147,7 @@ private fun HomeDropSilhouette(
     columns: Int,
     settings: LauncherSettings,
     iconSizeDp: Float,
-    folderCount: Int,
-    appCount: Int,
+    cellCount: Int,
     bottomAlign: Boolean,
     pageIndex: Int,
     reportDropSlot: Boolean,
@@ -4134,18 +4208,19 @@ private fun HomeDropSilhouette(
                 cellY = (topPadPx + rowFromTop * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
             }
 
-            if (isDraggingIconHere) {
-                // Translate the snapped on-screen cell into a stored Home slot index
-                // (folders always occupy the first cells of the page).
+            if (isDraggingIconHere || isDraggingFolderHere) {
+                // On-screen cell index (apps and folders share the grid). On bottom-aligned pages a
+                // drop above the top row gives a negative row: the drop handler adds empty rows on
+                // top so existing icons and folders stay where they are.
                 val rowFromTop = if (bottomAlign) {
-                    val totalRows = (folderCount + appCount + safeCols - 1) / safeCols
-                    (totalRows.coerceAtLeast(1) - 1 - snapRow).coerceAtLeast(0)
+                    val totalRows = (cellCount + safeCols - 1) / safeCols
+                    totalRows - 1 - snapRow
                 } else {
                     snapRow
                 }
-                val capacity = (maxRows * safeCols - folderCount).coerceAtLeast(1)
+                val capacity = (maxRows * safeCols).coerceAtLeast(1)
                 reportCapacity = capacity
-                reportSlot = (rowFromTop * safeCols + snapCol - folderCount).coerceIn(0, capacity - 1)
+                reportSlot = (rowFromTop * safeCols + snapCol).coerceAtMost(capacity - 1)
             }
 
             val targetCellOffset = IntOffset(cellX, cellY)
@@ -4189,13 +4264,15 @@ private fun HomeDropSilhouette(
             }
         }
 
-        if (reportDropSlot && isDraggingIconHere) {
+        if (reportDropSlot && (isDraggingIconHere || isDraggingFolderHere)) {
             val slot = reportSlot
             val capacity = reportCapacity
+            val cols = columns.coerceAtLeast(1)
             SideEffect {
                 dragState.hoveredHomeSlot = slot
                 dragState.hoveredHomeSlotCapacity = capacity
                 dragState.hoveredHomeSlotPage = pageIndex
+                dragState.hoveredHomeSlotColumns = cols
             }
         }
     }
