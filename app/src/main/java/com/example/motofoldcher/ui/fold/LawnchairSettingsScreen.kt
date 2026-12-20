@@ -58,18 +58,23 @@ import androidx.compose.material.icons.filled.BlurLinear
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Dock
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Splitscreen
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
@@ -89,9 +94,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButton
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonGroupItem
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonSize
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonVariant
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveConnectedButtonGroup
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveHeroBadge
+import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLoadingIndicator
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSegmentedColumn
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveSegmentedRow
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveShapeMath
@@ -106,6 +115,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,7 +151,10 @@ import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
+import com.rafyvitto.MotoFoldcher.fold.GitHubReleaseUpdateMath
+import com.rafyvitto.MotoFoldcher.fold.GitHubUpdateChecker
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.ReleaseUpdateStatus
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
@@ -166,6 +179,7 @@ import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
 import com.rafyvitto.MotoFoldcher.taskbar.TaskbarRecentsResolver
 import com.rafyvitto.MotoFoldcher.ui.theme.previewColorStyleSwatches
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -227,9 +241,9 @@ enum class SettingsDestination(
     ),
     ABOUT(
         title = "About",
-        subtitle = "GitHub repository, developer & credits",
+        subtitle = "App updates, GitHub repository, developer & credits",
         icon = Icons.Default.Info,
-        keywords = "about github rafyvitto credits lawnchair joc kotlolipapos expressive repo source version",
+        keywords = "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive repo source version",
     ),
 }
 
@@ -2708,11 +2722,37 @@ private const val CREDIT_EXPRESSIVE_URL = "https://github.com/kotlalipopus/expre
 @Composable
 private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val versionName = remember(context) {
         runCatching {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull().orEmpty().ifBlank { "1.0" }
+    }
+
+    var updateStatus by remember(versionName) {
+        mutableStateOf(GitHubUpdateChecker.peekCached(versionName) ?: ReleaseUpdateStatus.Idle)
+    }
+
+    fun runUpdateCheck(forceRefresh: Boolean) {
+        if (updateStatus is ReleaseUpdateStatus.Checking) return
+        updateStatus = ReleaseUpdateStatus.Checking
+        scope.launch {
+            updateStatus = GitHubUpdateChecker.checkForUpdates(
+                installedVersion = versionName,
+                forceRefresh = forceRefresh,
+            )
+        }
+    }
+
+    LaunchedEffect(versionName) {
+        if (updateStatus is ReleaseUpdateStatus.Idle) {
+            updateStatus = ReleaseUpdateStatus.Checking
+            updateStatus = GitHubUpdateChecker.checkForUpdates(
+                installedVersion = versionName,
+                forceRefresh = false,
+            )
+        }
     }
 
     val githubAvatar by produceState<ImageBitmap?>(initialValue = cachedGitHubAvatarBitmap) {
@@ -2854,6 +2894,13 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
             }
         }
 
+        AboutUpdateCard(
+            installedVersion = versionName,
+            status = updateStatus,
+            onCheckForUpdates = { runUpdateCheck(forceRefresh = true) },
+            onOpenUrl = { url -> openExternalUrl(url) },
+        )
+
         HorizontalDivider()
         Text(
             text = "Credits",
@@ -2939,6 +2986,267 @@ private fun AboutCreditCard(
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun AboutUpdateCard(
+    installedVersion: String,
+    status: ReleaseUpdateStatus,
+    onCheckForUpdates: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    var showFullNotes by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val isUpdateAvailable = status is ReleaseUpdateStatus.UpdateAvailable
+    val cardBg = if (isUpdateAvailable) {
+        cs.primaryContainer.copy(alpha = 0.36f)
+    } else {
+        cs.surfaceContainerLow
+    }
+    val cardBorder = if (isUpdateAvailable) {
+        BorderStroke(1.25.dp, cs.primary.copy(alpha = 0.55f))
+    } else {
+        BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = cardBg,
+        border = cardBorder,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                when (status) {
+                    is ReleaseUpdateStatus.Checking -> ExpressiveLoadingIndicator(size = 44.dp)
+                    is ReleaseUpdateStatus.UpdateAvailable -> ExpressiveHeroBadge(
+                        icon = Icons.Default.NewReleases,
+                        shape = M3ExpressivePolygons.Sunny,
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary,
+                    )
+                    is ReleaseUpdateStatus.UpToDate -> ExpressiveHeroBadge(
+                        icon = Icons.Default.CheckCircle,
+                        shape = M3ExpressivePolygons.Clover4Leaf,
+                        containerColor = cs.secondaryContainer,
+                        contentColor = cs.onSecondaryContainer,
+                    )
+                    else -> ExpressiveHeroBadge(
+                        icon = Icons.Default.SystemUpdate,
+                        shape = M3ExpressivePolygons.Cookie9Sided,
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = when (status) {
+                            is ReleaseUpdateStatus.UpdateAvailable ->
+                                "Update available (${status.release.tagName})"
+                            is ReleaseUpdateStatus.UpToDate -> "You're up to date"
+                            is ReleaseUpdateStatus.Checking -> "Checking GitHub Releases…"
+                            else -> "App updates"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    val subtitleText = when (status) {
+                        is ReleaseUpdateStatus.Idle ->
+                            "Installed: v$installedVersion • Check GitHub for newer APKs"
+                        is ReleaseUpdateStatus.Checking ->
+                            "Installed: v$installedVersion • Contacting rafyvitto/MotoFoldCher"
+                        is ReleaseUpdateStatus.UpdateAvailable -> {
+                            val parts = buildList {
+                                add("Installed v$installedVersion")
+                                GitHubReleaseUpdateMath.formatAssetSize(status.release.apkSizeBytes)?.let { add(it) }
+                                GitHubReleaseUpdateMath.formatPublishedDate(status.release.publishedAt)?.let { add(it) }
+                            }
+                            parts.joinToString(" • ")
+                        }
+                        is ReleaseUpdateStatus.UpToDate -> {
+                            val date = GitHubReleaseUpdateMath.formatPublishedDate(status.release.publishedAt)
+                            if (date != null) {
+                                "Installed v$installedVersion matches ${status.release.tagName} ($date)"
+                            } else {
+                                "Installed v$installedVersion matches ${status.release.tagName}"
+                            }
+                        }
+                        is ReleaseUpdateStatus.Error -> status.message
+                    }
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (status is ReleaseUpdateStatus.Error) cs.error else cs.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (status is ReleaseUpdateStatus.UpdateAvailable && status.release.body.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainerHigh.copy(alpha = 0.78f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "WHAT'S NEW IN ${status.release.tagName.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = cs.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = status.release.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = if (showFullNotes) Int.MAX_VALUE else 6,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (status.release.body.length > 260) {
+                            Text(
+                                text = if (showFullNotes) "Show less" else "Show more",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { showFullNotes = !showFullNotes },
+                            )
+                        }
+                    }
+                }
+            }
+
+            when (status) {
+                is ReleaseUpdateStatus.Idle -> {
+                    ExpressiveButton(
+                        onClick = onCheckForUpdates,
+                        variant = ExpressiveButtonVariant.TONAL,
+                        size = ExpressiveButtonSize.M,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Check for updates", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                is ReleaseUpdateStatus.Checking -> Unit
+                is ReleaseUpdateStatus.UpdateAvailable -> {
+                    val downloadUrl = remember(status.release) {
+                        GitHubReleaseUpdateMath.resolveDownloadUrl(status.release)
+                    }
+                    ExpressiveButton(
+                        onClick = { onOpenUrl(downloadUrl) },
+                        variant = ExpressiveButtonVariant.FILLED,
+                        size = ExpressiveButtonSize.M,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (status.release.apkDownloadUrl != null) {
+                                "Download APK in browser"
+                            } else {
+                                "Open release in browser"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ExpressiveButton(
+                            onClick = { onOpenUrl(status.release.htmlUrl) },
+                            variant = ExpressiveButtonVariant.OUTLINED,
+                            size = ExpressiveButtonSize.S,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Release page", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                        }
+                        ExpressiveButton(
+                            onClick = onCheckForUpdates,
+                            variant = ExpressiveButtonVariant.TONAL,
+                            size = ExpressiveButtonSize.S,
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Recheck", modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Recheck")
+                        }
+                    }
+                }
+                is ReleaseUpdateStatus.UpToDate -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ExpressiveButton(
+                            onClick = onCheckForUpdates,
+                            variant = ExpressiveButtonVariant.TONAL,
+                            size = ExpressiveButtonSize.S,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Check again", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        ExpressiveButton(
+                            onClick = { onOpenUrl(status.release.htmlUrl) },
+                            variant = ExpressiveButtonVariant.OUTLINED,
+                            size = ExpressiveButtonSize.S,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Release notes", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+                is ReleaseUpdateStatus.Error -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ExpressiveButton(
+                            onClick = onCheckForUpdates,
+                            variant = ExpressiveButtonVariant.TONAL,
+                            size = ExpressiveButtonSize.S,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Try again", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        ExpressiveButton(
+                            onClick = { onOpenUrl(status.releasesPageUrl) },
+                            variant = ExpressiveButtonVariant.OUTLINED,
+                            size = ExpressiveButtonSize.S,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Open Releases", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
         }
     }
 }
