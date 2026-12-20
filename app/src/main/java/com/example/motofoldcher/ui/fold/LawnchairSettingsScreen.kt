@@ -10,6 +10,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import com.rafyvitto.MotoFoldcher.ui.theme.IconGesture
+import com.rafyvitto.MotoFoldcher.ui.theme.iconGesture
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -245,6 +247,19 @@ enum class SettingsDestination(
         icon = Icons.Default.Info,
         keywords = "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive repo source version",
     ),
+}
+
+/** Hint gesture for each settings category icon (shared M3 Expressive icon gestures). */
+private fun SettingsDestination.iconGesture(): IconGesture = when (this) {
+    SettingsDestination.THEME -> IconGesture.TWIST
+    SettingsDestination.HOME_SCREEN -> IconGesture.HOP
+    SettingsDestination.FOLDABLE -> IconGesture.FOLD
+    SettingsDestination.DOCK -> IconGesture.RISE
+    SettingsDestination.TASKBAR -> IconGesture.SLIDE
+    SettingsDestination.APP_DRAWER -> IconGesture.GROW
+    SettingsDestination.GESTURES -> IconGesture.SWIPE
+    SettingsDestination.BACKUP -> IconGesture.LIFT
+    SettingsDestination.ABOUT -> IconGesture.NOD
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -632,6 +647,7 @@ private fun SettingsDashboardList(
                         else MaterialTheme.colorScheme.primaryContainer,
                         contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary
                         else MaterialTheme.colorScheme.onPrimaryContainer,
+                        iconModifier = Modifier.iconGesture(dest.iconGesture(), index = idx),
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {

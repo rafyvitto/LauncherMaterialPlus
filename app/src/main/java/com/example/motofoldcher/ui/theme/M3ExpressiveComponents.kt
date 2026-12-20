@@ -849,6 +849,7 @@ fun ExpressiveHeroBadge(
     shape: Shape = M3ExpressivePolygons.Cookie9Sided,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    iconModifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
@@ -861,7 +862,7 @@ fun ExpressiveHeroBadge(
             imageVector = icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(iconSize),
+            modifier = iconModifier.size(iconSize),
         )
     }
 }

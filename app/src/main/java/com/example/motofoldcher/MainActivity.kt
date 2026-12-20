@@ -1952,6 +1952,7 @@ fun ExpressiveFoldableHome(
                             },
                             onFinishResizeWidget = { resizingWidgetId = null },
                             onResizeWidgetGrid = resizeWidgetGrid,
+                            pageBleed = homeHorizontalPad,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -2025,6 +2026,7 @@ fun ExpressiveFoldableHome(
                             },
                             onFinishResizeWidget = { resizingWidgetId = null },
                             onResizeWidgetGrid = resizeWidgetGrid,
+                            pageBleed = homeHorizontalPad,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
@@ -2072,6 +2074,7 @@ fun ExpressiveFoldableHome(
                     },
                     onFinishResizeWidget = { resizingWidgetId = null },
                     onResizeWidgetGrid = resizeWidgetGrid,
+                    pageBleed = homeHorizontalPad,
                     modifier = Modifier.weight(1f),
                 )
             }

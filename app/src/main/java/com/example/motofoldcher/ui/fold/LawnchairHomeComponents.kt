@@ -18,6 +18,13 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import com.rafyvitto.MotoFoldcher.ui.theme.IconGesture
+import com.rafyvitto.MotoFoldcher.ui.theme.iconGesture
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntOffsetAsState
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -1095,7 +1102,7 @@ private fun LawnchairOptionPopupRow(
             imageVector = icon,
             contentDescription = label,
             tint = if (spec.accentChrome) LocalContentColor.current else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.menuIconGesture(icon, index).size(22.dp),
         )
         Text(
             text = label,
@@ -1153,6 +1160,9 @@ fun LawnchairWorkspace(
     onStartResizeWidget: (Int) -> Unit = {},
     onFinishResizeWidget: () -> Unit = {},
     onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit = { id, _, _, h, _, _ -> onResizeWidget(id, h) },
+    // Home's side padding: the cover pager extends this far past its slot so pages slide off the
+    // real screen edge instead of being clipped at the padding line.
+    pageBleed: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1245,15 +1255,6 @@ fun LawnchairWorkspace(
     }
 
     val editingLayout = isOverviewMode && settings.allowMovableItems && !settings.lockDesktop
-    val jiggleAngleState = if (editingLayout && !spec.lite) {
-        rememberInfiniteTransition(label = "jiggle").animateFloat(
-            initialValue = -1.4f,
-            targetValue = 1.4f,
-            animationSpec = infiniteRepeatable(tween(135, easing = LinearEasing), RepeatMode.Reverse),
-            label = "jiggleDeg",
-        )
-    } else null
-    val jiggleAngleProvider: () -> Float = remember(jiggleAngleState) { { jiggleAngleState?.value ?: 0f } }
 
     val swipeThresholdPx = with(density) { 36.dp.toPx() }
     var upSwipeAccum by remember { mutableFloatStateOf(0f) }
@@ -1438,6 +1439,7 @@ fun LawnchairWorkspace(
                         pageSpacing = 14.dp,
                         contentPadding = PaddingValues(0.dp),
                         modifier = Modifier
+                            .horizontalBleed(pageBleed)
                             .fillMaxSize()
                             .graphicsLayer { clip = false }
                             .homeEdgeBoundaryHaptics(
@@ -1456,6 +1458,7 @@ fun LawnchairWorkspace(
                                 null
                             },
                             modifier = Modifier
+                                .padding(horizontal = pageBleed)
                                 .fillMaxSize()
                                 .glassEdge(pageCardShape, enabled = dragCardAlpha > 0.15f && spec.glass),
                         ) {
@@ -1504,7 +1507,6 @@ fun LawnchairWorkspace(
                                     iconSizeDp = effectiveCoverIconSize,
                                     transition = transition,
                                     dragState = dragState,
-                                    jiggleAngleProvider = jiggleAngleProvider,
                                     showGridGuides = editingLayout && settings.showEditGridGuides,
                                     paneXStart = 0f,
                                     paneXWidth = 1f,
@@ -1652,7 +1654,6 @@ fun LawnchairWorkspace(
                                             iconSizeDp = (settings.iconSizeDp * 1.15f).coerceAtMost(72f),
                                             transition = transition,
                                             dragState = dragState,
-                                            jiggleAngleProvider = jiggleAngleProvider,
                                             showGridGuides = editingLayout && settings.showEditGridGuides,
                                             paneXStart = 0f,
                                             paneXWidth = 1f,
@@ -1835,7 +1836,6 @@ fun LawnchairWorkspace(
                                             iconSizeDp = settings.iconSizeDp,
                                             transition = transition,
                                             dragState = dragState,
-                                            jiggleAngleProvider = jiggleAngleProvider,
                                             showGridGuides = editingLayout && settings.showEditGridGuides,
                                             paneXStart = 0f,
                                             paneXWidth = 1f,
@@ -2025,7 +2025,6 @@ fun LawnchairWorkspace(
                                         overviewBorder = overviewBorder,
                                         isOverviewMode = isOverviewMode,
                                         editingLayout = editingLayout,
-                                        jiggleAngleProvider = jiggleAngleProvider,
                                         settings = settings,
                                         transition = transition,
                                         dragState = dragState,
@@ -2086,7 +2085,6 @@ fun LawnchairWorkspace(
                                         overviewBorder = overviewBorder,
                                         isOverviewMode = isOverviewMode,
                                         editingLayout = editingLayout,
-                                        jiggleAngleProvider = jiggleAngleProvider,
                                         settings = settings,
                                         transition = transition,
                                         dragState = dragState,
@@ -2565,7 +2563,6 @@ private fun UnfoldedSplitPane(
     overviewBorder: BorderStroke?,
     isOverviewMode: Boolean,
     editingLayout: Boolean,
-    jiggleAngleProvider: () -> Float,
     settings: LauncherSettings,
     transition: FoldTransitionState,
     dragState: HomeDragState,
@@ -2632,7 +2629,6 @@ private fun UnfoldedSplitPane(
                     iconSizeDp = settings.iconSizeDp,
                     transition = transition,
                     dragState = dragState,
-                    jiggleAngleProvider = jiggleAngleProvider,
                     showGridGuides = editingLayout && settings.showEditGridGuides,
                     paneXStart = paneXStart,
                     paneXWidth = 0.48f,
@@ -2778,6 +2774,29 @@ fun launchGoogleFeed(context: Context) {
  * Triggers a crisp boundary haptic bump whenever the user overscrolls past the first (left)
  * or last (right) page of the home screen, and optionally launches Google Feed when swiping right on page 0.
  */
+/**
+ * Lays the element out [bleed] wider on each side than its slot (centred), so a clipping container
+ * such as a pager clips at the screen edge rather than at the parent's padding. Pair it with the same
+ * padding inside each page to keep the page content exactly where it was.
+ */
+private fun Modifier.horizontalBleed(bleed: Dp): Modifier = if (bleed <= 0.dp) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val extra = bleed.roundToPx() * 2
+        if (!constraints.hasBoundedWidth) {
+            val p = measurable.measure(constraints)
+            return@layout layout(p.width, p.height) { p.place(0, 0) }
+        }
+        val placeable = measurable.measure(
+            constraints.copy(minWidth = constraints.minWidth + extra, maxWidth = constraints.maxWidth + extra),
+        )
+        layout((placeable.width - extra).coerceAtLeast(0), placeable.height) {
+            placeable.place(-extra / 2, 0)
+        }
+    }
+}
+
 @Composable
 private fun Modifier.homeEdgeBoundaryHaptics(
     pagerState: PagerState,
@@ -3837,7 +3856,6 @@ fun HomeIconGridPane(
     iconSizeDp: Float,
     transition: FoldTransitionState,
     dragState: HomeDragState,
-    jiggleAngleProvider: () -> Float,
     showGridGuides: Boolean,
     paneXStart: Float,
     paneXWidth: Float,
@@ -3978,7 +3996,6 @@ fun HomeIconGridPane(
                                     },
                                 )
                                 .graphicsLayer {
-                                    rotationZ = if (isDraggedFolder) 0f else jiggleAngleProvider()
                                     alpha = if (isDraggedFolder) 0.22f else 1f
                                 },
                         )
@@ -4087,7 +4104,6 @@ fun HomeIconGridPane(
                                 },
                             )
                             .graphicsLayer {
-                                rotationZ = if (isDragged) 0f else jiggleAngleProvider()
                                 alpha = if (isDragged) 0.22f else 1f
                             },
                     )
@@ -4778,7 +4794,6 @@ fun HomeFolderPopupOverlay(
 ) {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
-    val config = LocalConfiguration.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val isDraggingActive = dragState.isDraggingAnything && dragState.draggingPkg != null
@@ -4842,36 +4857,20 @@ fun HomeFolderPopupOverlay(
         }
     }
 
-    // Anchor folder morph origin directly toward the tapped folder icon (Lawnchair 16-dev in-place expansion!)
-    val morphOrigin = remember(sourceBounds, config.screenWidthDp, config.screenHeightDp) {
-        if (sourceBounds == null) {
-            TransformOrigin.Center
-        } else {
-            val sw = with(density) { config.screenWidthDp.dp.toPx() }.coerceAtLeast(1f)
-            val sh = with(density) { config.screenHeightDp.dp.toPx() }.coerceAtLeast(1f)
-            TransformOrigin(
-                pivotFractionX = (sourceBounds.center.x / sw).coerceIn(0.15f, 0.85f),
-                pivotFractionY = (sourceBounds.center.y / sh).coerceIn(0.15f, 0.85f),
-            )
-        }
+    // Morph styles grow the panel straight out of the tapped folder icon (and shrink back into it):
+    // driven by the visibility transition below, so the panel is kept until it has fully shrunk back.
+    val morphOpenSpec: FiniteAnimationSpec<Float>? = when (settings.folderOpenAnimation) {
+        FolderOpenAnimation.ONE_UI_MORPH_ICON -> spring(dampingRatio = 0.82f, stiffness = 380f)
+        FolderOpenAnimation.SPRING_ZOOM -> spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+        FolderOpenAnimation.MORPH_EXPAND -> spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium)
+        else -> null
     }
 
     val cardEnter = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.ONE_UI_MORPH_ICON -> fadeIn(tween(180, easing = FastOutSlowInEasing)) + scaleIn(
-            initialScale = 0.22f,
-            transformOrigin = morphOrigin,
-            animationSpec = spring(stiffness = 380f, dampingRatio = 0.70f),
-        )
-        FolderOpenAnimation.SPRING_ZOOM -> fadeIn(tween(180)) + scaleIn(
-            initialScale = 0.50f,
-            transformOrigin = morphOrigin,
-            animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
-        )
-        FolderOpenAnimation.MORPH_EXPAND -> fadeIn(tween(140)) + scaleIn(
-            initialScale = 0.15f,
-            transformOrigin = morphOrigin,
-            animationSpec = spring(stiffness = Spring.StiffnessMedium, dampingRatio = 0.65f),
-        )
+        FolderOpenAnimation.ONE_UI_MORPH_ICON,
+        FolderOpenAnimation.SPRING_ZOOM,
+        FolderOpenAnimation.MORPH_EXPAND,
+        -> EnterTransition.None
         FolderOpenAnimation.SLIDE_UP -> fadeIn(tween(200)) + slideInVertically(
             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
             initialOffsetY = { it / 2 },
@@ -4880,23 +4879,10 @@ fun HomeFolderPopupOverlay(
         FolderOpenAnimation.INSTANT -> fadeIn(tween(20))
     }
     val cardExit = when (settings.folderOpenAnimation) {
-        FolderOpenAnimation.ONE_UI_MORPH_ICON -> fadeOut(
-            animationSpec = spring(stiffness = 380f, dampingRatio = 0.85f),
-        ) + scaleOut(
-            targetScale = 0.22f,
-            transformOrigin = morphOrigin,
-            animationSpec = spring(stiffness = 380f, dampingRatio = 0.85f),
-        )
-        FolderOpenAnimation.SPRING_ZOOM -> fadeOut(tween(120)) + scaleOut(
-            targetScale = 0.70f,
-            transformOrigin = morphOrigin,
-            animationSpec = spring(stiffness = Spring.StiffnessHigh),
-        )
-        FolderOpenAnimation.MORPH_EXPAND -> fadeOut(tween(120)) + scaleOut(
-            targetScale = 0.20f,
-            transformOrigin = morphOrigin,
-            animationSpec = tween(120),
-        )
+        FolderOpenAnimation.ONE_UI_MORPH_ICON,
+        FolderOpenAnimation.SPRING_ZOOM,
+        FolderOpenAnimation.MORPH_EXPAND,
+        -> ExitTransition.None
         FolderOpenAnimation.SLIDE_UP -> fadeOut(tween(140)) + slideOutVertically(
             animationSpec = tween(140),
         ) { it / 3 }
@@ -5014,6 +5000,18 @@ fun HomeFolderPopupOverlay(
             enter = cardEnter,
             exit = cardExit,
         ) {
+                // 0 = folder icon, 1 = full panel. Closing never bounces.
+                val morph by transition.animateFloat(
+                    transitionSpec = {
+                        if (targetState == EnterExitState.Visible) {
+                            morphOpenSpec ?: snap()
+                        } else {
+                            morphOpenSpec?.let { spring(dampingRatio = 1f, stiffness = 520f) } ?: snap()
+                        }
+                    },
+                    label = "FolderMorph",
+                ) { state -> if (state == EnterExitState.Visible || morphOpenSpec == null) 1f else 0f }
+                var panelLayoutRect by remember { mutableStateOf<Rect?>(null) }
                 val homeHazeState = LocalHomeHazeState.current
                 ThemedPanel(
                     shape = shape,
@@ -5027,6 +5025,33 @@ fun HomeFolderPopupOverlay(
                     },
                     hazeState = if (spec.isTranslucent) homeHazeState else null,
                     modifier = Modifier
+                        // Untransformed panel rect (measured outside the morph layer below).
+                        .onGloballyPositioned { panelLayoutRect = it.boundsInRoot() }
+                        .graphicsLayer {
+                            if (morphOpenSpec == null) return@graphicsLayer
+                            val panel = panelLayoutRect
+                            val src = sourceBounds
+                            val p = morph
+                            if (panel == null || src == null || panel.width <= 0f || panel.height <= 0f) {
+                                // No folder icon position known: plain zoom from the centre.
+                                val s = 0.6f + 0.4f * p
+                                scaleX = s
+                                scaleY = s
+                                alpha = p.coerceIn(0f, 1f)
+                                return@graphicsLayer
+                            }
+                            // Start exactly over the folder icon (uniform scale keeps the content's
+                            // proportions), then grow and travel into place.
+                            val startScale = maxOf(src.width / panel.width, src.height / panel.height)
+                                .coerceIn(0.05f, 1f)
+                            val s = startScale + (1f - startScale) * p
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = TransformOrigin.Center
+                            translationX = (src.center.x - panel.center.x) * (1f - p)
+                            translationY = (src.center.y - panel.center.y) * (1f - p)
+                            alpha = (p * 2.5f).coerceIn(0f, 1f)
+                        }
                         .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
                         .heightIn(max = 500.dp)
                         .onGloballyPositioned {
@@ -5489,6 +5514,8 @@ internal fun ThemedContextMenuRow(
     label: String,
     onClick: () -> Unit,
     isDestructive: Boolean = false,
+    // Position in the menu, so the icon hint gestures ripple down the list.
+    gestureIndex: Int = 0,
 ) {
     val spec = LocalThemeSpec.current
     val haptics = LocalHapticFeedback.current
@@ -5528,7 +5555,7 @@ internal fun ThemedContextMenuRow(
             imageVector = icon,
             contentDescription = label,
             tint = accentTint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.menuIconGesture(icon, gestureIndex).size(20.dp),
         )
         Text(
             text = label,
@@ -5602,7 +5629,7 @@ fun AppContextDropdown(
                     imageVector = Icons.Outlined.Info,
                     contentDescription = "App info",
                     tint = contentColor,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.menuIconGesture(Icons.Outlined.Info, 0).size(20.dp),
                 )
             }
             IconButton(
@@ -5619,7 +5646,7 @@ fun AppContextDropdown(
                     imageVector = Icons.Outlined.DeleteOutline,
                     contentDescription = "Uninstall",
                     tint = contentColor,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.menuIconGesture(Icons.Outlined.DeleteOutline, 1).size(20.dp),
                 )
             }
             if (onEditIcon != null && !settings.lockDesktop) {
@@ -5634,7 +5661,7 @@ fun AppContextDropdown(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "Customize",
                         tint = contentColor,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.menuIconGesture(Icons.Default.Edit, 2).size(20.dp),
                     )
                 }
             }
@@ -5659,7 +5686,7 @@ fun AppContextDropdown(
                     imageVector = Icons.Outlined.ShoppingBag,
                     contentDescription = "Open in store",
                     tint = contentColor,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.menuIconGesture(Icons.Outlined.ShoppingBag, 3).size(20.dp),
                 )
             }
         }
@@ -5674,6 +5701,7 @@ fun AppContextDropdown(
             ThemedContextMenuRow(
                 icon = Icons.Outlined.Widgets,
                 label = "Widgets",
+                gestureIndex = 4,
                 onClick = {
                     onDismiss()
                     openAppWidgets(app.packageName)
@@ -5683,6 +5711,7 @@ fun AppContextDropdown(
         ThemedContextMenuRow(
             icon = Icons.Outlined.PushPin,
             label = if (isPinnedDock) "Unpin from dock" else "Pin to dock",
+            gestureIndex = 5,
             onClick = {
                 onDismiss()
                 onToggleDockPin()
@@ -5692,6 +5721,7 @@ fun AppContextDropdown(
             ThemedContextMenuRow(
                 icon = if (isPinnedHome) Icons.Default.Close else Icons.Outlined.Home,
                 label = if (isPinnedHome) "Remove from $homePinTargetLabel" else "Add to $homePinTargetLabel",
+                gestureIndex = 6,
                 onClick = {
                     onDismiss()
                     onToggleHomePin()
@@ -5702,6 +5732,7 @@ fun AppContextDropdown(
             ThemedContextMenuRow(
                 icon = Icons.Outlined.VisibilityOff,
                 label = "Hide from drawer",
+                gestureIndex = 7,
                 onClick = {
                     onDismiss()
                     onHideApp()
@@ -5713,6 +5744,7 @@ fun AppContextDropdown(
                 icon = Icons.Outlined.FolderOpen,
                 label = "Remove from folder",
                 isDestructive = true,
+                gestureIndex = 8,
                 onClick = {
                     onDismiss()
                     onRemoveFromFolder()
@@ -5738,6 +5770,14 @@ fun AppContextDropdown(
         }
     }
 }
+
+/** Menus play their icon hints soon after opening, with a tighter ripple than the settings list. */
+private const val MENU_GESTURE_DELAY_MS = 220
+private const val MENU_GESTURE_STAGGER_MS = 70
+
+@Composable
+private fun Modifier.menuIconGesture(icon: ImageVector, index: Int): Modifier =
+    iconGesture(IconGesture.forIcon(icon), index, firstDelayMs = MENU_GESTURE_DELAY_MS, staggerMs = MENU_GESTURE_STAGGER_MS)
 
 @Composable
 private fun AppShortcutMenuRow(
