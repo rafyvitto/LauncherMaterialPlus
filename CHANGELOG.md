@@ -12,6 +12,10 @@ Home folders can now be placed freely on the grid, and drops near the top of a p
   - Deleting a folder leaves a gap so nothing else moves; "Move to page" from the folder menu uses the first empty cell of the new page.
   - Existing layouts look exactly the same: folders saved before this update keep their place in the first cells until you move them.
 - **Add rows on top**: on Home pages whose icons line up from the bottom, dropping an app or folder above the top row now adds a new row there. Dropping on an empty page lands in the row you dropped on.
+- **Update checker (`GitHubUpdateChecker.kt`, `LawnchairSettingsScreen.kt`)**: **Settings → About** can check GitHub Releases for a newer MotoFoldcher version and opens the release download in your browser. Results are cached for the session, so reopening About doesn't call GitHub again.
+
+### Housekeeping
+- Removed a stray `temp.kt` file from the project root.
 
 ### Bug Fixes
 - Fixed folders snapping back to their original place after being dragged to another cell (the outline moved, but only the page was saved).
