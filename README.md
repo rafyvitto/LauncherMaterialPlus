@@ -19,6 +19,8 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 - **Interactive Grid-Snapped Home & Lawnchair 16-dev Experience**: GPU spring-loaded drag zoom-out with adjacent page peeks, dual **`× Remove`** / **`⚙ Widget settings`** top drop pills, 3-tier app long-press menus with real Android App Shortcuts + app-filtered Widgets + Open in Store, collision-aware non-crushing widget resizing with crisp white circular handles, anchored in-place 3×3 folder morphing with bottom title & pill page dots, and customizable swipe/folder/popup/app opening animations.
 - **Free-Placement Home Grid & Folder Drag-and-Drop**: icons and folders stay in the exact cell you drop them in (empty gaps kept, rows added on top of bottom-aligned pages), apps drag in and out of folders with live in-folder reordering and folder page flipping, and folders morph straight out of their icon when opened.
 - **Expressive Micro-Motion Everywhere**: four distinct Home ↔ App Drawer transitions (**Supernova Depth & Blur**, **M3 Expressive Spring**, **OneUI Depth Slide**, **Classic Vertical Slide**) for both the Home and the floating taskbar drawers, edge-to-edge page swipes, and subtle Material 3 Expressive hint animations on settings and long-press menu icons.
+- **Glass Settings & Tidy Sub-Menus**: on Liquid Glass and Material 3 Frosted, launcher settings sit on your blurred wallpaper with see-through glass cards and haloed text, and every group with more than 3 options opens as its own sub-page.
+- **More Ways to Set Up Home**: turn the app drawer off to keep every app on Home pages, infinite Home scrolling, a scrolling wallpaper, rounded widget corners, separate drawer and dock icon sizes, a drawer scroll bar that remembers its position, and **Pixel Search** as a search provider.
 - **One UI-Style Persistent Taskbar (Experimental)**: floating row of pinned Dock apps, live Recent apps, and a hardware-blurred in-app App Drawer overlay that stays accessible across apps (including Phone Settings via optional privacy-minimal Accessibility overlay), automatically docks alongside 3-button navigation on unfolded screens, hides reliably on outer/inner lock screens and Home (with an opt-in **"Show on inner home screen"** setting), and stays off on the outer screen unless enabled.
 - **Full `.lawnchair` Backup & Restore**: create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
 
@@ -57,14 +59,29 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
   </tr>
 </table>
 
-### Material 3 Expressive Settings &amp; Features
+### Launcher Settings in Every Design System
 
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/04-settings-dashboard.jpg" width="240" alt="Launcher Settings Hub" /><br />
-      <sub><b>Launcher Settings Hub</b><br />M3E segmented cards &amp; polygon hero badges</sub>
+      <img src="docs/screenshots/13-settings-liquid-glass.jpg" width="240" alt="Liquid Glass Settings" /><br />
+      <sub><b>Liquid Glass Settings</b><br />Glass cards over your blurred wallpaper</sub>
     </td>
+    <td align="center">
+      <img src="docs/screenshots/14-settings-frosted-glass.jpg" width="240" alt="Material 3 Frosted Settings" /><br />
+      <sub><b>Material 3 Frosted Settings</b><br />Milky frosted cards &amp; frosted top bar</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/04-settings-dashboard.jpg" width="240" alt="Material 3 Expressive Settings" /><br />
+      <sub><b>Material 3 Expressive Settings</b><br />Solid cards &amp; animated polygon category icons</sub>
+    </td>
+  </tr>
+</table>
+
+### Material 3 Expressive Settings &amp; Features
+
+<table>
+  <tr>
     <td align="center">
       <img src="docs/screenshots/05-theme-design-system.jpg" width="240" alt="Theme &amp; Design Systems" /><br />
       <sub><b>Theme &amp; Design Systems</b><br />4 global styles, M3E sliders &amp; switches</sub>
@@ -73,33 +90,33 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
       <img src="docs/screenshots/06-home-search-bar-settings.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
       <sub><b>Home &amp; Search Bar</b><br />Movable items, resize toggles &amp; live QSB preview</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center">
       <img src="docs/screenshots/07-foldable-screen-settings.jpg" width="240" alt="Foldable Screen Settings" /><br />
       <sub><b>Foldable Screen Settings</b><br />Animated dual-pane preview &amp; 4 unfolded modes</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/08-taskbar-settings.jpg" width="240" alt="Persistent Taskbar Settings" /><br />
-      <sub><b>Persistent Taskbar</b><br />One UI-style floating bar &amp; permission status</sub>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/09-app-drawer-settings.jpg" width="240" alt="App Drawer Styling" /><br />
-      <sub><b>App Drawer Styling</b><br />Surface styles, tint swatches &amp; opacity slider</sub>
-    </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
-      <sub><b>Gestures &amp; App Pair</b><br />Swipe sensitivity &amp; shape-morphing radios</sub>
+      <img src="docs/screenshots/08-taskbar-settings.jpg" width="240" alt="Persistent Taskbar Settings" /><br />
+      <sub><b>Persistent Taskbar</b><br />Permission status &amp; Taskbar Options sub-menu</sub>
     </td>
+    <td align="center">
+      <img src="docs/screenshots/09-app-drawer-settings.jpg" width="240" alt="App Drawer Settings" /><br />
+      <sub><b>App Drawer</b><br />Use app drawer switch, Scrolling &amp; Search and Icons, Grid &amp; Animation sub-menus</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
+      <sub><b>Gestures &amp; App Pair</b><br />1- &amp; 2-finger swipes, double tap &amp; split-screen pair</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center">
       <img src="docs/screenshots/11-backup-restore.jpg" width="240" alt="Backup &amp; Restore" /><br />
       <sub><b>Backup &amp; Restore</b><br />Live snapshot &amp; selective .lawnchair restore</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/12-about-credits.jpg" width="240" alt="About &amp; Credits" /><br />
-      <sub><b>About &amp; Credits</b><br />Developer profile, GitHub repo &amp; credits</sub>
+      <sub><b>About &amp; Credits</b><br />Update checker, GitHub repo &amp; credits</sub>
     </td>
   </tr>
 </table>
