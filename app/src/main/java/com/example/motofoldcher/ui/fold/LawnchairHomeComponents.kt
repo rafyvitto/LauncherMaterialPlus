@@ -118,6 +118,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -480,6 +481,7 @@ fun LawnchairQsbBar(
         SearchBarProvider.GOOGLE -> "Search Google"
         SearchBarProvider.DUCKDUCKGO -> "Search DuckDuckGo"
         SearchBarProvider.APP_SEARCH -> "Search apps"
+        SearchBarProvider.PIXEL_SEARCH -> "Search apps, contacts & web"
     }
 
     // Match sleek pill width & height with the Dock on both outer cover and unfolded inner screens
@@ -1430,6 +1432,7 @@ fun LawnchairWorkspace(
                 dragState = dragState,
                 pagerState = coverPagerState,
             )
+            ReportWallpaperScroll(pagerState = coverPagerState, realPageCount = coverPages.size)
 
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f)) {
@@ -1449,6 +1452,8 @@ fun LawnchairWorkspace(
                                 pagerState = coverPagerState,
                                 enabled = !isDragging && resizingWidgetId == null,
                                 onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
+                                loopPages = settings.homeInfiniteScroll,
+                                realPageCount = coverPages.size,
                             ),
                     ) { pageIndex ->
                         val pageCardShape = RoundedCornerShape(26.dp)
@@ -1599,6 +1604,7 @@ fun LawnchairWorkspace(
                         onActivePageChanged(pageIdx)
                     }
                     DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = mirrorPagerState)
+                ReportWallpaperScroll(pagerState = mirrorPagerState, realPageCount = coverPages.size)
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         Surface(
@@ -1617,6 +1623,8 @@ fun LawnchairWorkspace(
                                     .fillMaxSize()
                                     .homeEdgeBoundaryHaptics(
                                         pagerState = mirrorPagerState,
+                                loopPages = settings.homeInfiniteScroll,
+                                realPageCount = coverPages.size,
                                         enabled = !isDragging && resizingWidgetId == null,
                                         onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                                     ),
@@ -1766,6 +1774,7 @@ fun LawnchairWorkspace(
                         onActivePageChanged(pagerState.currentPage)
                     }
                     DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = pagerState)
+                ReportWallpaperScroll(pagerState = pagerState, realPageCount = expandedPages.size)
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         Surface(
@@ -1791,6 +1800,8 @@ fun LawnchairWorkspace(
                                     .fillMaxSize()
                                     .homeEdgeBoundaryHaptics(
                                         pagerState = pagerState,
+                                loopPages = settings.homeInfiniteScroll,
+                                realPageCount = expandedPages.size,
                                         enabled = !isDragging && resizingWidgetId == null,
                                         onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                                     ),
@@ -1958,6 +1969,7 @@ fun LawnchairWorkspace(
                         }
                     }
                     DragEdgeAutoFlip(isDragging = isDragging, dragState = dragState, pagerState = spreadPagerState)
+                ReportWallpaperScroll(pagerState = spreadPagerState, realPageCount = baseSpreadCount)
 
                     Column(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
@@ -1968,6 +1980,8 @@ fun LawnchairWorkspace(
                                 .weight(1f)
                                 .homeEdgeBoundaryHaptics(
                                     pagerState = spreadPagerState,
+                                loopPages = settings.homeInfiniteScroll,
+                                realPageCount = baseSpreadCount,
                                     enabled = !isDragging && resizingWidgetId == null,
                                     onSwipeRightFromFirstPage = if (settings.enableGoogleFeed) { { launchGoogleFeed(context) } } else null,
                                 ),
@@ -2390,6 +2404,7 @@ private fun FreeWidgetLayer(
                         widgetFrostAlpha = settings.glassOpacity,
                         widgetFrostSheen = settings.glassHighlightStrength,
                         widgetLiquidRefraction = settings.liquidRefractionStrength,
+                widgetRoundCorners = settings.widgetRoundCorners,
                         onConfigureWidget = onConfigureWidget,
                         onStartResize = { onStartResizeWidget(widget.appWidgetId) },
                         onFinishResize = onFinishResizeWidget,
@@ -2805,9 +2820,15 @@ private fun Modifier.homeEdgeBoundaryHaptics(
     pagerState: PagerState,
     enabled: Boolean,
     onSwipeRightFromFirstPage: (() -> Unit)? = null,
+    // Infinite scrolling: swiping past the last page goes to the first, and past the first to the
+    // last (unless the first-page swipe opens the Google app). Real page count, without the
+    // trailing "new page" shown while dragging.
+    loopPages: Boolean = false,
+    realPageCount: Int = pagerState.pageCount,
 ): Modifier {
     val view = LocalView.current
-    val connection = remember(pagerState, view, enabled, onSwipeRightFromFirstPage) {
+    val loopScope = rememberCoroutineScope()
+    val connection = remember(pagerState, view, enabled, onSwipeRightFromFirstPage, loopPages, realPageCount) {
         var hitBoundaryThisGesture = false
         var lastBumpMs = 0L
         object : NestedScrollConnection {
@@ -2828,6 +2849,18 @@ private fun Modifier.homeEdgeBoundaryHaptics(
                     if (now - lastBumpMs >= 320L) {
                         hitBoundaryThisGesture = true
                         lastBumpMs = now
+                        val canLoop = loopPages && realPageCount > 1
+                        val loopTarget = when {
+                            !canLoop -> null
+                            atRightEdge -> 0
+                            atLeftEdge && onSwipeRightFromFirstPage == null -> realPageCount - 1
+                            else -> null
+                        }
+                        if (loopTarget != null) {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            loopScope.launch { pagerState.animateScrollToPage(loopTarget) }
+                            return Offset.Zero
+                        }
                         val feedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             HapticFeedbackConstants.REJECT
                         } else {
@@ -2849,6 +2882,25 @@ private fun Modifier.homeEdgeBoundaryHaptics(
         }
     }
     return this.nestedScroll(connection)
+}
+
+/**
+ * Scrolling wallpaper: reports the Home pager position as a 0..1 wallpaper x-offset (and the page
+ * count for offset steps). Provided only when "Scrolling wallpaper" is on.
+ */
+val LocalHomeWallpaperScroll = staticCompositionLocalOf<((xOffset: Float, pages: Int) -> Unit)?> { null }
+
+@Composable
+private fun ReportWallpaperScroll(pagerState: PagerState, realPageCount: Int) {
+    val report = LocalHomeWallpaperScroll.current ?: return
+    LaunchedEffect(pagerState, realPageCount, report) {
+        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+            .collect { position ->
+                val pages = realPageCount.coerceAtLeast(1)
+                val x = if (pages <= 1) 0.5f else (position / (pages - 1)).coerceIn(0f, 1f)
+                report(x, pages)
+            }
+    }
 }
 
 @Composable
@@ -3307,16 +3359,17 @@ fun LawnchairDock(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val totalSlots = orderedSlots.size.coerceAtLeast(1)
+            // Dock settings -> Icon size scales the dock's normal size; the per-slot width cap still wins so
+            // icons never overlap.
+            val dockScale = settings.dockIconScale.coerceIn(0.8f, 1.3f)
             val dockIconSizeDp = if (isCompactCover) {
-                settings.iconSizeDp
-                    .coerceAtMost(40f)
+                (settings.iconSizeDp.coerceAtMost(40f) * dockScale)
                     .coerceAtMost(((screenState.screenWidthDp - 76f) / totalSlots) - 8f)
-                    .coerceAtLeast(32f)
+                    .coerceAtLeast(28f)
             } else {
-                settings.iconSizeDp
-                    .coerceAtMost(43f)
+                (settings.iconSizeDp.coerceAtMost(43f) * dockScale)
                     .coerceAtMost(((500f - 40f) / totalSlots) - 10f)
-                    .coerceAtLeast(34f)
+                    .coerceAtLeast(30f)
             }
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
 
@@ -4181,6 +4234,19 @@ private fun HomeDropSilhouette(
             !(isDraggingFolderHere && dragState.hoveredTargetFolderId != null) &&
             !(isDraggingIconHere && dragState.hoveredTargetPkg != null)
 
+        // Always report how many icons this page's grid fits (used by "Home screen only" mode to
+        // fill pages without overflowing), using the same row maths as the drop silhouette below.
+        if (gridLocalSize.width > 16 && gridLocalSize.height > 16) {
+            val fitCols = columns.coerceAtLeast(1)
+            val fitTileH = with(density) {
+                (iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp.toPx()
+            }.coerceAtLeast(1f)
+            val fitSpacingY = with(density) { 14.dp.toPx() }
+            val fitUsableH = (gridLocalSize.height - with(density) { 12.dp.toPx() }).coerceAtLeast(fitTileH)
+            val fitRows = ((fitUsableH + fitSpacingY) / (fitTileH + fitSpacingY)).toInt().coerceAtLeast(1)
+            val fitCapacity = fitRows * fitCols
+            SideEffect { dragState.reportPageCapacity(fitCols, pageIndex, fitCapacity) }
+        }
         var reportSlot: Int? = null
         var reportCapacity: Int? = null
         if (showMovingSilhouette && bounds != null) {

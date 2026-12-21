@@ -346,6 +346,7 @@ enum class SearchBarProvider(
     APP_SEARCH("app_search", "Launcher search", "Search installed apps and open the app drawer"),
     GOOGLE("google", "Google Search", "Open Google Search, Voice Search, and Google Lens"),
     DUCKDUCKGO("duckduckgo", "DuckDuckGo", "Search the web privately with DuckDuckGo"),
+    PIXEL_SEARCH("pixel_search", "Pixel Search", "Pixel-style universal search for apps, contacts, settings & the web"),
     ;
 
     companion object {
@@ -635,6 +636,16 @@ object PrefKeys {
     val LIQUID_SENSOR_LIGHTING = booleanPreferencesKey("exp_liquid_sensor_lighting")
     val LIQUID_REFRACTION_STRENGTH = floatPreferencesKey("exp_liquid_refraction")
     val FROSTED_REDUCE_TRANSPARENCY = booleanPreferencesKey("exp_frosted_reduce_transparency")
+    val GLASS_SETTINGS_SCREEN = booleanPreferencesKey("exp_glass_settings_screen")
+    val DRAWER_REMEMBER_SCROLL = booleanPreferencesKey("lc_drawer_remember_scroll")
+    val DRAWER_SCROLL_BAR = booleanPreferencesKey("lc_drawer_scroll_bar")
+    val DRAWER_ICON_SCALE = floatPreferencesKey("lc_drawer_icon_scale")
+    val DOCK_ICON_SCALE = floatPreferencesKey("lc_dock_icon_scale")
+    val HOME_INFINITE_SCROLL = booleanPreferencesKey("lc_home_infinite_scroll")
+    val APP_DRAWER_ENABLED = booleanPreferencesKey("lc_app_drawer_enabled")
+    val HOME_ONLY_BACKUP = stringPreferencesKey("lc_home_only_backup")
+    val WALLPAPER_SCROLLS = booleanPreferencesKey("lc_wallpaper_scrolls")
+    val WIDGET_ROUND_CORNERS = booleanPreferencesKey("lc_widget_round_corners")
     val EXPRESSIVE_BOUNCE = floatPreferencesKey("exp_bounce")
 
     // Movable icons & widgets settings
@@ -913,6 +924,26 @@ data class LauncherSettings(
     val liquidSensorLighting: Boolean = true,
     val liquidRefractionStrength: Float = 0.72f,
     val frostedReduceTransparency: Boolean = false,
+    /** Liquid Glass / Material 3 Frosted look for the launcher settings screen itself. */
+    val glassSettingsScreen: Boolean = true,
+    /** App drawer reopens where it was last scrolled instead of at the top. */
+    val drawerRememberScroll: Boolean = false,
+    /** Thin draggable scroll bar on the scrolling app drawer. */
+    val drawerShowScrollBar: Boolean = false,
+    /** App drawer icon size relative to the global icon size (0.8x - 1.3x). */
+    val drawerIconScale: Float = 1f,
+    /** Dock icon size relative to the global icon size (0.8x - 1.3x). */
+    val dockIconScale: Float = 1f,
+    /** Swiping past the last Home page wraps to the first (and back). */
+    val homeInfiniteScroll: Boolean = false,
+    /** false = Home screen only: every app lives on Home pages and there is no app drawer. */
+    val appDrawerEnabled: Boolean = true,
+    /** Home layout saved when switching to Home screen only, restored when the drawer comes back. */
+    val homeOnlyBackup: String = "",
+    /** Wallpaper slides with Home pages (parallax) instead of staying centred. */
+    val wallpaperScrolls: Boolean = false,
+    /** Clip widgets themselves to rounded corners (not just their background card). */
+    val widgetRoundCorners: Boolean = false,
     val expressiveBounce: Float = 0.65f,
     // Movable icons & widgets settings
     val allowMovableItems: Boolean = true,
@@ -1339,6 +1370,16 @@ private fun parseLauncherSettings(
             liquidSensorLighting = prefs[PrefKeys.LIQUID_SENSOR_LIGHTING] ?: true,
             liquidRefractionStrength = (prefs[PrefKeys.LIQUID_REFRACTION_STRENGTH] ?: 0.72f).coerceIn(0f, 1f),
             frostedReduceTransparency = prefs[PrefKeys.FROSTED_REDUCE_TRANSPARENCY] ?: false,
+        glassSettingsScreen = prefs[PrefKeys.GLASS_SETTINGS_SCREEN] ?: true,
+        drawerRememberScroll = prefs[PrefKeys.DRAWER_REMEMBER_SCROLL] ?: false,
+        drawerShowScrollBar = prefs[PrefKeys.DRAWER_SCROLL_BAR] ?: false,
+        drawerIconScale = (prefs[PrefKeys.DRAWER_ICON_SCALE] ?: 1f).coerceIn(0.8f, 1.3f),
+        dockIconScale = (prefs[PrefKeys.DOCK_ICON_SCALE] ?: 1f).coerceIn(0.8f, 1.3f),
+        homeInfiniteScroll = prefs[PrefKeys.HOME_INFINITE_SCROLL] ?: false,
+        appDrawerEnabled = prefs[PrefKeys.APP_DRAWER_ENABLED] ?: true,
+        homeOnlyBackup = prefs[PrefKeys.HOME_ONLY_BACKUP] ?: "",
+        wallpaperScrolls = prefs[PrefKeys.WALLPAPER_SCROLLS] ?: false,
+        widgetRoundCorners = prefs[PrefKeys.WIDGET_ROUND_CORNERS] ?: false,
             expressiveBounce = prefs[PrefKeys.EXPRESSIVE_BOUNCE] ?: 0.65f,
             allowMovableItems = prefs[PrefKeys.ALLOW_MOVABLE_ITEMS] ?: true,
             dragHapticsEnabled = prefs[PrefKeys.DRAG_HAPTICS] ?: true,
@@ -1467,6 +1508,16 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.LIQUID_SENSOR_LIGHTING] = updated.liquidSensorLighting
         prefs[PrefKeys.LIQUID_REFRACTION_STRENGTH] = updated.liquidRefractionStrength
         prefs[PrefKeys.FROSTED_REDUCE_TRANSPARENCY] = updated.frostedReduceTransparency
+        prefs[PrefKeys.GLASS_SETTINGS_SCREEN] = updated.glassSettingsScreen
+        prefs[PrefKeys.DRAWER_REMEMBER_SCROLL] = updated.drawerRememberScroll
+        prefs[PrefKeys.DRAWER_SCROLL_BAR] = updated.drawerShowScrollBar
+        prefs[PrefKeys.DRAWER_ICON_SCALE] = updated.drawerIconScale
+        prefs[PrefKeys.DOCK_ICON_SCALE] = updated.dockIconScale
+        prefs[PrefKeys.HOME_INFINITE_SCROLL] = updated.homeInfiniteScroll
+        prefs[PrefKeys.APP_DRAWER_ENABLED] = updated.appDrawerEnabled
+        prefs[PrefKeys.HOME_ONLY_BACKUP] = updated.homeOnlyBackup
+        prefs[PrefKeys.WALLPAPER_SCROLLS] = updated.wallpaperScrolls
+        prefs[PrefKeys.WIDGET_ROUND_CORNERS] = updated.widgetRoundCorners
         prefs[PrefKeys.EXPRESSIVE_BOUNCE] = updated.expressiveBounce
 
         prefs[PrefKeys.ALLOW_MOVABLE_ITEMS] = updated.allowMovableItems

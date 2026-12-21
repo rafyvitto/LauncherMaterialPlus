@@ -204,6 +204,15 @@ object LauncherBackupManager {
         put("liquidSensorLighting", settings.liquidSensorLighting)
         put("liquidRefractionStrength", settings.liquidRefractionStrength.toDouble())
         put("frostedReduceTransparency", settings.frostedReduceTransparency)
+        put("glassSettingsScreen", settings.glassSettingsScreen)
+        put("drawerRememberScroll", settings.drawerRememberScroll)
+        put("drawerShowScrollBar", settings.drawerShowScrollBar)
+        put("drawerIconScale", settings.drawerIconScale.toDouble())
+        put("dockIconScale", settings.dockIconScale.toDouble())
+        put("homeInfiniteScroll", settings.homeInfiniteScroll)
+        put("appDrawerEnabled", settings.appDrawerEnabled)
+        put("wallpaperScrolls", settings.wallpaperScrolls)
+        put("widgetRoundCorners", settings.widgetRoundCorners)
         put("darkTheme", settings.darkTheme.key)
         put("useDynamicColors", settings.useDynamicColors)
         put("accentColor", settings.accentColor.key)
@@ -288,6 +297,15 @@ object LauncherBackupManager {
         liquidSensorLighting = json.optBoolean("liquidSensorLighting", base.liquidSensorLighting),
         liquidRefractionStrength = json.optDouble("liquidRefractionStrength", base.liquidRefractionStrength.toDouble()).toFloat().coerceIn(0f, 1f),
         frostedReduceTransparency = json.optBoolean("frostedReduceTransparency", base.frostedReduceTransparency),
+        glassSettingsScreen = json.optBoolean("glassSettingsScreen", base.glassSettingsScreen),
+        drawerRememberScroll = json.optBoolean("drawerRememberScroll", base.drawerRememberScroll),
+        drawerShowScrollBar = json.optBoolean("drawerShowScrollBar", base.drawerShowScrollBar),
+        drawerIconScale = json.optDouble("drawerIconScale", base.drawerIconScale.toDouble()).toFloat().coerceIn(0.8f, 1.3f),
+        dockIconScale = json.optDouble("dockIconScale", base.dockIconScale.toDouble()).toFloat().coerceIn(0.8f, 1.3f),
+        homeInfiniteScroll = json.optBoolean("homeInfiniteScroll", base.homeInfiniteScroll),
+        appDrawerEnabled = json.optBoolean("appDrawerEnabled", base.appDrawerEnabled),
+        wallpaperScrolls = json.optBoolean("wallpaperScrolls", base.wallpaperScrolls),
+        widgetRoundCorners = json.optBoolean("widgetRoundCorners", base.widgetRoundCorners),
         darkTheme = DarkThemeOption.fromKey(json.optString("darkTheme", base.darkTheme.key)),
         useDynamicColors = json.optBoolean("useDynamicColors", base.useDynamicColors),
         accentColor = AccentColorOption.fromKey(json.optString("accentColor", base.accentColor.key)),

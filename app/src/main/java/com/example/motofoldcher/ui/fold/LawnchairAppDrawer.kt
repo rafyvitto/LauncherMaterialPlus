@@ -58,8 +58,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -193,17 +198,46 @@ fun LawnchairAppDrawer(
         settings.drawerLayout == FoldDrawerLayout.PAGES -> settings.unfoldedColumns
         else -> settings.drawerExpandedColumns.coerceAtLeast(5)
     }
+    // Drawer-only icon size multiplier (App drawer settings -> Icon size), on top of the global icon size.
+    val drawerBaseIconSize = settings.iconSizeDp * settings.drawerIconScale.coerceIn(0.8f, 1.3f)
     val effectiveIconSize = if (screenState.isLargeScreen && settings.drawerLayout == FoldDrawerLayout.BIG_ICONS) {
-        (settings.iconSizeDp * 1.24f).coerceAtMost(74f)
+        (drawerBaseIconSize * 1.24f).coerceAtMost(80f)
     } else if (!screenState.isLargeScreen) {
-        settings.iconSizeDp
+        drawerBaseIconSize
             .coerceAtMost(((screenState.screenWidthDp - 36f) / effectiveColumns.coerceAtLeast(1)) - 14f)
-            .coerceAtLeast(38f)
+            .coerceAtLeast(34f)
     } else {
-        settings.iconSizeDp
+        drawerBaseIconSize
     }
 
-    val gridState = rememberLazyGridState()
+    // Remember last scroll position: the drawer leaves composition when closed, so the position is kept
+    // in a process-wide holder (per screen) and restored on the next open.
+    val scrollMemoryKey = screenState.isLargeScreen
+    val rememberedScroll = if (settings.drawerRememberScroll) DrawerScrollMemory.get(scrollMemoryKey) else null
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = rememberedScroll?.gridIndex ?: 0,
+        initialFirstVisibleItemScrollOffset = rememberedScroll?.gridOffset ?: 0,
+    )
+    val drawerPagerPageHolder = remember { intArrayOf(rememberedScroll?.pagerPage ?: 0) }
+    val latestQuery by rememberUpdatedState(query)
+    val latestRememberScroll by rememberUpdatedState(settings.drawerRememberScroll)
+    DisposableEffect(scrollMemoryKey) {
+        onDispose {
+            if (!latestRememberScroll) {
+                DrawerScrollMemory.clear()
+            } else if (latestQuery.isBlank()) {
+                // Search results are transient - only remember positions in the full app list.
+                DrawerScrollMemory.put(
+                    scrollMemoryKey,
+                    DrawerScrollMemory.Position(
+                        gridIndex = gridState.firstVisibleItemIndex,
+                        gridOffset = gridState.firstVisibleItemScrollOffset,
+                        pagerPage = drawerPagerPageHolder[0],
+                    ),
+                )
+            }
+        }
+    }
     var activeLetter by remember { mutableStateOf<Char?>(null) }
 
     val letterIndexMap = remember(filteredApps) {
@@ -368,12 +402,28 @@ fun LawnchairAppDrawer(
     } else {
         CircleShape
     }
+    // Which real backdrop the pill draws: it follows the drawer's effective look (the Design System
+    // when the drawer is "Match theme"), so switching Design Systems restyles the pill too.
+    val searchPillLiquid = useDrawerLiquidGlass && glassAvailable
+    val searchPillFrost = useWidgetCardFrost && !useDrawerLiquidGlass && glassAvailable
     val searchPillBg = when {
         settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT ->
             if (isDarkDrawerSurface) Color(0xFF202226).copy(alpha = 0.32f) else Color.White.copy(alpha = 0.38f)
-        spec.accentChrome -> accent.field.copy(alpha = 0.65f)
-        spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> if (isDarkDrawerSurface) Color(0xFF1E222A).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.45f)
+        // Live Haze glass / frost renders the fill itself.
+        searchPillLiquid || searchPillFrost -> Color.Transparent
+        // Glass look requested but blur unavailable (Reduce transparency / old device): solid fallback.
+        useDrawerLiquidGlass || useWidgetCardFrost -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f)
+        spec.accentChrome -> accent.field
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val searchPillBorder: BorderStroke? = when {
+        searchPillLiquid -> null // AGSL lens rim draws the edge.
+        searchPillFrost || settings.drawerSurfaceStyle == SurfaceStyleOption.TRANSPARENT -> BorderStroke(
+            width = 0.9.dp,
+            color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.55f),
+        )
+        spec.lite -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        else -> null
     }
     val searchIconTint = when {
         isDarkDrawerSurface -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
@@ -389,24 +439,45 @@ fun LawnchairAppDrawer(
     val searchPill: @Composable () -> Unit = {
         Surface(
             shape = searchPillShape,
-            color = Color.Transparent,
+            color = searchPillBg,
             contentColor = searchTextTint,
-            shadowElevation = if (spec.shadows) 2.dp else 0.dp,
-            border = BorderStroke(
-                width = 0.9.dp,
-                color = if (isDarkDrawerSurface) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.55f),
-            ),
+            shadowElevation = if (spec.shadows && !searchPillLiquid && !searchPillFrost) 2.dp else 0.dp,
+            border = searchPillBorder,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .clip(searchPillShape)
                 .material3FrostedBackdrop(
                     hazeState = drawerGridHazeState,
-                    enabled = true,
+                    enabled = searchPillFrost,
                     blurStrength = (settings.glassBlurStrength * 0.85f).coerceIn(0.2f, 0.95f),
                     tintColor = if (isDarkDrawerSurface) Color(0xFF1E222A) else Color.White,
                     tintAlpha = 0.22f,
                     noiseFactor = 0.05f,
+                )
+                .liquidGlassHazeBackdrop(
+                    hazeState = drawerGridHazeState,
+                    shape = searchPillShape,
+                    enabled = searchPillLiquid,
+                    blurStrength = settings.glassBlurStrength,
+                    refractionStrength = settings.liquidRefractionStrength,
+                    specularStrength = settings.glassHighlightStrength,
+                    containerColor = if (isDarkDrawerSurface) Color(0xFF1E222A) else Color.White,
+                    tintAlpha = 0.16f,
+                )
+                .frostedAcrylicBevel(
+                    shape = searchPillShape,
+                    enabled = searchPillFrost,
+                    dark = isDarkDrawerSurface,
+                    sheenStrength = settings.glassHighlightStrength,
+                )
+                .liquidGlassLensRim(
+                    shape = searchPillShape,
+                    enabled = searchPillLiquid,
+                    dark = isDarkDrawerSurface,
+                    specStrength = settings.glassHighlightStrength,
+                    dispersion = settings.liquidRefractionStrength,
+                    rimAlpha = 0.30f,
                 ),
         ) {
             Row(
@@ -659,7 +730,15 @@ fun LawnchairAppDrawer(
                         DrawerPagesMath.paginateForSpreads(filteredApps, perPane)
                     }
                     val pairCount = ((pages.size + 1) / 2).coerceAtLeast(1)
-                    val pagerState = rememberPagerState(pageCount = { pairCount })
+                    val pagerState = rememberPagerState(
+                        initialPage = drawerPagerPageHolder[0].coerceIn(0, pairCount - 1),
+                        pageCount = { pairCount },
+                    )
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { pagerState.currentPage }.collect { page ->
+                            if (query.isBlank()) drawerPagerPageHolder[0] = page
+                        }
+                    }
 
                     Column(
                         modifier = Modifier
@@ -842,6 +921,15 @@ fun LawnchairAppDrawer(
                                     onRelease = { activeLetter = null },
                                     modifier = Modifier.padding(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
                                 )
+                            } else if (settings.drawerShowScrollBar) {
+                                DrawerScrollBar(
+                                    gridState = gridState,
+                                    thumbColor = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primary,
+                                    trackColor = sheetContentColor.copy(alpha = 0.12f),
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
+                                )
                             }
                         }
 
@@ -914,6 +1002,101 @@ fun LawnchairAppDrawer(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Last drawer scroll position per screen (cover / inner), kept for the process lifetime. */
+internal object DrawerScrollMemory {
+    data class Position(val gridIndex: Int, val gridOffset: Int, val pagerPage: Int)
+
+    private val positions = HashMap<Boolean, Position>()
+
+    fun get(largeScreen: Boolean): Position? = positions[largeScreen]
+    fun put(largeScreen: Boolean, position: Position) { positions[largeScreen] = position }
+    fun clear() = positions.clear()
+}
+
+/** Thumb position (0..1) and size (fraction of the track) for the drawer scroll bar. */
+internal object DrawerScrollBarMath {
+    fun thumbFraction(total: Int, visible: Int): Float =
+        if (total <= 0) 1f else (visible.toFloat() / total).coerceIn(0.08f, 1f)
+
+    fun position(firstVisible: Int, total: Int, visible: Int): Float {
+        val scrollable = total - visible
+        return if (scrollable <= 0) 0f else (firstVisible.toFloat() / scrollable).coerceIn(0f, 1f)
+    }
+
+    fun targetIndex(fraction: Float, total: Int, visible: Int): Int =
+        ((total - visible).coerceAtLeast(0) * fraction.coerceIn(0f, 1f)).toInt()
+}
+
+/** Thin draggable scroll bar for the scrolling drawer grid (App drawer settings -> Scroll bar). */
+@Composable
+private fun DrawerScrollBar(
+    gridState: LazyGridState,
+    thumbColor: Color,
+    trackColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    val metrics by remember(gridState) {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val total = info.totalItemsCount
+            val visible = info.visibleItemsInfo.size
+            Triple(
+                total > visible && total > 0,
+                DrawerScrollBarMath.position(gridState.firstVisibleItemIndex, total, visible),
+                DrawerScrollBarMath.thumbFraction(total, visible),
+            )
+        }
+    }
+    val (scrollable, position, thumbSize) = metrics
+    if (!scrollable) return
+    val active = dragging || gridState.isScrollInProgress
+    val alpha by animateFloatAsState(if (active) 1f else 0.45f, label = "drawerScrollBarAlpha")
+    val width by animateDpAsState(if (dragging) 6.dp else 4.dp, label = "drawerScrollBarWidth")
+    Box(
+        modifier = modifier
+            .width(18.dp)
+            .pointerInput(gridState) {
+                fun scrollTo(y: Float) {
+                    val info = gridState.layoutInfo
+                    val fraction = y / size.height.toFloat().coerceAtLeast(1f)
+                    val target = DrawerScrollBarMath.targetIndex(fraction, info.totalItemsCount, info.visibleItemsInfo.size)
+                    scope.launch { gridState.scrollToItem(target) }
+                }
+                detectVerticalDragGestures(
+                    onDragStart = { dragging = true; scrollTo(it.y) },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { change, _ ->
+                    change.consume()
+                    scrollTo(change.position.y)
+                }
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxHeight()) {
+            val trackHeight = maxHeight
+            val thumbHeight = trackHeight * thumbSize
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(width)
+                    .clip(CircleShape)
+                    .background(trackColor.copy(alpha = trackColor.alpha * alpha)),
+            )
+            Box(
+                modifier = Modifier
+                    .offset(y = (trackHeight - thumbHeight) * position)
+                    .height(thumbHeight)
+                    .width(width)
+                    .clip(CircleShape)
+                    .background(thumbColor.copy(alpha = alpha)),
+            )
         }
     }
 }

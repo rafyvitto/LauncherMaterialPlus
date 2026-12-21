@@ -12,6 +12,27 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 private const val GOOGLE_SEARCH_PACKAGE = "com.google.android.googlequicksearchbox"
 private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 private const val GOOGLE_LENS_STANDALONE_PACKAGE = "com.google.ar.lens"
+const val PIXEL_SEARCH_PACKAGE = "rk.android.app.pixelsearch"
+
+/** True when the Pixel Search app is installed (and has a launcher entry). */
+fun isPixelSearchInstalled(context: Context): Boolean =
+    context.packageManager.getLaunchIntentForPackage(PIXEL_SEARCH_PACKAGE) != null
+
+/** Opens Pixel Search's Play Store page (Play Store app first, browser as fallback). */
+fun openPixelSearchStorePage(context: Context) {
+    val opened = tryStartIntents(
+        context,
+        listOf(
+            Intent(Intent.ACTION_VIEW, "market://details?id=$PIXEL_SEARCH_PACKAGE".toUri())
+                .setPackage("com.android.vending"),
+            Intent(Intent.ACTION_VIEW, "market://details?id=$PIXEL_SEARCH_PACKAGE".toUri()),
+            Intent(Intent.ACTION_VIEW, "https://play.google.com/store/apps/details?id=$PIXEL_SEARCH_PACKAGE".toUri()),
+        ),
+    )
+    if (!opened) {
+        Toast.makeText(context, "Couldn't open the Play Store", Toast.LENGTH_SHORT).show()
+    }
+}
 
 private fun tryStartIntents(context: Context, intents: List<Intent>): Boolean {
     for (intent in intents) {
@@ -54,6 +75,14 @@ fun launchSearchForProvider(
             }
             if (!tryStartIntents(context, candidates)) {
                 onOpenAppDrawerSearch()
+            }
+        }
+        SearchBarProvider.PIXEL_SEARCH -> {
+            val launch = context.packageManager.getLaunchIntentForPackage(PIXEL_SEARCH_PACKAGE)
+            if (launch == null || !tryStartIntents(context, listOf(launch))) {
+                // Not installed: offer the download instead of silently doing nothing.
+                Toast.makeText(context, "Pixel Search isn't installed - opening the Play Store", Toast.LENGTH_SHORT).show()
+                openPixelSearchStorePage(context)
             }
         }
     }

@@ -106,6 +106,7 @@ import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderSlots
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
+import com.rafyvitto.MotoFoldcher.fold.HomeOnlyLogic
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
@@ -136,6 +137,9 @@ import com.rafyvitto.MotoFoldcher.taskbar.TaskbarAccessibilityService
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
+import com.rafyvitto.MotoFoldcher.ui.fold.LocalHomeWallpaperScroll
+import com.rafyvitto.MotoFoldcher.ui.theme.parallaxWallpaper
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberParallaxWallpaperImage
 import com.rafyvitto.MotoFoldcher.ui.fold.LocalOpenAppWidgets
 import com.rafyvitto.MotoFoldcher.ui.fold.OverviewPageManagerRow
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
@@ -469,6 +473,9 @@ fun ExpressiveFoldableHome(
 
     val view = LocalView.current
     val latestSettings by rememberUpdatedState(settings)
+    // "Home screen only" (app drawer off): actions that open the drawer do nothing, but search
+    // actions still open the drawer as the launcher search screen.
+    fun drawerAllowed(isSearch: Boolean = false): Boolean = latestSettings.appDrawerEnabled || isSearch
     val latestActiveHomePage by rememberUpdatedState(activeHomePage)
     val latestScreenState by rememberUpdatedState(screenState)
 
@@ -494,7 +501,9 @@ fun ExpressiveFoldableHome(
                     )
                 }
                 when (latestSettings.homeButtonAction) {
-                    HomeButtonAction.APP_DRAWER, HomeButtonAction.SEARCH -> isDrawerOpen = true
+                    HomeButtonAction.APP_DRAWER, HomeButtonAction.SEARCH -> {
+                        if (drawerAllowed(latestSettings.homeButtonAction == HomeButtonAction.SEARCH)) isDrawerOpen = true
+                    }
                     HomeButtonAction.SETTINGS -> {
                         settingsOpenDestination = null
                         isSettingsOpen = true
@@ -510,13 +519,24 @@ fun ExpressiveFoldableHome(
     // and cleanly reset Android 11+ wallpaper zoom-out to 0f on Home.
     val hasActiveOverlay = isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
 
+    // Scrolling wallpaper: last reported Home position (x offset 0..1, page count).
+    val wallpaperScrollState = remember { floatArrayOf(0.5f, 1f) }
+    // Same position as observable state, read only while drawing the launcher-drawn wallpaper.
+    val wallpaperScrollX = remember { mutableFloatStateOf(0f) }
+
     fun applyWallpaperAlignment() {
         view.post {
             val token = view.windowToken ?: return@post
             runCatching {
                 val wm = WallpaperManager.getInstance(context)
-                wm.setWallpaperOffsetSteps(0f, 0f)
-                wm.setWallpaperOffsets(token, 0.5f, 0.5f)
+                if (latestSettings.wallpaperScrolls) {
+                    val pages = wallpaperScrollState[1]
+                    wm.setWallpaperOffsetSteps(if (pages > 1f) 1f / (pages - 1f) else 0f, 0f)
+                    wm.setWallpaperOffsets(token, wallpaperScrollState[0], 0.5f)
+                } else {
+                    wm.setWallpaperOffsetSteps(0f, 0f)
+                    wm.setWallpaperOffsets(token, 0.5f, 0.5f)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val isDrawerDepthAnim = settings.drawerTransitionAnimation == DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM ||
                         settings.drawerTransitionAnimation == DrawerTransitionAnimation.ONE_UI_SLIDE ||
@@ -557,6 +577,7 @@ fun ExpressiveFoldableHome(
 
     LaunchedEffect(
         activeHomePage,
+        settings.wallpaperScrolls,
         settings.wallpaperDepthEffect,
         settings.drawerTransitionAnimation,
         hasActiveOverlay,
@@ -567,6 +588,28 @@ fun ExpressiveFoldableHome(
         wallpaperSyncSignal,
     ) {
         applyWallpaperAlignment()
+    }
+
+    // Scrolling wallpaper: Home pagers report their position every frame and the wallpaper follows
+    // (WallpaperManager offsets, like Launcher3). Null when the option is off.
+    val wallpaperScrollReporter: ((Float, Int) -> Unit)? = if (settings.wallpaperScrolls) {
+        remember(view, context) {
+            val wm = WallpaperManager.getInstance(context)
+            val reporter: (Float, Int) -> Unit = { x, pages ->
+                wallpaperScrollX.floatValue = x
+                wallpaperScrollState[0] = x
+                wallpaperScrollState[1] = pages.toFloat()
+                view.windowToken?.let { token ->
+                    runCatching {
+                        wm.setWallpaperOffsetSteps(if (pages > 1) 1f / (pages - 1) else 0f, 0f)
+                        wm.setWallpaperOffsets(token, x, 0.5f)
+                    }
+                }
+            }
+            reporter
+        }
+    } else {
+        null
     }
 
     // Pre-warm lightweight widget metadata off-thread so Widget Picker opens instantly
@@ -770,6 +813,72 @@ fun ExpressiveFoldableHome(
         } else {
             Toast.makeText(context, "Desktop is locked", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // "Home screen only" (app drawer off): when turned on, save the Home layout and place every app
+    // that isn't on Home / in a folder / in the dock after the last used cell; afterwards only newly
+    // installed apps are added (apps you remove stay removed). Turning it off restores the saved layout.
+    var knownHomeOnlyPackages by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(settings.appDrawerEnabled, settings.homeOnlyBackup.isEmpty(), apps) {
+        val cur = latestSettings
+        val pkgs = apps.map { it.packageName }
+        if (cur.appDrawerEnabled) {
+            knownHomeOnlyPackages = null
+            if (cur.homeOnlyBackup.isNotEmpty()) {
+                val restored = HomeOnlyLogic.decodeBackup(cur.homeOnlyBackup, perPage = 16)
+                context.updateLauncherSettings(
+                    current = cur,
+                    transform = { s ->
+                        if (restored == null) {
+                            s.copy(homeOnlyBackup = "")
+                        } else {
+                            s.copy(
+                                coverHomePages = restored.first,
+                                unfoldedHomePages = restored.second,
+                                homeOnlyBackup = "",
+                            )
+                        }
+                    },
+                )
+            }
+            return@LaunchedEffect
+        }
+        if (pkgs.isEmpty()) return@LaunchedEffect
+        val firstTime = cur.homeOnlyBackup.isEmpty()
+        val known = knownHomeOnlyPackages
+        knownHomeOnlyPackages = pkgs.toSet()
+        val candidates = when {
+            firstTime -> pkgs
+            known == null -> return@LaunchedEffect // Launcher restarted: nothing is new.
+            else -> pkgs.filter { it !in known }
+        }
+        if (!firstTime && candidates.isEmpty()) return@LaunchedEffect
+        context.updateLauncherSettings(
+            current = cur,
+            transform = { s ->
+                val dock = s.dockPackages + s.unfoldedDockPackages
+                val folderPkgs = s.homeFolders.flatMap { it.packages }
+                fun place(pages: List<List<String>>, columns: Int, largeScreen: Boolean): List<List<String>> {
+                    val missing = HomeOnlyLogic.missingPackages(candidates, pages, dock, folderPkgs, s.hiddenPackages)
+                    val capacity = dragState.homeCapacityFor(columns) ?: (columns * HomeOnlyLogic.FALLBACK_ROWS)
+                    val widgetPages = s.widgetsForScreen(isLargeScreen = largeScreen).map { it.pageIndex }.toSet()
+                    return HomeOnlyLogic.append(pages, missing, capacity, widgetPages)
+                }
+                s.copy(
+                    coverHomePages = place(s.coverHomePages, s.coverColumns, largeScreen = false),
+                    unfoldedHomePages = if (s.homeLayout == FoldHomeLayout.INDEPENDENT) {
+                        place(s.unfoldedHomePages, s.unfoldedColumns, largeScreen = true)
+                    } else {
+                        s.unfoldedHomePages
+                    },
+                    homeOnlyBackup = if (firstTime) {
+                        HomeOnlyLogic.encodeBackup(s.coverHomePages, s.unfoldedHomePages)
+                    } else {
+                        s.homeOnlyBackup
+                    },
+                )
+            },
+        )
     }
 
     val toggleHomePin: (String, Boolean) -> Unit = { pkg, forUnfolded ->
@@ -1359,6 +1468,8 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
     val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
+    // Glass launcher settings blur Home + wallpaper behind them (one shared backdrop).
+    val isGlassSettingsOpen = isSettingsOpen && settings.glassSettingsScreen && themeSpec.isTranslucent
     val isDrawerBlurActive = when (settings.drawerTransitionAnimation) {
         DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> drawerProgress.value >= 0.45f
         else -> drawerProgress.value > 0.05f
@@ -1370,7 +1481,8 @@ fun ExpressiveFoldableHome(
         openFolderId != null ||
         isWidgetPickerOpen ||
         editingAppIcon != null ||
-        editingFolderId != null
+        editingFolderId != null ||
+        isGlassSettingsOpen
     val overlayBlurProgress = maxOf(
         if (drawerHasGlassEffect) drawerProgress.value else 0f,
         if (themeSpec.isTranslucent && (
@@ -1400,16 +1512,25 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         settings.searchBarLook == com.rafyvitto.MotoFoldcher.fold.SearchBarLook.FROSTED_GLASS
     val blurredWallpaper = rememberBlurredWallpaperSnapshot(
-        enabled = (anyFrostedSurface || drawerHasGlassEffect) && !settings.frostedReduceTransparency,
+        enabled = (anyFrostedSurface || drawerHasGlassEffect || (themeSpec.isTranslucent && settings.glassSettingsScreen)) &&
+            !settings.frostedReduceTransparency,
         blurStrength = settings.glassBlurStrength,
         syncSignal = 0,
         rootWidthPx = rootWidthPx.toInt(),
         rootHeightPx = rootHeightPx.toInt(),
     )
 
+    // Scrolling wallpaper drawn by the launcher (system wallpapers are cropped to the screen, so the
+    // system offsets alone usually can't move them).
+    val parallaxWallpaperImage = rememberParallaxWallpaperImage(
+        enabled = settings.wallpaperScrolls,
+        rootHeightPx = rootHeightPx.toInt(),
+    )
+
     CompositionLocalProvider(
         LocalHomeHazeState provides homeHazeState,
         LocalBlurredWallpaper provides blurredWallpaper,
+        LocalHomeWallpaperScroll provides wallpaperScrollReporter,
         LocalOpenAppWidgets provides { pkg ->
             isDrawerOpen = false
             homeOptionsAnchor = null
@@ -1425,6 +1546,7 @@ fun ExpressiveFoldableHome(
                 if (it.height > 0) rootHeightPx = it.height.toFloat()
                 if (it.width > 0) rootWidthPx = it.width.toFloat()
             }
+            .parallaxWallpaper(parallaxWallpaperImage) { wallpaperScrollX.floatValue }
             .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
             .wallpaperDepthAndTopShadow(
                 showTopShadow = settings.wallpaperTopShadow,
@@ -1686,7 +1808,7 @@ fun ExpressiveFoldableHome(
                             dy < -interactiveUpSlop &&
                             abs(dy) > abs(dx) * 1.15f &&
                             (latestSettings.swipeUpAnywhere || startPos.y >= size.height * 0.65f) &&
-                            (latestSettings.swipeUpAction == SwipeUpAction.APP_DRAWER ||
+                            ((latestSettings.swipeUpAction == SwipeUpAction.APP_DRAWER && latestSettings.appDrawerEnabled) ||
                                 latestSettings.swipeUpAction == SwipeUpAction.SEARCH)
 
                         // Handle fast single/two-frame upward flings from the bottom edge BEFORE breaking on !pressed
@@ -1731,8 +1853,10 @@ fun ExpressiveFoldableHome(
                                     val action = if (isTwoFinger) latestSettings.twoFingerSwipeUpAction else latestSettings.swipeUpAction
                                     when (action) {
                                         SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> {
-                                            isInteractiveDrawerDrag = false
-                                            isDrawerOpen = true
+                                            if (drawerAllowed(action == SwipeUpAction.SEARCH)) {
+                                                isInteractiveDrawerDrag = false
+                                                isDrawerOpen = true
+                                            }
                                         }
                                         SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
                                         SwipeUpAction.LOCK_SCREEN -> {
@@ -1754,8 +1878,10 @@ fun ExpressiveFoldableHome(
                                     val action = latestSettings.twoFingerSwipeDownAction
                                     when (action) {
                                         SwipeUpAction.APP_DRAWER, SwipeUpAction.SEARCH -> {
-                                            isInteractiveDrawerDrag = false
-                                            isDrawerOpen = true
+                                            if (drawerAllowed(action == SwipeUpAction.SEARCH)) {
+                                                isInteractiveDrawerDrag = false
+                                                isDrawerOpen = true
+                                            }
                                         }
                                         SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
                                         SwipeUpAction.LOCK_SCREEN -> {
@@ -1825,7 +1951,9 @@ fun ExpressiveFoldableHome(
                     },
                     onDoubleTap = {
                         when (settings.doubleTapAction) {
-                            DoubleTapAction.APP_DRAWER, DoubleTapAction.SEARCH -> isDrawerOpen = true
+                            DoubleTapAction.APP_DRAWER, DoubleTapAction.SEARCH -> {
+                                if (drawerAllowed(settings.doubleTapAction == DoubleTapAction.SEARCH)) isDrawerOpen = true
+                            }
                             DoubleTapAction.LOCK_SCREEN -> {
                                 val locked = TaskbarAccessibilityService.performLockScreen()
                                 if (!locked) {
@@ -1928,7 +2056,7 @@ fun ExpressiveFoldableHome(
                             onResizeWidget = resizeWidget,
                             onRemoveWidget = removeWidget,
                             onLaunchApp = recordAndLaunchApp,
-                            onOpenDrawerBySwipe = { isDrawerOpen = true },
+                            onOpenDrawerBySwipe = { if (drawerAllowed()) isDrawerOpen = true },
                             onDropAppMove = handleDropAppMove,
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
@@ -2002,7 +2130,7 @@ fun ExpressiveFoldableHome(
                             onResizeWidget = resizeWidget,
                             onRemoveWidget = removeWidget,
                             onLaunchApp = recordAndLaunchApp,
-                            onOpenDrawerBySwipe = { isDrawerOpen = true },
+                            onOpenDrawerBySwipe = { if (drawerAllowed()) isDrawerOpen = true },
                             onDropAppMove = handleDropAppMove,
                             onToggleDockPin = toggleDockPin,
                             onToggleHomePin = toggleHomePin,
@@ -2050,7 +2178,7 @@ fun ExpressiveFoldableHome(
                     onResizeWidget = resizeWidget,
                     onRemoveWidget = removeWidget,
                     onLaunchApp = recordAndLaunchApp,
-                    onOpenDrawerBySwipe = { isDrawerOpen = true },
+                    onOpenDrawerBySwipe = { if (drawerAllowed()) isDrawerOpen = true },
                     onDropAppMove = handleDropAppMove,
                     onToggleDockPin = toggleDockPin,
                     onToggleHomePin = toggleHomePin,
@@ -2213,7 +2341,7 @@ fun ExpressiveFoldableHome(
             },
             onOpenAppDrawer = {
                 homeOptionsAnchor = null
-                isDrawerOpen = true
+                if (drawerAllowed()) isDrawerOpen = true
             },
             onToggleLockLayout = {
                 homeOptionsAnchor = null

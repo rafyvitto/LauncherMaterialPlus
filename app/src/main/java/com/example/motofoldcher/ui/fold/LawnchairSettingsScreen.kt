@@ -12,6 +12,25 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import com.rafyvitto.MotoFoldcher.ui.theme.IconGesture
 import com.rafyvitto.MotoFoldcher.ui.theme.iconGesture
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalSettingsGlass
+import com.rafyvitto.MotoFoldcher.ui.theme.SettingsGlass
+import com.rafyvitto.MotoFoldcher.ui.theme.SettingsGlassMath
+import com.rafyvitto.MotoFoldcher.ui.theme.SettingsGlassMode
+import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.settingsGlassBase
+import com.rafyvitto.MotoFoldcher.ui.theme.settingsGlassBorder
+import com.rafyvitto.MotoFoldcher.ui.theme.settingsGlassSheen
+import com.rafyvitto.MotoFoldcher.ui.theme.withSettingsGlass
+import com.rafyvitto.MotoFoldcher.ui.theme.withSettingsGlassHalo
+import com.rafyvitto.MotoFoldcher.ui.theme.ParallaxWallpaper
+import androidx.compose.runtime.collectAsState
+import com.rafyvitto.MotoFoldcher.ui.theme.ParallaxWallpaperSource
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -292,24 +311,87 @@ fun LawnchairSettingsOverlay(
         )
     }
     var searchQuery by remember { mutableStateOf("") }
+    // Second-level menus (sections with more than 3 options open as their own page)
+    val subPage = remember { SettingsSubPageController() }
+    LaunchedEffect(activeDestination) { subPage.close() }
 
     BackHandler {
-        if (!isTwoPane && activeDestination != null) {
+        if (subPage.isOpen) {
+            subPage.close()
+        } else if (!isTwoPane && activeDestination != null) {
             activeDestination = null
         } else {
             onClose()
         }
     }
 
+    // Liquid Glass / Material 3 Frosted settings: ONE shared blurred background (wallpaper + Home)
+    // and see-through surface tokens, so every card/row/search/top bar turns into glass without
+    // blurring individually. Expressive / Lite (or the switch off) keep the solid look.
+    val baseScheme = MaterialTheme.colorScheme
+    val homeHazeState = LocalHomeHazeState.current
+    val isDarkSettings = baseScheme.surface.luminance() < 0.5f
+    val glassMode = SettingsGlassMath.mode(
+        style = settings.launcherStyle,
+        enabled = settings.glassSettingsScreen,
+        glassAvailable = LocalGlassAvailable.current,
+        hasBlurSource = homeHazeState != null,
+    )
+    val settingsGlass = remember(glassMode, isDarkSettings, baseScheme) {
+        SettingsGlass(mode = glassMode, dark = isDarkSettings, opaqueScheme = baseScheme)
+    }
+    val glassScheme = remember(glassMode, isDarkSettings, baseScheme) {
+        baseScheme.withSettingsGlass(glassMode, isDarkSettings)
+    }
+    val glassTint = baseScheme.settingsGlassBase(isDarkSettings)
+    val baseTypography = MaterialTheme.typography
+    val haloBlurPx = with(androidx.compose.ui.platform.LocalDensity.current) { SettingsGlassMath.HALO_BLUR_DP.dp.toPx() }
+    val glassTypography = remember(glassMode, isDarkSettings, baseTypography, haloBlurPx) {
+        baseTypography.withSettingsGlassHalo(glassMode, isDarkSettings, haloBlurPx)
+    }
+    val fullScreenShape = remember { RoundedCornerShape(0.dp) }
+
+    CompositionLocalProvider(LocalSettingsGlass provides settingsGlass, LocalSettingsSubPage provides subPage) {
+    MaterialTheme(colorScheme = glassScheme, typography = glassTypography, shapes = MaterialTheme.shapes) {
     Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxSize()
+            .frostedWallpaperBackdrop(
+                shape = fullScreenShape,
+                enabled = settingsGlass.active,
+                dark = isDarkSettings,
+                frostOpacity = SettingsGlassMath.veilAlpha(glassMode, isDarkSettings),
+                tintColor = glassTint,
+            )
+            .material3FrostedBackdrop(
+                hazeState = homeHazeState,
+                enabled = glassMode == SettingsGlassMode.FROSTED,
+                blurStrength = settings.glassBlurStrength,
+                tintColor = glassTint,
+                tintAlpha = 0.30f,
+                noiseFactor = 0.05f,
+            )
+            .liquidGlassHazeBackdrop(
+                hazeState = homeHazeState,
+                shape = fullScreenShape,
+                enabled = glassMode == SettingsGlassMode.LIQUID,
+                blurStrength = settings.glassBlurStrength,
+                refractionStrength = settings.liquidRefractionStrength,
+                specularStrength = settings.glassHighlightStrength * 0.6f,
+                containerColor = glassTint,
+                tintAlpha = 0.18f,
+            ),
+        color = if (settingsGlass.active) Color.Transparent else MaterialTheme.colorScheme.surface,
+        // A transparent container can't derive its text colour (it would fall back to black):
+        // always use the theme's on-surface colour.
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding(),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = if (settingsGlass.active) Color.Transparent else MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -318,7 +400,9 @@ fun LawnchairSettingsOverlay(
                     navigationIcon = {
                         IconButton(
                             onClick = {
-                                if (!isTwoPane && activeDestination != null) {
+                                if (subPage.isOpen) {
+                                    subPage.close()
+                                } else if (!isTwoPane && activeDestination != null) {
                                     activeDestination = null
                                 } else {
                                     onClose()
@@ -330,15 +414,17 @@ fun LawnchairSettingsOverlay(
                     },
                     title = {
                         val headerDest = if (!isTwoPane) activeDestination else null
+                        val subTitle = subPage.title
                         AnimatedContent(
-                            targetState = headerDest,
+                            targetState = headerDest to subTitle,
                             transitionSpec = {
                                 fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith
                                     fadeOut(M3ExpressiveMotion.fastEffects())
                             },
                             label = "SettingsTopBarTitle",
-                        ) { dest ->
+                        ) { (dest, openSubTitle) ->
                             val resolvedTitle = when {
+                                openSubTitle != null -> openSubTitle
                                 dest == null -> "Launcher settings"
                                 dest == SettingsDestination.GESTURES && !isFoldableDevice -> "Gestures"
                                 else -> dest.title
@@ -348,7 +434,13 @@ fun LawnchairSettingsOverlay(
                                     text = resolvedTitle,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                if (dest == null) {
+                                if (openSubTitle != null && dest != null) {
+                                    Text(
+                                        text = dest.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else if (dest == null) {
                                     Text(
                                         text = if (isFoldableDevice) {
                                             "${settings.launcherStyle.label} • Foldable Edition"
@@ -476,6 +568,8 @@ fun LawnchairSettingsOverlay(
             }
         }
     }
+    } // MaterialTheme (glass scheme)
+    } // LocalSettingsGlass
 }
 
 @Composable
@@ -532,6 +626,7 @@ private fun SettingsDashboardList(
                 .height(52.dp),
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = settingsGlassBorder(),
         ) {
             Row(
                 modifier = Modifier
@@ -678,6 +773,35 @@ private fun SettingsDashboardList(
 
 @Composable
 private fun SettingsDetailPane(
+    destination: SettingsDestination,
+    settings: LauncherSettings,
+    allApps: List<AppInfo>,
+    screenState: FoldScreenState,
+    hingeAngleState: HingeAngleState,
+    widgetController: LauncherWidgetController,
+    isFoldableDevice: Boolean,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+    onResetLayoutOrder: () -> Unit,
+    onTryFoldAnimation: () -> Unit,
+) {
+    val subPage = LocalSettingsSubPage.current
+    if (subPage != null) {
+        SettingsSubPageHost(controller = subPage) {
+            SettingsDetailPaneContent(
+                destination, settings, allApps, screenState, hingeAngleState, widgetController,
+                isFoldableDevice, onUpdate, onResetLayoutOrder, onTryFoldAnimation,
+            )
+        }
+    } else {
+        SettingsDetailPaneContent(
+            destination, settings, allApps, screenState, hingeAngleState, widgetController,
+            isFoldableDevice, onUpdate, onResetLayoutOrder, onTryFoldAnimation,
+        )
+    }
+}
+
+@Composable
+private fun SettingsDetailPaneContent(
     destination: SettingsDestination,
     settings: LauncherSettings,
     allApps: List<AppInfo>,
@@ -886,8 +1010,12 @@ private fun ThemeDesignSettingsContent(
         }
 
         if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
-            HorizontalDivider()
-            Text("Liquid Glass options (QWEA0 + Haze 2)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            SettingsCategoryCard(
+                title = "Liquid Glass options",
+                icon = Icons.Default.Palette,
+                subMenu = true,
+                summary = "Opacity, blur, rim highlight, refraction, tilt light, glass settings screen",
+            ) {
             Text("Glass opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassOpacity,
@@ -919,14 +1047,25 @@ private fun ThemeDesignSettingsContent(
                 onCheckedChange = { checked -> onUpdate { it.copy(liquidSensorLighting = checked) } },
             )
             SwitchPreferenceRow(
+                title = "Glass settings screen",
+                subtitle = "Show these settings as Liquid Glass over your blurred wallpaper",
+                checked = settings.glassSettingsScreen,
+                onCheckedChange = { checked -> onUpdate { it.copy(glassSettingsScreen = checked) } },
+            )
+            SwitchPreferenceRow(
                 title = "Reduce transparency",
                 subtitle = "Fallback to opaque high-contrast Material 3 containers",
                 checked = settings.frostedReduceTransparency,
                 onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
             )
+            } // Liquid Glass options
         } else if (settings.launcherStyle == LauncherStyle.FROSTED_GLASS) {
-            HorizontalDivider()
-            Text("Material 3 Frosted options (Haze 2 + Window Blur)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            SettingsCategoryCard(
+                title = "Material 3 Frosted options",
+                icon = Icons.Default.Palette,
+                subMenu = true,
+                summary = "Opacity, blur, sheen, glass settings screen, wallpaper source",
+            ) {
             Text("Frost opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
             Slider(
                 value = settings.glassOpacity,
@@ -946,12 +1085,19 @@ private fun ThemeDesignSettingsContent(
                 valueRange = 0f..1.4f,
             )
             SwitchPreferenceRow(
+                title = "Glass settings screen",
+                subtitle = "Show these settings as frosted glass over your blurred wallpaper",
+                checked = settings.glassSettingsScreen,
+                onCheckedChange = { checked -> onUpdate { it.copy(glassSettingsScreen = checked) } },
+            )
+            SwitchPreferenceRow(
                 title = "Reduce transparency",
                 subtitle = "Automatically swaps frosted surfaces to opaque high-contrast Material 3 chrome",
                 checked = settings.frostedReduceTransparency,
                 onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
             )
             FrostedWallpaperSourceCard()
+            } // Material 3 Frosted options
         } else if (settings.launcherStyle == LauncherStyle.EXPRESSIVE) {
             HorizontalDivider()
             Text("Material 3 Expressive options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -1356,13 +1502,16 @@ private fun <T> OptionSelectorCard(
     onDismiss: () -> Unit,
     getLeadingIcon: (@Composable (T) -> Unit)? = null,
 ) {
+    val optionShape = RoundedCornerShape(20.dp)
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = optionShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            .clip(optionShape)
+            .settingsGlassSheen(LocalSettingsGlass.current),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -1484,7 +1633,12 @@ private fun HomeScreenSettingsContent(
             )
         }
 
-        SettingsCategoryCard(title = "Movable Icons & Widgets", icon = Icons.Default.Gesture) {
+        SettingsCategoryCard(
+            title = "Editing & Layout",
+            icon = Icons.Default.Gesture,
+            subMenu = true,
+            summary = if (settings.lockDesktop) "Layout locked" else "Movable icons, widget resizing, grid guides, lock",
+        ) {
             SwitchPreferenceRow(
                 title = "Movable icons & widgets",
                 subtitle = "Long-press & drag icons between home slots and dock, or move widgets",
@@ -1529,7 +1683,75 @@ private fun HomeScreenSettingsContent(
             }
         }
 
-        SettingsCategoryCard(title = "Home Search Bar", icon = Icons.Default.Search) {
+        SettingsCategoryCard(
+            title = "Pages & Widgets",
+            icon = Icons.Default.ViewCarousel,
+            subMenu = true,
+            summary = "Infinite scrolling, scrolling wallpaper, rounded widget corners",
+        ) {
+            SwitchPreferenceRow(
+                title = "Infinite scrolling",
+                subtitle = "Swipe past the last Home page to loop back to the first (and the other way)",
+                checked = settings.homeInfiniteScroll,
+                onCheckedChange = { checked -> onUpdate { it.copy(homeInfiniteScroll = checked) } },
+            )
+            SwitchPreferenceRow(
+                title = "Scrolling wallpaper",
+                subtitle = "The wallpaper slides along as you swipe between Home pages",
+                checked = settings.wallpaperScrolls,
+                onCheckedChange = { checked -> onUpdate { it.copy(wallpaperScrolls = checked) } },
+            )
+            if (settings.wallpaperScrolls) {
+                val parallaxSource by ParallaxWallpaper.sourceFlow.collectAsState()
+                when (parallaxSource) {
+                    ParallaxWallpaperSource.LIVE_WALLPAPER -> Text(
+                        "You're using a live wallpaper - it decides for itself whether it scrolls.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ParallaxWallpaperSource.NONE -> {
+                        Text(
+                            "Android is blocking access to your wallpaper image. Pick the same image below so the launcher can scroll it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FrostedWallpaperSourceCard()
+                    }
+                    ParallaxWallpaperSource.PICKED_IMAGE -> Text(
+                        "Scrolling your picked wallpaper image. If it doesn't match your wallpaper, change it in Theme & Icon Pack.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ParallaxWallpaperSource.SYSTEM -> Unit
+                }
+            }
+            SwitchPreferenceRow(
+                title = "Rounded widget corners",
+                subtitle = "Clip widgets on Home to rounded corners",
+                checked = settings.widgetRoundCorners,
+                onCheckedChange = { checked -> onUpdate { it.copy(widgetRoundCorners = checked) } },
+            )
+            AnimatedVisibility(visible = settings.widgetRoundCorners) {
+                Column {
+                    Text(
+                        "Widget corner radius: ${settings.widgetCornerRadiusDp.roundToInt()} dp",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Slider(
+                        value = settings.widgetCornerRadiusDp.coerceIn(4f, 32f),
+                        onValueChange = { v -> onUpdate { it.copy(widgetCornerRadiusDp = v.roundToInt().toFloat()) } },
+                        valueRange = 4f..32f,
+                    )
+                }
+            }
+        }
+
+        SettingsCategoryCard(
+            title = "Home Search Bar",
+            icon = Icons.Default.Search,
+            subMenu = true,
+            summary = "${if (settings.showSearchBar) settings.searchBarProvider.label else "Hidden"} • look, position, shape & buttons",
+        ) {
             SwitchPreferenceRow(
                 title = "Show search bar on home screen",
                 subtitle = "Enable or hide the Google / Launcher search bar pill",
@@ -1654,6 +1876,42 @@ private fun HomeScreenSettingsContent(
                         onSelect = { provider -> onUpdate { it.copy(searchBarProvider = provider) } },
                         onDismiss = { activeSubMenu = null },
                     )
+                }
+                if (settings.searchBarProvider == SearchBarProvider.PIXEL_SEARCH) {
+                    val ctx = LocalContext.current
+                    // Re-check when settings come back to the foreground (e.g. after installing from Play).
+                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    var pixelInstalled by remember { mutableStateOf(isPixelSearchInstalled(ctx)) }
+                    DisposableEffect(lifecycleOwner) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                pixelInstalled = isPixelSearchInstalled(ctx)
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
+                    if (!pixelInstalled) {
+                        Text(
+                            "Pixel Search isn't installed. Tapping the search bar will open the Play Store until it is.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilledTonalButton(
+                            onClick = { openPixelSearchStorePage(ctx) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Download Pixel Search")
+                        }
+                    } else {
+                        Text(
+                            "Pixel Search is installed ✓",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
 
                 SubMenuOptionRow(
@@ -1788,7 +2046,12 @@ private fun HomeScreenSettingsContent(
             )
         }
 
-        SettingsCategoryCard(title = "Animations & Wallpaper", icon = Icons.Default.Palette) {
+        SettingsCategoryCard(
+            title = "Animations & Wallpaper",
+            icon = Icons.Default.Palette,
+            subMenu = true,
+            summary = "Page swipe, app opening, wallpaper depth & shadow",
+        ) {
             SubMenuOptionRow(
                 title = "Page swipe animation",
                 subtitle = "Transition motion when scrolling multi-page home screens",
@@ -1898,7 +2161,12 @@ private fun HomeScreenSettingsContent(
             }
         }
 
-        SettingsCategoryCard(title = "Home Long-Press Popup Menu", icon = Icons.Default.Info) {
+        SettingsCategoryCard(
+            title = "Home Long-Press Popup Menu",
+            icon = Icons.Default.Info,
+            subMenu = true,
+            summary = "Menu items & opening animation",
+        ) {
             SwitchPreferenceRow(
                 title = "Wallpaper & style",
                 subtitle = "Quick shortcut to change system wallpaper",
@@ -2107,6 +2375,26 @@ private fun DockSettingsContent(
             checked = settings.showDock,
             onCheckedChange = { checked -> onUpdate { it.copy(showDock = checked) } },
         )
+        Text(
+            "Dock icon size: ${(settings.dockIconScale * 100).roundToInt()}%",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Slider(
+            value = settings.dockIconScale,
+            onValueChange = { v -> onUpdate { it.copy(dockIconScale = (v * 20f).roundToInt() / 20f) } },
+            valueRange = 0.8f..1.3f,
+            steps = 9,
+        )
+        SettingsCategoryCard(
+            title = "Dock Background",
+            icon = Icons.Default.Palette,
+            subMenu = true,
+            summary = if (settings.showDockBackground || settings.dockSurfaceStyle != SurfaceStyleOption.MATCH_THEME) {
+                "${settings.dockSurfaceStyle.label} • color & opacity"
+            } else {
+                "No background panel"
+            },
+        ) {
         SwitchPreferenceRow(
             title = "Dock background panel",
             subtitle = "Show a styled backdrop behind dock icons",
@@ -2157,6 +2445,7 @@ private fun DockSettingsContent(
                 onUpdate { it.copy(dockBackgroundAlpha = value) }
             },
         )
+        } // Dock Background
         HorizontalDivider()
         Column {
             Text(
@@ -2207,6 +2496,22 @@ private fun AppDrawerSettingsContent(
         )
         HorizontalDivider()
         SwitchPreferenceRow(
+            title = "Use app drawer",
+            subtitle = if (settings.appDrawerEnabled) {
+                "Turn off to put every app on Home pages instead (no drawer). Search still works."
+            } else {
+                "Off: all apps live on Home pages; new apps are added to the last page. Turning it back on restores your previous Home layout."
+            },
+            checked = settings.appDrawerEnabled,
+            onCheckedChange = { checked -> onUpdate { it.copy(appDrawerEnabled = checked) } },
+        )
+        SettingsCategoryCard(
+            title = "Scrolling & Search",
+            icon = Icons.Default.Search,
+            subMenu = true,
+            summary = "Suggestions, A–Z scroller, scroll bar, remember position, search bar position",
+        ) {
+        SwitchPreferenceRow(
             title = "App suggestions",
             subtitle = "Show recent and suggested apps at the top of the drawer",
             checked = settings.drawerShowSuggestions,
@@ -2219,10 +2524,43 @@ private fun AppDrawerSettingsContent(
             onCheckedChange = { checked -> onUpdate { it.copy(drawerShowFastScroller = checked) } },
         )
         SwitchPreferenceRow(
+            title = "Scroll bar",
+            subtitle = if (settings.drawerShowFastScroller) {
+                "Thin draggable scroll bar on the right edge (shown when the A–Z scroller is off)"
+            } else {
+                "Thin draggable scroll bar on the right edge of the app list"
+            },
+            checked = settings.drawerShowScrollBar,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerShowScrollBar = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Remember scroll position",
+            subtitle = "Reopen the drawer where you left it instead of at the top",
+            checked = settings.drawerRememberScroll,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerRememberScroll = checked) } },
+        )
+        SwitchPreferenceRow(
             title = "Search bar at bottom",
             subtitle = "Place drawer search field within thumb reach",
             checked = settings.drawerSearchAtBottom,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerSearchAtBottom = checked) } },
+        )
+        } // Scrolling & Search
+        SettingsCategoryCard(
+            title = "Icons, Grid & Animation",
+            icon = Icons.Default.Apps,
+            subMenu = true,
+            summary = "Icon size ${(settings.drawerIconScale * 100).roundToInt()}% • ${settings.drawerTransitionAnimation.label}",
+        ) {
+        Text(
+            "Drawer icon size: ${(settings.drawerIconScale * 100).roundToInt()}%",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Slider(
+            value = settings.drawerIconScale,
+            onValueChange = { v -> onUpdate { it.copy(drawerIconScale = (v * 20f).roundToInt() / 20f) } },
+            valueRange = 0.8f..1.3f,
+            steps = 9,
         )
         var showDrawerAnimPicker by remember { mutableStateOf(false) }
         SubMenuOptionRow(
@@ -2272,6 +2610,7 @@ private fun AppDrawerSettingsContent(
                 }
             }
         }
+        } // Icons, Grid & Animation
 
         HorizontalDivider()
         Text(
@@ -2495,19 +2834,22 @@ private fun AppPickerDropdown(
                 )
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.height(340.dp),
-        ) {
-            allApps.forEach { app ->
-                DropdownMenuItem(
-                    text = { Text(app.label) },
-                    onClick = {
-                        expanded = false
-                        onSelect(app.packageName)
-                    },
-                )
+        // Popup floats above the glass page with no blur of its own: keep it solid.
+        MaterialTheme(colorScheme = LocalSettingsGlass.current.opaqueScheme ?: MaterialTheme.colorScheme) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.height(340.dp),
+            ) {
+                allApps.forEach { app ->
+                    DropdownMenuItem(
+                        text = { Text(app.label) },
+                        onClick = {
+                            expanded = false
+                            onSelect(app.packageName)
+                        },
+                    )
+                }
             }
         }
     }
@@ -2530,12 +2872,15 @@ internal fun SwitchPreferenceRow(
         label = "SwitchPrefBg",
     )
     val shape = RoundedCornerShape(20.dp)
+    val glass = LocalSettingsGlass.current
     Surface(
         shape = shape,
         color = bg,
+        border = settingsGlassBorder(glass),
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
+            .settingsGlassSheen(glass)
             .clickable { onCheckedChange(!checked) },
     ) {
         Row(
@@ -3428,6 +3773,12 @@ private fun TaskbarSettingsContent(
             )
         }
 
+        SettingsCategoryCard(
+            title = "Taskbar Options",
+            icon = Icons.Default.ViewCarousel,
+            subMenu = true,
+            summary = "${settings.taskbarDisplayMode.label} • screens, dock apps, app drawer, auto-hide, animations",
+        ) {
         Text(
             text = "Display Mode",
             style = MaterialTheme.typography.titleMedium,
@@ -3690,6 +4041,7 @@ private fun TaskbarSettingsContent(
                 }
             }
         }
+        } // Taskbar Options
 
         Spacer(modifier = Modifier.height(20.dp))
     }
@@ -3771,13 +4123,26 @@ private fun SettingsCategoryCard(
     eyebrow: String? = null,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
+    // Sections with more than 3 options: show one row that opens the section as its own page.
+    subMenu: Boolean = false,
+    summary: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (subMenu && title != null) {
+        SettingsSubMenuEntry(title = title, summary = summary, icon = icon, content = content, modifier = modifier)
+        return
+    }
+    val glass = LocalSettingsGlass.current
+    val cardShape = RoundedCornerShape(22.dp)
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier.fillMaxWidth(),
+        border = settingsGlassBorder(glass)
+            ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .settingsGlassSheen(glass),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

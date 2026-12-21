@@ -1017,6 +1017,7 @@ fun HostedWidgetCard(
     widgetFrostAlpha: Float = 0.36f,
     widgetFrostSheen: Float = 0.90f,
     widgetLiquidRefraction: Float = 0.72f,
+    widgetRoundCorners: Boolean = false,
     onConfigureWidget: (Int) -> Unit = {},
     onStartResize: () -> Unit = {},
     onFinishResize: () -> Unit = {},
@@ -1323,6 +1324,14 @@ fun HostedWidgetCard(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            // Rounded widget corners: clip the live widget itself (not just the card behind it)
+                            .then(
+                                if (widgetRoundCorners) {
+                                    Modifier.clip(RoundedCornerShape(widgetCornerRadiusDp.coerceIn(4f, 32f).dp))
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .onGloballyPositioned { coords ->
                                 // Unclipped rect (pager swipes clip boundsInRoot) in root pixels
                                 val topLeft = coords.positionInRoot()

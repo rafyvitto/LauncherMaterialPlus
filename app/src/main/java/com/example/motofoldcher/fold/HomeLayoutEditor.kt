@@ -847,6 +847,22 @@ class HomeDragState {
      */
     val widgetScrollHitTests = mutableMapOf<Any, (Offset) -> Boolean>()
 
+    /**
+     * Icons a full Home page fits, measured by the page grids (per column count), so "Home screen
+     * only" mode can fill pages without overflowing. Not state: only read when placing apps.
+     */
+    private val measuredPageCapacity = mutableMapOf<Long, Int>()
+
+    fun reportPageCapacity(columns: Int, pageIndex: Int, capacity: Int) {
+        measuredPageCapacity[columns.toLong() * 100_000L + pageIndex] = capacity
+    }
+
+    /** Largest measured page capacity for [columns] (a page without widgets), or null if unknown. */
+    fun homeCapacityFor(columns: Int): Int? = measuredPageCapacity
+        .filterKeys { it / 100_000L == columns.toLong() }
+        .values
+        .maxOrNull()
+
     /** Whether a touch at [posInRoot] starts on scrollable widget content (lists, scroll views, stacks). */
     fun isPointOverScrollableWidget(posInRoot: Offset): Boolean =
         widgetScrollHitTests.values.any { test -> runCatching { test(posInRoot) }.getOrDefault(false) }

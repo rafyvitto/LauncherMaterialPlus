@@ -664,13 +664,17 @@ fun ExpressiveSegmentedRow(
         bottomEnd = bottomCorner,
     )
 
+    // Glass launcher settings: cheap edge + sheen on the translucent row (no per-row blur).
+    val settingsGlass = LocalSettingsGlass.current
     Surface(
         shape = shape,
         color = bg,
         contentColor = fg,
+        border = if (selected) null else settingsGlassBorder(settingsGlass),
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
+            .then(if (selected) Modifier else Modifier.settingsGlassSheen(settingsGlass))
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
