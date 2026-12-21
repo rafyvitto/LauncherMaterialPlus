@@ -84,11 +84,11 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
   <tr>
     <td align="center">
       <img src="docs/screenshots/05-theme-design-system.jpg" width="240" alt="Theme &amp; Design Systems" /><br />
-      <sub><b>Theme &amp; Design Systems</b><br />4 global styles, M3E sliders &amp; switches</sub>
+      <sub><b>Theme &amp; Design Systems</b><br />4 design systems, color mode &amp; dynamic colors</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/06-home-search-bar-settings.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
-      <sub><b>Home &amp; Search Bar</b><br />Movable items, resize toggles &amp; live QSB preview</sub>
+      <sub><b>Home &amp; Search Bar</b><br />Sub-menus for editing, pages &amp; widgets, search bar &amp; animations</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/07-foldable-screen-settings.jpg" width="240" alt="Foldable Screen Settings" /><br />
@@ -112,7 +112,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
   <tr>
     <td align="center">
       <img src="docs/screenshots/11-backup-restore.jpg" width="240" alt="Backup &amp; Restore" /><br />
-      <sub><b>Backup &amp; Restore</b><br />Live snapshot &amp; selective .lawnchair restore</sub>
+      <sub><b>Backup &amp; Restore</b><br />Live snapshot &amp; selective .lawnchair backup and restore</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/12-about-credits.jpg" width="240" alt="About &amp; Credits" /><br />
