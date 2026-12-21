@@ -2,6 +2,24 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.13] - 2026-12-21
+
+### New Features
+- **Categorized app drawer**: new **App drawer → Categorize apps by type** option. Filter chips at the top of the drawer show only the apps of one type: Games, Social & Communication, Entertainment, Photos & Camera, News & Reading, Maps & Travel, Productivity, Shopping & Finance, Utilities & Tools and Other. Apps are sorted by the category they declare, with a package-name fallback for apps that declare none. Search always covers every app.
+- **Pinned, themed category chips**: the chips stay on top while the apps scroll or page underneath, span both pages on the inner screen, and follow the design system like the drawer search bar (Liquid Glass, Material 3 Frosted, Expressive, Material You Lite). The selected chip is a solid accent pill.
+- **Dock padding**: side padding (0–48 dp) and vertical padding (0–16 dp) sliders in Dock settings.
+- **Home search bar padding**: side padding (0–48 dp) and vertical padding (0–24 dp) sliders in Home Search Bar settings, right under the live preview.
+
+### Improvements
+- **Expanded drawer columns** moved from App drawer to **Foldable screen** settings, next to the two pages drawer rows. The App drawer sub-menu is now called **Icons & Animation**.
+
+### Bug Fixes
+- Fixed the category chips being drawn inside the left page of the inner screen drawer, which pushed only that page down and squeezed the chips into half the width.
+- Fixed the last row of the inner screen two-pages drawer being cut off by the page dots: icons now shrink just enough for the chosen rows to fit.
+
+### Tests
+- Added `AppCategoryTest` (123 unit tests in total).
+
 ## [v1.6.12] - 2026-12-20
 
 ### New Features

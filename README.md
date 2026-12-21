@@ -6,7 +6,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.6.12`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.6.12.apk`](releases/MotoFoldcher-v1.6.12.apk).
+- **Latest Release (`v1.6.13`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/MotoFoldCher/releases) page or directly from [`releases/MotoFoldcher-v1.6.13.apk`](releases/MotoFoldcher-v1.6.13.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
