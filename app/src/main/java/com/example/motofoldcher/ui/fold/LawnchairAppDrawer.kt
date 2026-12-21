@@ -1,7 +1,14 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Spring
+import androidx.compose.ui.graphics.Shape
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -635,12 +642,28 @@ fun LawnchairAppDrawer(
     val showCategoryChips = settings.drawerCategorized && query.isBlank() && availableCategories.size > 1
     val showSuggestionsRow = settings.drawerShowSuggestions && query.isBlank() && activeCategory == null &&
         suggestionApps.isNotEmpty()
-    val showHeader = showCategoryChips || showSuggestionsRow
+    // Chips are pinned in the header strip (under the search pill), so the app list reserves their height.
+    val chipsBarDp = if (showCategoryChips) 52.dp else 0.dp
     val categoryChipsBlock: @Composable () -> Unit = {
+        // Chips follow the drawer's look (the Design System when the drawer is "Match theme"),
+        // exactly like the search pill: glass / frosted chips blur the app grid scrolling underneath.
         DrawerCategoryChips(
             categories = availableCategories,
             selected = activeCategory,
-            contentColor = sheetContentColor,
+            shape = searchPillShape,
+            containerColor = if (searchPillBg == Color.Transparent) Color.Transparent else searchPillBg.copy(alpha = searchPillBg.alpha.coerceAtMost(0.92f)),
+            labelColor = searchTextTint,
+            border = searchPillBorder,
+            selectedContainerColor = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primary,
+            selectedLabelColor = if (spec.accentChrome) accent.onThumb else MaterialTheme.colorScheme.onPrimary,
+            shadow = spec.shadows && !searchPillLiquid && !searchPillFrost,
+            hazeState = drawerGridHazeState,
+            liquid = searchPillLiquid,
+            frost = searchPillFrost,
+            dark = isDarkDrawerSurface,
+            blurStrength = settings.glassBlurStrength,
+            refractionStrength = settings.liquidRefractionStrength,
+            highlightStrength = settings.glassHighlightStrength,
             onSelect = { cat ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 selectedCategory = cat
@@ -685,13 +708,6 @@ fun LawnchairAppDrawer(
             )
         }
     }
-    val headerBlock: @Composable () -> Unit = {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            if (showCategoryChips) categoryChipsBlock()
-            if (showSuggestionsRow) suggestionsBlock()
-        }
-    }
-    val headerHeightEstimateDp = (if (showSuggestionsRow) 120f else 0f) + (if (showCategoryChips) 52f else 0f)
 
     val topSheetPaddingDp = when (settings.drawerTransitionAnimation) {
         DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM, DrawerTransitionAnimation.ONE_UI_SLIDE -> 48.dp
@@ -824,7 +840,8 @@ fun LawnchairAppDrawer(
                                 // The keyboard height is reserved exactly once: the page dots already sit above
                                 // the bottom search pill + keyboard, so the panes must not add it again, and a
                                 // top search pill never needs keyboard room at the top.
-                                val pagePaneTopClearanceDp = if (!isSearchAtBottom) 96.dp else 52.dp
+                                // Category chips are pinned in the header strip across the whole spread.
+                                val pagePaneTopClearanceDp = (if (!isSearchAtBottom) 96.dp else 52.dp) + chipsBarDp
                                 val pagePaneBottomClearanceDp = when {
                                     !imeUp -> if (isSearchAtBottom) 98.dp else 28.dp
                                     isSearchAtBottom && pairCount > 1 -> 16.dp
@@ -833,11 +850,17 @@ fun LawnchairAppDrawer(
                                 }
                                 // While searching, shrink icons only as much as needed for all 3 rows to fit.
                                 val availableGridDp = (maxHeight - pagePaneTopClearanceDp - pagePaneBottomClearanceDp).value -
-                                    if (spreadIdx == 0) headerHeightEstimateDp else 0f
+                                    if (spreadIdx == 0 && showSuggestionsRow) 120f else 0f
                                 val targetPaneIconSize = if (imeUp) {
                                     DrawerPagesMath.fitIconSizeDp(effectiveIconSize, rowsPerPane, availableGridDp)
                                 } else {
-                                    effectiveIconSize
+                                    // The panes don't scroll, so every row must fit above the page dots. With the
+                                    // pinned category chips taking space at the top, the last row used to be cut
+                                    // off: shrink icons just enough for the chosen rows to fit (never enlarge).
+                                    // Below the last row only a small gap is needed (the bottom padding is free).
+                                    val restingAvailableDp = (maxHeight - pagePaneTopClearanceDp - 8.dp).value -
+                                        if (spreadIdx == 0 && showSuggestionsRow) 120f else 0f
+                                    DrawerPagesMath.fitIconSizeDp(effectiveIconSize, rowsPerPane, restingAvailableDp)
                                 }
                                 val paneIconSize by animateFloatAsState(
                                     targetValue = targetPaneIconSize,
@@ -857,7 +880,7 @@ fun LawnchairAppDrawer(
                                     userScrollEnabled = imeUp,
                                     animateReflow = true,
                                     contentPadding = PaddingValues(top = pagePaneTopClearanceDp, bottom = pagePaneBottomClearanceDp),
-                                    headerContent = if (spreadIdx == 0 && showHeader) headerBlock else null,
+                                    headerContent = if (spreadIdx == 0 && showSuggestionsRow) suggestionsBlock else null,
                                     onAppClick = onAppClick,
                                     onOpenMenu = { pkg ->
                                         keyboard?.hide()
@@ -941,8 +964,8 @@ fun LawnchairAppDrawer(
                                 menuPkg = menuPkg,
                                 gridState = gridState,
                                 haptics = haptics,
-                                contentPadding = PaddingValues(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
-                                headerContent = if (showHeader) headerBlock else null,
+                                contentPadding = PaddingValues(top = topOverlayClearanceDp + chipsBarDp, bottom = bottomOverlayClearanceDp),
+                                headerContent = if (showSuggestionsRow) suggestionsBlock else null,
                                 onAppClick = onAppClick,
                                 onOpenMenu = { pkg ->
                                     keyboard?.hide()
@@ -966,11 +989,11 @@ fun LawnchairAppDrawer(
                                         activeLetter = letter
                                         val target = letterIndexMap[letter] ?: return@AlphabetFastScroller
                                         scope.launch {
-                                            gridState.scrollToItem(target + if (showHeader) 1 else 0)
+                                            gridState.scrollToItem(target + if (showSuggestionsRow) 1 else 0)
                                         }
                                     },
                                     onRelease = { activeLetter = null },
-                                    modifier = Modifier.padding(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
+                                    modifier = Modifier.padding(top = topOverlayClearanceDp + chipsBarDp, bottom = bottomOverlayClearanceDp),
                                 )
                             } else if (settings.drawerShowScrollBar) {
                                 DrawerScrollBar(
@@ -979,7 +1002,7 @@ fun LawnchairAppDrawer(
                                     trackColor = sheetContentColor.copy(alpha = 0.12f),
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .padding(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
+                                        .padding(top = topOverlayClearanceDp + chipsBarDp, bottom = bottomOverlayClearanceDp),
                                 )
                             }
                         }
@@ -1035,6 +1058,16 @@ fun LawnchairAppDrawer(
                     } else {
                         Spacer(modifier = Modifier.height(8.dp))
                     }
+                    // Pinned category chips: stay on top while the apps scroll underneath.
+                    AnimatedVisibility(
+                        visible = showCategoryChips,
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(top = if (isSearchAtBottom) 0.dp else 6.dp)) {
+                            categoryChipsBlock()
+                        }
+                    }
                 }
 
                 if (isSearchAtBottom) {
@@ -1087,7 +1120,20 @@ internal object DrawerScrollBarMath {
 private fun DrawerCategoryChips(
     categories: List<AppCategory>,
     selected: AppCategory?,
-    contentColor: Color,
+    shape: Shape,
+    containerColor: Color,
+    labelColor: Color,
+    border: BorderStroke?,
+    selectedContainerColor: Color,
+    selectedLabelColor: Color,
+    shadow: Boolean,
+    hazeState: HazeState,
+    liquid: Boolean,
+    frost: Boolean,
+    dark: Boolean,
+    blurStrength: Float,
+    refractionStrength: Float,
+    highlightStrength: Float,
     onSelect: (AppCategory?) -> Unit,
 ) {
     Row(
@@ -1100,29 +1146,64 @@ private fun DrawerCategoryChips(
     ) {
         (listOf<AppCategory?>(null) + categories).forEach { cat ->
             val isSelected = cat == selected
-            androidx.compose.material3.FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(cat) },
-                label = {
+            // Unselected chips use the same surface as the drawer search pill (live glass / frost / tonal /
+            // outlined Lite); the selected chip is a solid accent pill so it always reads clearly.
+            val glassChip = !isSelected && (liquid || frost)
+            Surface(
+                shape = shape,
+                color = if (isSelected) selectedContainerColor else containerColor,
+                contentColor = if (isSelected) selectedLabelColor else labelColor,
+                border = if (isSelected) null else border,
+                shadowElevation = if (shadow || isSelected) 1.dp else 0.dp,
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(shape)
+                    .material3FrostedBackdrop(
+                        hazeState = hazeState,
+                        enabled = glassChip && frost && !liquid,
+                        blurStrength = (blurStrength * 0.85f).coerceIn(0.2f, 0.95f),
+                        tintColor = if (dark) Color(0xFF1E222A) else Color.White,
+                        tintAlpha = 0.22f,
+                        noiseFactor = 0.05f,
+                    )
+                    .liquidGlassHazeBackdrop(
+                        hazeState = hazeState,
+                        shape = shape,
+                        enabled = glassChip && liquid,
+                        blurStrength = blurStrength,
+                        refractionStrength = refractionStrength,
+                        specularStrength = highlightStrength,
+                        containerColor = if (dark) Color(0xFF1E222A) else Color.White,
+                        tintAlpha = 0.16f,
+                    )
+                    .frostedAcrylicBevel(
+                        shape = shape,
+                        enabled = glassChip && frost && !liquid,
+                        dark = dark,
+                        sheenStrength = highlightStrength,
+                    )
+                    .liquidGlassLensRim(
+                        shape = shape,
+                        enabled = glassChip && liquid,
+                        dark = dark,
+                        specStrength = highlightStrength,
+                        dispersion = refractionStrength,
+                        rimAlpha = 0.30f,
+                    )
+                    .clickable { onSelect(cat) },
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
                         text = cat?.label ?: "All",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                     )
-                },
-                shape = CircleShape,
-                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                    containerColor = contentColor.copy(alpha = 0.08f),
-                    labelColor = contentColor.copy(alpha = 0.86f),
-                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = isSelected,
-                    borderColor = contentColor.copy(alpha = 0.22f),
-                    selectedBorderColor = Color.Transparent,
-                ),
-            )
+                }
+            }
         }
     }
 }
