@@ -486,6 +486,11 @@ fun LawnchairQsbBar(
 
     // Match sleek pill width & height with the Dock on both outer cover and unfolded inner screens
     val barModifier = modifier
+        // Home Search Bar -> Padding: user-chosen space to the screen edges and above/below the bar.
+        .padding(
+            horizontal = settings.searchBarSidePaddingDp.coerceIn(0f, 48f).dp,
+            vertical = settings.searchBarVerticalPaddingDp.coerceIn(0f, 24f).dp,
+        )
         .then(
             if (isUnfoldedFullWidth) {
                 Modifier.widthIn(max = 500.dp).fillMaxWidth()
@@ -3340,6 +3345,10 @@ fun LawnchairDock(
         if (spec.accentChrome) accent.onPanel else MaterialTheme.colorScheme.onSurface
     }
 
+    // Dock settings -> Padding: extra space above/below the icons and to the screen edges.
+    val dockExtraVertical = settings.dockVerticalPaddingDp.coerceIn(0f, 16f).dp
+    val dockSidePadding = settings.dockSidePaddingDp.coerceIn(0f, 48f).dp
+
     val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier
@@ -3347,12 +3356,12 @@ fun LawnchairDock(
                 .then(
                     if (isCompactCover) {
                         Modifier
-                            .height(56.dp)
-                            .padding(vertical = 2.dp, horizontal = 10.dp)
+                            .height(56.dp + dockExtraVertical * 2)
+                            .padding(vertical = 2.dp + dockExtraVertical, horizontal = 10.dp)
                     } else {
                         Modifier
-                            .height(60.dp)
-                            .padding(vertical = 3.dp, horizontal = 14.dp)
+                            .height(60.dp + dockExtraVertical * 2)
+                            .padding(vertical = 3.dp + dockExtraVertical, horizontal = 14.dp)
                     },
                 ),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -3364,11 +3373,11 @@ fun LawnchairDock(
             val dockScale = settings.dockIconScale.coerceIn(0.8f, 1.3f)
             val dockIconSizeDp = if (isCompactCover) {
                 (settings.iconSizeDp.coerceAtMost(40f) * dockScale)
-                    .coerceAtMost(((screenState.screenWidthDp - 76f) / totalSlots) - 8f)
+                    .coerceAtMost(((screenState.screenWidthDp - 76f - dockSidePadding.value * 2f) / totalSlots) - 8f)
                     .coerceAtLeast(28f)
             } else {
                 (settings.iconSizeDp.coerceAtMost(43f) * dockScale)
-                    .coerceAtMost(((500f - 40f) / totalSlots) - 10f)
+                    .coerceAtMost(((500f - 40f - dockSidePadding.value * 2f) / totalSlots) - 10f)
                     .coerceAtLeast(30f)
             }
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
@@ -3508,6 +3517,7 @@ fun LawnchairDock(
     ) {
         Box(
             modifier = dockModifier
+                .padding(horizontal = dockSidePadding)
                 .then(
                     if (isCompactCover) {
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp)

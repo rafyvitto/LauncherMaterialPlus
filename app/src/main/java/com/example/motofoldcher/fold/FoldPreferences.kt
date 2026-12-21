@@ -641,6 +641,11 @@ object PrefKeys {
     val DRAWER_SCROLL_BAR = booleanPreferencesKey("lc_drawer_scroll_bar")
     val DRAWER_ICON_SCALE = floatPreferencesKey("lc_drawer_icon_scale")
     val DOCK_ICON_SCALE = floatPreferencesKey("lc_dock_icon_scale")
+    val DOCK_SIDE_PADDING = floatPreferencesKey("lc_dock_side_padding")
+    val DOCK_VERTICAL_PADDING = floatPreferencesKey("lc_dock_vertical_padding")
+    val QSB_SIDE_PADDING = floatPreferencesKey("lc_qsb_side_padding")
+    val QSB_VERTICAL_PADDING = floatPreferencesKey("lc_qsb_vertical_padding")
+    val DRAWER_CATEGORIZED = booleanPreferencesKey("lc_drawer_categorized")
     val HOME_INFINITE_SCROLL = booleanPreferencesKey("lc_home_infinite_scroll")
     val APP_DRAWER_ENABLED = booleanPreferencesKey("lc_app_drawer_enabled")
     val HOME_ONLY_BACKUP = stringPreferencesKey("lc_home_only_backup")
@@ -934,6 +939,16 @@ data class LauncherSettings(
     val drawerIconScale: Float = 1f,
     /** Dock icon size relative to the global icon size (0.8x - 1.3x). */
     val dockIconScale: Float = 1f,
+    /** Extra space (dp) between the dock and the screen edges, on each side. */
+    val dockSidePaddingDp: Float = 0f,
+    /** Extra space (dp) above and below the dock icons inside the dock. */
+    val dockVerticalPaddingDp: Float = 0f,
+    /** Extra space (dp) between the Home search bar and the screen edges, on each side. */
+    val searchBarSidePaddingDp: Float = 0f,
+    /** Extra space (dp) above and below the Home search bar. */
+    val searchBarVerticalPaddingDp: Float = 0f,
+    /** Group the app drawer by app type (Games, Productivity, ...) with filter chips. */
+    val drawerCategorized: Boolean = false,
     /** Swiping past the last Home page wraps to the first (and back). */
     val homeInfiniteScroll: Boolean = false,
     /** false = Home screen only: every app lives on Home pages and there is no app drawer. */
@@ -1375,6 +1390,11 @@ private fun parseLauncherSettings(
         drawerShowScrollBar = prefs[PrefKeys.DRAWER_SCROLL_BAR] ?: false,
         drawerIconScale = (prefs[PrefKeys.DRAWER_ICON_SCALE] ?: 1f).coerceIn(0.8f, 1.3f),
         dockIconScale = (prefs[PrefKeys.DOCK_ICON_SCALE] ?: 1f).coerceIn(0.8f, 1.3f),
+        dockSidePaddingDp = (prefs[PrefKeys.DOCK_SIDE_PADDING] ?: 0f).coerceIn(0f, 48f),
+        dockVerticalPaddingDp = (prefs[PrefKeys.DOCK_VERTICAL_PADDING] ?: 0f).coerceIn(0f, 16f),
+        searchBarSidePaddingDp = (prefs[PrefKeys.QSB_SIDE_PADDING] ?: 0f).coerceIn(0f, 48f),
+        searchBarVerticalPaddingDp = (prefs[PrefKeys.QSB_VERTICAL_PADDING] ?: 0f).coerceIn(0f, 24f),
+        drawerCategorized = prefs[PrefKeys.DRAWER_CATEGORIZED] ?: false,
         homeInfiniteScroll = prefs[PrefKeys.HOME_INFINITE_SCROLL] ?: false,
         appDrawerEnabled = prefs[PrefKeys.APP_DRAWER_ENABLED] ?: true,
         homeOnlyBackup = prefs[PrefKeys.HOME_ONLY_BACKUP] ?: "",
@@ -1513,6 +1533,11 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.DRAWER_SCROLL_BAR] = updated.drawerShowScrollBar
         prefs[PrefKeys.DRAWER_ICON_SCALE] = updated.drawerIconScale
         prefs[PrefKeys.DOCK_ICON_SCALE] = updated.dockIconScale
+        prefs[PrefKeys.DOCK_SIDE_PADDING] = updated.dockSidePaddingDp
+        prefs[PrefKeys.DOCK_VERTICAL_PADDING] = updated.dockVerticalPaddingDp
+        prefs[PrefKeys.QSB_SIDE_PADDING] = updated.searchBarSidePaddingDp
+        prefs[PrefKeys.QSB_VERTICAL_PADDING] = updated.searchBarVerticalPaddingDp
+        prefs[PrefKeys.DRAWER_CATEGORIZED] = updated.drawerCategorized
         prefs[PrefKeys.HOME_INFINITE_SCROLL] = updated.homeInfiniteScroll
         prefs[PrefKeys.APP_DRAWER_ENABLED] = updated.appDrawerEnabled
         prefs[PrefKeys.HOME_ONLY_BACKUP] = updated.homeOnlyBackup

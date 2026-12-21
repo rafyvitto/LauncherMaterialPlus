@@ -209,6 +209,11 @@ object LauncherBackupManager {
         put("drawerShowScrollBar", settings.drawerShowScrollBar)
         put("drawerIconScale", settings.drawerIconScale.toDouble())
         put("dockIconScale", settings.dockIconScale.toDouble())
+        put("dockSidePaddingDp", settings.dockSidePaddingDp.toDouble())
+        put("dockVerticalPaddingDp", settings.dockVerticalPaddingDp.toDouble())
+        put("searchBarSidePaddingDp", settings.searchBarSidePaddingDp.toDouble())
+        put("searchBarVerticalPaddingDp", settings.searchBarVerticalPaddingDp.toDouble())
+        put("drawerCategorized", settings.drawerCategorized)
         put("homeInfiniteScroll", settings.homeInfiniteScroll)
         put("appDrawerEnabled", settings.appDrawerEnabled)
         put("wallpaperScrolls", settings.wallpaperScrolls)
@@ -302,6 +307,11 @@ object LauncherBackupManager {
         drawerShowScrollBar = json.optBoolean("drawerShowScrollBar", base.drawerShowScrollBar),
         drawerIconScale = json.optDouble("drawerIconScale", base.drawerIconScale.toDouble()).toFloat().coerceIn(0.8f, 1.3f),
         dockIconScale = json.optDouble("dockIconScale", base.dockIconScale.toDouble()).toFloat().coerceIn(0.8f, 1.3f),
+        dockSidePaddingDp = json.optDouble("dockSidePaddingDp", base.dockSidePaddingDp.toDouble()).toFloat().coerceIn(0f, 48f),
+        dockVerticalPaddingDp = json.optDouble("dockVerticalPaddingDp", base.dockVerticalPaddingDp.toDouble()).toFloat().coerceIn(0f, 16f),
+        searchBarSidePaddingDp = json.optDouble("searchBarSidePaddingDp", base.searchBarSidePaddingDp.toDouble()).toFloat().coerceIn(0f, 48f),
+        searchBarVerticalPaddingDp = json.optDouble("searchBarVerticalPaddingDp", base.searchBarVerticalPaddingDp.toDouble()).toFloat().coerceIn(0f, 24f),
+        drawerCategorized = json.optBoolean("drawerCategorized", base.drawerCategorized),
         homeInfiniteScroll = json.optBoolean("homeInfiniteScroll", base.homeInfiniteScroll),
         appDrawerEnabled = json.optBoolean("appDrawerEnabled", base.appDrawerEnabled),
         wallpaperScrolls = json.optBoolean("wallpaperScrolls", base.wallpaperScrolls),

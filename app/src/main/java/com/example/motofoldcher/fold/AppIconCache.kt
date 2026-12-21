@@ -46,6 +46,8 @@ data class AppInfo(
     val label: String,
     val packageName: String,
     val activityName: String = "",
+    /** App type for the categorized drawer (classified once at load time, off the main thread). */
+    val category: AppCategory = AppCategory.OTHER,
 )
 
 @Immutable
@@ -178,6 +180,7 @@ object AppIconCache {
                     label = info.label?.toString().orEmpty().ifBlank { pkg },
                     packageName = pkg,
                     activityName = act,
+                    category = AppCategory.of(info.applicationInfo, pkg),
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -201,6 +204,7 @@ object AppIconCache {
                     label = info.loadLabel(pm).toString(),
                     packageName = pkg,
                     activityName = act,
+                    category = AppCategory.of(info.activityInfo.applicationInfo, pkg),
                 )
             }
             .sortedBy { it.label.lowercase() }

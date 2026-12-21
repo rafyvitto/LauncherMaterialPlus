@@ -123,6 +123,30 @@ fun FoldableSettingsSheet(
             onSelect = { selected -> onUpdate { it.copy(drawerLayout = selected) } },
         )
 
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Expanded drawer columns: ${settings.drawerExpandedColumns}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "App columns in the unfolded Expanded drawer and the taskbar app drawer",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+                value = settings.drawerExpandedColumns.toFloat(),
+                onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt().coerceIn(5, 8)) } },
+                valueRange = 5f..8f,
+                steps = 2,
+            )
+        }
+
         if (settings.drawerLayout == FoldDrawerLayout.PAGES) {
             Column(
                 modifier = Modifier

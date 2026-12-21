@@ -104,6 +104,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import com.rafyvitto.MotoFoldcher.fold.AppCategory
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.DrawerPagesMath
@@ -177,9 +179,22 @@ fun LawnchairAppDrawer(
     val visibleApps = remember(apps, settings.hiddenPackages) {
         apps.filterNot { settings.hiddenPackages.contains(it.packageName) }
     }
-    val filteredApps = remember(visibleApps, query) {
-        if (query.isBlank()) visibleApps
-        else visibleApps.filter { it.label.contains(query, ignoreCase = true) }
+    // Categorized drawer: filter chips by app type (null = All). Search always covers every app.
+    var selectedCategory by remember { mutableStateOf<AppCategory?>(null) }
+    val availableCategories = remember(visibleApps, settings.drawerCategorized) {
+        if (!settings.drawerCategorized) emptyList()
+        else AppCategory.entries.filter { cat -> visibleApps.any { it.category == cat } }
+    }
+    LaunchedEffect(availableCategories) {
+        if (selectedCategory != null && selectedCategory !in availableCategories) selectedCategory = null
+    }
+    val activeCategory = selectedCategory?.takeIf { settings.drawerCategorized && it in availableCategories }
+    val filteredApps = remember(visibleApps, query, activeCategory) {
+        when {
+            query.isNotBlank() -> visibleApps.filter { it.label.contains(query, ignoreCase = true) }
+            activeCategory != null -> visibleApps.filter { it.category == activeCategory }
+            else -> visibleApps
+        }
     }
     val appByPkg = remember(visibleApps) { visibleApps.associateBy { it.packageName } }
     val suggestionApps = remember(visibleApps, settings.recentPackages, appByPkg, screenState.isLargeScreen, settings.coverColumns) {
@@ -219,6 +234,14 @@ fun LawnchairAppDrawer(
         initialFirstVisibleItemScrollOffset = rememberedScroll?.gridOffset ?: 0,
     )
     val drawerPagerPageHolder = remember { intArrayOf(rememberedScroll?.pagerPage ?: 0) }
+    // Switching category starts the list from the top (the first run keeps a remembered position).
+    val lastCategoryHolder = remember { arrayOf<Any?>(activeCategory) }
+    LaunchedEffect(activeCategory) {
+        if (lastCategoryHolder[0] != activeCategory) {
+            lastCategoryHolder[0] = activeCategory
+            gridState.scrollToItem(0)
+        }
+    }
     val latestQuery by rememberUpdatedState(query)
     val latestRememberScroll by rememberUpdatedState(settings.drawerRememberScroll)
     DisposableEffect(scrollMemoryKey) {
@@ -609,7 +632,21 @@ fun LawnchairAppDrawer(
         28.dp + effectiveImePadding
     }
 
-    val showSuggestionsRow = settings.drawerShowSuggestions && query.isBlank() && suggestionApps.isNotEmpty()
+    val showCategoryChips = settings.drawerCategorized && query.isBlank() && availableCategories.size > 1
+    val showSuggestionsRow = settings.drawerShowSuggestions && query.isBlank() && activeCategory == null &&
+        suggestionApps.isNotEmpty()
+    val showHeader = showCategoryChips || showSuggestionsRow
+    val categoryChipsBlock: @Composable () -> Unit = {
+        DrawerCategoryChips(
+            categories = availableCategories,
+            selected = activeCategory,
+            contentColor = sheetContentColor,
+            onSelect = { cat ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                selectedCategory = cat
+            },
+        )
+    }
     val suggestionsBlock: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -648,6 +685,13 @@ fun LawnchairAppDrawer(
             )
         }
     }
+    val headerBlock: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (showCategoryChips) categoryChipsBlock()
+            if (showSuggestionsRow) suggestionsBlock()
+        }
+    }
+    val headerHeightEstimateDp = (if (showSuggestionsRow) 120f else 0f) + (if (showCategoryChips) 52f else 0f)
 
     val topSheetPaddingDp = when (settings.drawerTransitionAnimation) {
         DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM, DrawerTransitionAnimation.ONE_UI_SLIDE -> 48.dp
@@ -734,6 +778,13 @@ fun LawnchairAppDrawer(
                         initialPage = drawerPagerPageHolder[0].coerceIn(0, pairCount - 1),
                         pageCount = { pairCount },
                     )
+                    val lastPagerCategory = remember { arrayOf<Any?>(activeCategory) }
+                    LaunchedEffect(activeCategory) {
+                        if (lastPagerCategory[0] != activeCategory) {
+                            lastPagerCategory[0] = activeCategory
+                            pagerState.scrollToPage(0)
+                        }
+                    }
                     LaunchedEffect(pagerState) {
                         snapshotFlow { pagerState.currentPage }.collect { page ->
                             if (query.isBlank()) drawerPagerPageHolder[0] = page
@@ -782,7 +833,7 @@ fun LawnchairAppDrawer(
                                 }
                                 // While searching, shrink icons only as much as needed for all 3 rows to fit.
                                 val availableGridDp = (maxHeight - pagePaneTopClearanceDp - pagePaneBottomClearanceDp).value -
-                                    if (spreadIdx == 0 && showSuggestionsRow) 120f else 0f
+                                    if (spreadIdx == 0) headerHeightEstimateDp else 0f
                                 val targetPaneIconSize = if (imeUp) {
                                     DrawerPagesMath.fitIconSizeDp(effectiveIconSize, rowsPerPane, availableGridDp)
                                 } else {
@@ -806,7 +857,7 @@ fun LawnchairAppDrawer(
                                     userScrollEnabled = imeUp,
                                     animateReflow = true,
                                     contentPadding = PaddingValues(top = pagePaneTopClearanceDp, bottom = pagePaneBottomClearanceDp),
-                                    headerContent = if (spreadIdx == 0 && showSuggestionsRow) suggestionsBlock else null,
+                                    headerContent = if (spreadIdx == 0 && showHeader) headerBlock else null,
                                     onAppClick = onAppClick,
                                     onOpenMenu = { pkg ->
                                         keyboard?.hide()
@@ -891,7 +942,7 @@ fun LawnchairAppDrawer(
                                 gridState = gridState,
                                 haptics = haptics,
                                 contentPadding = PaddingValues(top = topOverlayClearanceDp, bottom = bottomOverlayClearanceDp),
-                                headerContent = if (showSuggestionsRow) suggestionsBlock else null,
+                                headerContent = if (showHeader) headerBlock else null,
                                 onAppClick = onAppClick,
                                 onOpenMenu = { pkg ->
                                     keyboard?.hide()
@@ -915,7 +966,7 @@ fun LawnchairAppDrawer(
                                         activeLetter = letter
                                         val target = letterIndexMap[letter] ?: return@AlphabetFastScroller
                                         scope.launch {
-                                            gridState.scrollToItem(target + if (showSuggestionsRow) 1 else 0)
+                                            gridState.scrollToItem(target + if (showHeader) 1 else 0)
                                         }
                                     },
                                     onRelease = { activeLetter = null },
@@ -1029,6 +1080,51 @@ internal object DrawerScrollBarMath {
 
     fun targetIndex(fraction: Float, total: Int, visible: Int): Int =
         ((total - visible).coerceAtLeast(0) * fraction.coerceIn(0f, 1f)).toInt()
+}
+
+/** Categorized drawer: horizontally scrolling app-type chips ("All" + every category present). */
+@Composable
+private fun DrawerCategoryChips(
+    categories: List<AppCategory>,
+    selected: AppCategory?,
+    contentColor: Color,
+    onSelect: (AppCategory?) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        (listOf<AppCategory?>(null) + categories).forEach { cat ->
+            val isSelected = cat == selected
+            androidx.compose.material3.FilterChip(
+                selected = isSelected,
+                onClick = { onSelect(cat) },
+                label = {
+                    Text(
+                        text = cat?.label ?: "All",
+                        maxLines = 1,
+                    )
+                },
+                shape = CircleShape,
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    containerColor = contentColor.copy(alpha = 0.08f),
+                    labelColor = contentColor.copy(alpha = 0.86f),
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = isSelected,
+                    borderColor = contentColor.copy(alpha = 0.22f),
+                    selectedBorderColor = Color.Transparent,
+                ),
+            )
+        }
+    }
 }
 
 /** Thin draggable scroll bar for the scrolling drawer grid (App drawer settings -> Scroll bar). */

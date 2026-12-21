@@ -1750,7 +1750,7 @@ private fun HomeScreenSettingsContent(
             title = "Home Search Bar",
             icon = Icons.Default.Search,
             subMenu = true,
-            summary = "${if (settings.showSearchBar) settings.searchBarProvider.label else "Hidden"} • look, position, shape & buttons",
+            summary = "${if (settings.showSearchBar) settings.searchBarProvider.label else "Hidden"} • look, position, shape, padding & buttons",
         ) {
             SwitchPreferenceRow(
                 title = "Show search bar on home screen",
@@ -1782,6 +1782,21 @@ private fun HomeScreenSettingsContent(
                         )
                     }
                 }
+
+                PaddingSliderRow(
+                    title = "Search bar side padding",
+                    subtitle = "Space between the search bar and the screen edges",
+                    valueDp = settings.searchBarSidePaddingDp,
+                    maxDp = 48f,
+                    onChange = { v -> onUpdate { it.copy(searchBarSidePaddingDp = v) } },
+                )
+                PaddingSliderRow(
+                    title = "Search bar vertical padding",
+                    subtitle = "Extra space above and below the search bar",
+                    valueDp = settings.searchBarVerticalPaddingDp,
+                    maxDp = 24f,
+                    onChange = { v -> onUpdate { it.copy(searchBarVerticalPaddingDp = v) } },
+                )
 
                 SubMenuOptionRow(
                     title = "Google Search widget look",
@@ -2385,6 +2400,20 @@ private fun DockSettingsContent(
             valueRange = 0.8f..1.3f,
             steps = 9,
         )
+        PaddingSliderRow(
+            title = "Dock side padding",
+            subtitle = "Space between the dock and the screen edges",
+            valueDp = settings.dockSidePaddingDp,
+            maxDp = 48f,
+            onChange = { v -> onUpdate { it.copy(dockSidePaddingDp = v) } },
+        )
+        PaddingSliderRow(
+            title = "Dock vertical padding",
+            subtitle = "Extra space above and below the dock icons",
+            valueDp = settings.dockVerticalPaddingDp,
+            maxDp = 16f,
+            onChange = { v -> onUpdate { it.copy(dockVerticalPaddingDp = v) } },
+        )
         SettingsCategoryCard(
             title = "Dock Background",
             icon = Icons.Default.Palette,
@@ -2469,6 +2498,34 @@ private fun DockSettingsContent(
     }
 }
 
+/** Padding slider in 2 dp steps (Dock and Home Search Bar padding). */
+@Composable
+private fun PaddingSliderRow(
+    title: String,
+    subtitle: String,
+    valueDp: Float,
+    maxDp: Float,
+    onChange: (Float) -> Unit,
+) {
+    Column {
+        Text(
+            text = "$title: ${valueDp.roundToInt()} dp",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Slider(
+            value = valueDp.coerceIn(0f, maxDp),
+            onValueChange = { v -> onChange(((v / 2f).roundToInt() * 2f).coerceIn(0f, maxDp)) },
+            valueRange = 0f..maxDp,
+            steps = (maxDp / 2f).roundToInt() - 1,
+        )
+    }
+}
+
 @Composable
 private fun AppDrawerSettingsContent(
     settings: LauncherSettings,
@@ -2504,6 +2561,16 @@ private fun AppDrawerSettingsContent(
             },
             checked = settings.appDrawerEnabled,
             onCheckedChange = { checked -> onUpdate { it.copy(appDrawerEnabled = checked) } },
+        )
+        SwitchPreferenceRow(
+            title = "Categorize apps by type",
+            subtitle = if (settings.drawerCategorized) {
+                "Chips at the top of the drawer filter by Games, Social, Entertainment, Productivity, Utilities and more. Search still covers every app."
+            } else {
+                "Group the drawer by app type (Games, Productivity, Entertainment, Utilities…) using the category each app declares"
+            },
+            checked = settings.drawerCategorized,
+            onCheckedChange = { checked -> onUpdate { it.copy(drawerCategorized = checked) } },
         )
         SettingsCategoryCard(
             title = "Scrolling & Search",
@@ -2547,7 +2614,7 @@ private fun AppDrawerSettingsContent(
         )
         } // Scrolling & Search
         SettingsCategoryCard(
-            title = "Icons, Grid & Animation",
+            title = "Icons & Animation",
             icon = Icons.Default.Apps,
             subMenu = true,
             summary = "Icon size ${(settings.drawerIconScale * 100).roundToInt()}% • ${settings.drawerTransitionAnimation.label}",
@@ -2581,36 +2648,7 @@ private fun AppDrawerSettingsContent(
                 onDismiss = { showDrawerAnimPicker = false },
             )
         }
-        if (isFoldableDevice) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column {
-                    Text("Expanded drawer columns: ${settings.drawerExpandedColumns}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    Slider(
-                        value = settings.drawerExpandedColumns.toFloat(),
-                        onValueChange = { value -> onUpdate { it.copy(drawerExpandedColumns = value.roundToInt().coerceIn(5, 8)) } },
-                        valueRange = 5f..8f,
-                        steps = 2,
-                    )
-                }
-                if (settings.drawerLayout == FoldDrawerLayout.PAGES) {
-                    Column {
-                        Text("Two pages drawer rows: ${settings.unfoldedDrawerPagesRows}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "Number of icon rows per page spread when unfolded",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Slider(
-                            value = settings.unfoldedDrawerPagesRows.toFloat(),
-                            onValueChange = { value -> onUpdate { it.copy(unfoldedDrawerPagesRows = value.roundToInt().coerceIn(3, 7)) } },
-                            valueRange = 3f..7f,
-                            steps = 3,
-                        )
-                    }
-                }
-            }
-        }
-        } // Icons, Grid & Animation
+        } // Icons & Animation (unfolded columns / two-pages rows live in Foldable screen settings)
 
         HorizontalDivider()
         Text(
