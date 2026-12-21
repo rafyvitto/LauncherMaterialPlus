@@ -2,6 +2,29 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.12] - 2026-12-20
+
+### New Features
+- **Glass settings screen**: on the Liquid Glass and Material 3 Frosted design systems, launcher settings now sit on your blurred wallpaper with see-through glass cards, a glass top bar and search field. Text keeps the theme colour with a soft halo so it stays readable over busy wallpapers. The animated category icons are unchanged. Turn it off with **Glass settings screen** in the design system options.
+- **Settings sub-menus**: groups with more than 3 options now show as a single row with a summary and open as their own page (Back or the top bar arrow returns). Covers Liquid Glass / Frosted options, Editing & Layout, Pages & Widgets, Home Search Bar, Animations & Wallpaper, the long-press popup menu, Dock Background, the drawer's Scrolling & Search and Icons, Grid & Animation, and Taskbar Options.
+- **App drawer**:
+  - **Remember scroll position**: the drawer reopens where you left it (including the page in the two-pages layout).
+  - **Scroll bar**: thin draggable scroll bar when the A–Z scroller is off.
+  - **Drawer icon size**: 80–130% of your icon size.
+  - **Use app drawer**: turn it off to put every app on Home pages; new apps are added to the last page, and turning it back on restores your previous Home layout.
+- **Dock icon size**: 80–130%, still shrinking when the dock runs out of room.
+- **Infinite scrolling**: swipe past the last Home page to loop back to the first, and the other way.
+- **Scrolling wallpaper**: the wallpaper slides as you swipe between Home pages. The launcher draws it itself, because wallpaper pickers crop the system wallpaper to the screen. If Android blocks access to the image, settings lets you pick it.
+- **Rounded widget corners**: clip the widgets themselves to rounded corners, with a corner-radius slider.
+- **Pixel Search** search provider: tapping the search bar opens Pixel Search, with a **Download Pixel Search** button (and a Play Store fallback) when it isn't installed.
+
+### Bug Fixes
+- Fixed the app drawer's search bar not changing style with the design system.
+- Fixed section titles, slider labels and the selected option showing black text on the dark glass settings screen.
+
+### Tests
+- Added `HomeOnlyLogicTest`, `ParallaxWallpaperMathTest` and `SettingsGlassTest` (119 unit tests in total).
+
 ## [v1.6.11] - 2026-12-20
 
 Smoother motion across Home, folders and the floating taskbar, plus playful hint animations on settings and menu icons.
