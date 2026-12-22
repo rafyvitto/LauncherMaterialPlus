@@ -35,6 +35,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 - **[Chris Banes — Haze 2](https://github.com/chrisbanes/haze)** — Real-time Jetpack Compose backdrop blur (`hazeBlur`) and refractive glass (`hazeGlass`) rendering library (`chrisbanes/haze`)
 - **[Canine Labs — M3 Expressive Design](https://github.com/canine-labs/m3-expressive-design-md)** — Material 3 Expressive typography, contrasting shapes, XS–XL sizing, and motion guidelines (`canine-labs/m3-expressive-design-md`)
 - **[Eden Kollçinaku — ExpressiveUI](https://github.com/edenkollcinaku/ExpressiveUI)** — Canonical Material 3 Expressive 6-spring physics, segmented menu shapes, connected button groups, switches, sliders, and floating toolbar geometry (`edenkollcinaku/ExpressiveUI`)
+- **[tanujnotes — Supernova Launcher](https://github.com/tanujnotes/Supernova)** — Inspiration for the v1.7.0 folder system: cover-mode folders (tap to launch, swipe up to open), per-folder swipe actions, nested folders, app drawer folders with a custom order, 2×2 / 3×3 folder previews, auto-sized folder grids, large 2×2 folders, and notification previews in app menus. MotoFoldcher's versions are written from scratch in Jetpack Compose; no Supernova code is included (`tanujnotes/Supernova`)
 
 ---
 
