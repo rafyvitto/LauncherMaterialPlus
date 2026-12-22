@@ -732,6 +732,7 @@ object PrefKeys {
     val DOCK_SIDE_PADDING = floatPreferencesKey("lc_dock_side_padding")
     val DOCK_VERTICAL_PADDING = floatPreferencesKey("lc_dock_vertical_padding")
     val QSB_SIDE_PADDING = floatPreferencesKey("lc_qsb_side_padding")
+    val QSB_PIXEL_WIDGET_ID = intPreferencesKey("lc_qsb_pixel_widget_id")
     val QSB_VERTICAL_PADDING = floatPreferencesKey("lc_qsb_vertical_padding")
     val DRAWER_CATEGORIZED = booleanPreferencesKey("lc_drawer_categorized")
     val HOME_INFINITE_SCROLL = booleanPreferencesKey("lc_home_infinite_scroll")
@@ -1059,6 +1060,12 @@ data class LauncherSettings(
     val dockVerticalPaddingDp: Float = 0f,
     /** Extra space (dp) between the Home search bar and the screen edges, on each side. */
     val searchBarSidePaddingDp: Float = 0f,
+    /**
+     * Bound AppWidget id of the Pixel Search app's own widget, shown in place of the drawn search
+     * bar while Pixel Search is the provider (-1 = use the drawn bar). Device-specific, so it isn't
+     * part of backups.
+     */
+    val searchBarPixelWidgetId: Int = -1,
     /** Extra space (dp) above and below the Home search bar. */
     val searchBarVerticalPaddingDp: Float = 0f,
     /** Group the app drawer by app type (Games, Productivity, ...) with filter chips. */
@@ -1525,6 +1532,7 @@ private fun parseLauncherSettings(
         dockSidePaddingDp = (prefs[PrefKeys.DOCK_SIDE_PADDING] ?: 0f).coerceIn(0f, 48f),
         dockVerticalPaddingDp = (prefs[PrefKeys.DOCK_VERTICAL_PADDING] ?: 0f).coerceIn(0f, 16f),
         searchBarSidePaddingDp = (prefs[PrefKeys.QSB_SIDE_PADDING] ?: 0f).coerceIn(0f, 48f),
+        searchBarPixelWidgetId = prefs[PrefKeys.QSB_PIXEL_WIDGET_ID] ?: -1,
         searchBarVerticalPaddingDp = (prefs[PrefKeys.QSB_VERTICAL_PADDING] ?: 0f).coerceIn(0f, 24f),
         drawerCategorized = prefs[PrefKeys.DRAWER_CATEGORIZED] ?: false,
         homeInfiniteScroll = prefs[PrefKeys.HOME_INFINITE_SCROLL] ?: false,
@@ -1676,6 +1684,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.DOCK_SIDE_PADDING] = updated.dockSidePaddingDp
         prefs[PrefKeys.DOCK_VERTICAL_PADDING] = updated.dockVerticalPaddingDp
         prefs[PrefKeys.QSB_SIDE_PADDING] = updated.searchBarSidePaddingDp
+        prefs[PrefKeys.QSB_PIXEL_WIDGET_ID] = updated.searchBarPixelWidgetId
         prefs[PrefKeys.QSB_VERTICAL_PADDING] = updated.searchBarVerticalPaddingDp
         prefs[PrefKeys.DRAWER_CATEGORIZED] = updated.drawerCategorized
         prefs[PrefKeys.HOME_INFINITE_SCROLL] = updated.homeInfiniteScroll

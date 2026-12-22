@@ -845,6 +845,7 @@ private fun SettingsDetailPaneContent(
             HomeScreenSettingsContent(
                 settings = settings,
                 isFoldableDevice = isFoldableDevice,
+                widgetController = widgetController,
                 onUpdate = onUpdate,
                 onResetLayoutOrder = onResetLayoutOrder,
             )
@@ -1613,6 +1614,7 @@ private enum class HomeSubMenu {
 private fun HomeScreenSettingsContent(
     settings: LauncherSettings,
     isFoldableDevice: Boolean,
+    widgetController: LauncherWidgetController,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
 ) {
@@ -1780,7 +1782,15 @@ private fun HomeScreenSettingsContent(
                             onOpenSearch = {},
                             onLaunchAppPair = {},
                             isFoldableDevice = isFoldableDevice,
+                            allowHostedWidget = false,
                         )
+                        if (settings.searchBarProvider == SearchBarProvider.PIXEL_SEARCH && settings.searchBarPixelWidgetId > 0) {
+                            Text(
+                                text = "Home shows the Pixel Search widget in place of this bar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -1889,7 +1899,18 @@ private fun HomeScreenSettingsContent(
                         selectedOption = settings.searchBarProvider,
                         getLabel = { it.label },
                         getDescription = { it.subtitle },
-                        onSelect = { provider -> onUpdate { it.copy(searchBarProvider = provider) } },
+                        onSelect = { provider ->
+                            // Leaving Pixel Search releases its widget.
+                            if (provider != SearchBarProvider.PIXEL_SEARCH && settings.searchBarPixelWidgetId > 0) {
+                                widgetController.deleteId(settings.searchBarPixelWidgetId)
+                            }
+                            onUpdate {
+                                it.copy(
+                                    searchBarProvider = provider,
+                                    searchBarPixelWidgetId = if (provider == SearchBarProvider.PIXEL_SEARCH) it.searchBarPixelWidgetId else -1,
+                                )
+                            }
+                        },
                         onDismiss = { activeSubMenu = null },
                     )
                 }
@@ -1926,6 +1947,22 @@ private fun HomeScreenSettingsContent(
                             "Pixel Search is installed ✓",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
+                        )
+                        val bindPixelWidget = rememberPixelSearchWidgetBinder(widgetController) { id ->
+                            onUpdate { it.copy(searchBarPixelWidgetId = id) }
+                        }
+                        SwitchPreferenceRow(
+                            title = "Use Pixel Search widget",
+                            subtitle = "Show the Pixel Search app's own widget on Home instead of the launcher's search bar",
+                            checked = settings.searchBarPixelWidgetId > 0,
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    bindPixelWidget()
+                                } else {
+                                    widgetController.deleteId(settings.searchBarPixelWidgetId)
+                                    onUpdate { it.copy(searchBarPixelWidgetId = -1) }
+                                }
+                            },
                         )
                     }
                 }

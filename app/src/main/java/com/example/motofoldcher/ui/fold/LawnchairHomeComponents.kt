@@ -205,6 +205,7 @@ import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderSlots
+import com.rafyvitto.MotoFoldcher.fold.HomeGridFit
 import com.rafyvitto.MotoFoldcher.fold.NestedFolders
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
@@ -452,7 +453,43 @@ fun LawnchairQsbBar(
     isUnfoldedFullWidth: Boolean = false,
     isFoldableDevice: Boolean = true,
     onOpenSearchSettings: (() -> Unit)? = null,
+    /** False for previews: a widget view can only be shown in one place at a time. */
+    allowHostedWidget: Boolean = true,
 ) {
+    // Pixel Search widget mode: show the Pixel Search app's own widget in place of the drawn bar.
+    val widgetController = LocalLauncherWidgetController.current
+    if (allowHostedWidget && widgetController != null &&
+        settings.searchBarProvider == SearchBarProvider.PIXEL_SEARCH && settings.searchBarPixelWidgetId > 0
+    ) {
+        val widgetId = settings.searchBarPixelWidgetId
+        val info = remember(widgetController, widgetId) { boundPixelSearchWidgetInfo(widgetController, widgetId) }
+        if (info != null) {
+            // Give the widget a full Home row's height, as on a Home page; squeezing it to the drawn
+            // bar's 46 dp made its layout clip and misalign.
+            val density = LocalDensity.current
+            val naturalHeight = maxOf(with(density) { info.minHeight.toDp() }, 72.dp).coerceAtMost(120.dp)
+            PixelSearchWidgetHost(
+                controller = widgetController,
+                widgetId = widgetId,
+                info = info,
+                settings = settings,
+                modifier = modifier
+                    .padding(
+                        horizontal = settings.searchBarSidePaddingDp.coerceIn(0f, 48f).dp,
+                        vertical = settings.searchBarVerticalPaddingDp.coerceIn(0f, 24f).dp,
+                    )
+                    .then(
+                        if (isUnfoldedFullWidth) {
+                            Modifier.widthIn(max = 500.dp).fillMaxWidth()
+                        } else {
+                            Modifier.fillMaxWidth().padding(horizontal = if (isCompactCover) 10.dp else 0.dp)
+                        },
+                    )
+                    .height(naturalHeight),
+            )
+            return
+        }
+    }
     val context = LocalContext.current
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
@@ -4007,6 +4044,20 @@ fun HomeIconGridPane(
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
     var gridBounds by remember { mutableStateOf<Rect?>(null) }
     var gridLocalSize by remember { mutableStateOf(IntSize.Zero) }
+    val gridDensity = LocalDensity.current
+    // Rows this pane fits and the gap between them; shared with the drop silhouette so every
+    // visible row (e.g. the one just above the search bar) is also a drop target.
+    val gridFit = remember(gridLocalSize.height, iconSizeDp, settings.showLabels, gridDensity) {
+        with(gridDensity) {
+            HomeGridFit.fit(
+                usableHeightPx = gridLocalSize.height - 12.dp.toPx(),
+                tileHeightPx = (iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp.toPx(),
+                preferredSpacingPx = 14.dp.toPx(),
+                minSpacingPx = 2.dp.toPx(),
+            )
+        }
+    }
+    val gridRowSpacing = with(gridDensity) { gridFit.spacingPx.toDp() }
 
     val isThisPaneDropTarget = pageIndex == dragState.resolveDropPage(
         isSplitPages = isSplitPane,
@@ -4034,7 +4085,7 @@ fun HomeIconGridPane(
             userScrollEnabled = !dragState.isDraggingAnything && !isWidgetResizing,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 4.dp, bottom = 8.dp),
-            verticalArrangement = if (bottomAlign) Arrangement.spacedBy(14.dp, Alignment.Bottom) else Arrangement.spacedBy(14.dp),
+            verticalArrangement = if (bottomAlign) Arrangement.spacedBy(gridRowSpacing, Alignment.Bottom) else Arrangement.spacedBy(gridRowSpacing),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             itemsIndexed(
@@ -4340,6 +4391,7 @@ fun HomeIconGridPane(
             bottomAlign = bottomAlign,
             pageIndex = pageIndex,
             reportDropSlot = reportDropSlot,
+            gridFit = gridFit,
         )
     }
 }
@@ -4364,6 +4416,7 @@ private fun HomeDropSilhouette(
     bottomAlign: Boolean,
     pageIndex: Int,
     reportDropSlot: Boolean,
+    gridFit: HomeGridFit.Fit,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -4379,13 +4432,7 @@ private fun HomeDropSilhouette(
         // fill pages without overflowing), using the same row maths as the drop silhouette below.
         if (gridLocalSize.width > 16 && gridLocalSize.height > 16) {
             val fitCols = columns.coerceAtLeast(1)
-            val fitTileH = with(density) {
-                (iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp.toPx()
-            }.coerceAtLeast(1f)
-            val fitSpacingY = with(density) { 14.dp.toPx() }
-            val fitUsableH = (gridLocalSize.height - with(density) { 12.dp.toPx() }).coerceAtLeast(fitTileH)
-            val fitRows = ((fitUsableH + fitSpacingY) / (fitTileH + fitSpacingY)).toInt().coerceAtLeast(1)
-            val fitCapacity = fitRows * fitCols
+            val fitCapacity = gridFit.rows * fitCols
             SideEffect { dragState.reportPageCapacity(fitCols, pageIndex, fitCapacity) }
         }
         var reportSlot: Int? = null
@@ -4395,7 +4442,7 @@ private fun HomeDropSilhouette(
             val localW = gridLocalSize.width.toFloat()
             val localH = gridLocalSize.height.toFloat()
             val spacingXPx = with(density) { 6.dp.toPx() }
-            val spacingYPx = with(density) { 14.dp.toPx() }
+            val spacingYPx = gridFit.spacingPx
             val topPadPx = with(density) { 4.dp.toPx() }
             val bottomPadPx = with(density) { 8.dp.toPx() }
 
@@ -4403,12 +4450,13 @@ private fun HomeDropSilhouette(
             val colStridePx = cellWidthPx + spacingXPx
             // Exact tile height matching HomeFolderTile / FastAppIconTile (4dp top + iconSize + optional label + 4dp bottom)
             val showTileLabel = settings.showLabels || isDraggingFolderHere
+            // Row stride matches the grid (its rows are sized for the label setting); the folder
+            // silhouette may still draw its own label inside that row.
             val tileHeightPx = with(density) {
-                (iconSizeDp + 8f + (if (showTileLabel) 24f else 0f)).dp.toPx()
+                (iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp.toPx()
             }.coerceAtLeast(1f)
             val rowStridePx = tileHeightPx + spacingYPx
-            val usableHeightPx = (localH - topPadPx - bottomPadPx).coerceAtLeast(tileHeightPx)
-            val maxRows = ((usableHeightPx + spacingYPx) / rowStridePx).toInt().coerceAtLeast(1)
+            val maxRows = gridFit.rows
 
             // Convert root pointer -> normalized [0..1] inside scaled bounds -> unscaled local pixels
             val normX = ((dragState.pointerInRoot.x - bounds.left) / bounds.width.coerceAtLeast(1f)).coerceIn(0f, 0.999f)

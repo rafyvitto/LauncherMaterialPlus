@@ -139,6 +139,7 @@ import com.rafyvitto.MotoFoldcher.taskbar.LauncherForegroundTracker
 import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
 import com.rafyvitto.MotoFoldcher.taskbar.TaskbarAccessibilityService
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
+import com.rafyvitto.MotoFoldcher.ui.fold.LocalLauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSideDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairWorkspace
 import com.rafyvitto.MotoFoldcher.ui.fold.LocalHomeWallpaperScroll
@@ -1658,6 +1659,7 @@ fun ExpressiveFoldableHome(
         LocalHomeHazeState provides homeHazeState,
         LocalBlurredWallpaper provides blurredWallpaper,
         LocalHomeBackdropHazeState provides if (liveBackdropActive) homeBackdropHazeState else null,
+        LocalLauncherWidgetController provides widgetController,
         LocalHomeWallpaperScroll provides wallpaperScrollReporter,
         LocalOpenAppWidgets provides { pkg ->
             isDrawerOpen = false
