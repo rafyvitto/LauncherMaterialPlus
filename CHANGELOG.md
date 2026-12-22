@@ -2,6 +2,25 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.7.1] - 2026-12-22
+
+### Added
+- **Live Liquid Glass refraction**: the dock, search bar, folder icons and widget frames on Home now bend what's really behind them (the wallpaper and Home pages) through their edges, updating as things move, instead of a static tint.
+- **Live Material 3 Frosted blur**: with Scrolling wallpaper on, Frosted surfaces blur the moving wallpaper instead of a fixed snapshot.
+- **Pixel Search widget as the search bar**: new "Use Pixel Search widget" switch under Search provider → Pixel Search. Home shows the Pixel Search app's own widget in place of the launcher's search bar, at a Home-row height and with the same Liquid Glass / Frosted frame as Home widgets.
+- **Launcher settings in Recents**: settings now open as their own screen ("MotoFoldcher settings"), so they stay in Recents and you can switch back to them, like other launchers' settings.
+
+### Fixed
+- The open folder window and the Home long-press menu now blur and refract the wallpaper too, not only the icons behind them.
+- Inner screen: the row just above the search bar on the left page shows the drop outline and accepts icons again. Home grids tighten their row gap when that lets one more row fit fully.
+
+### Changed
+- Opening and closing settings uses the system's app animation instead of the launcher's slide-in.
+- Glass settings blur their own copy of the wallpaper (Home's icons no longer show behind them).
+
+### Tests
+- Added `HomeGridFitTest` (153 unit tests in total).
+
 ## [v1.7.0] - 2026-12-22
 
 A major folder update, inspired by Supernova Launcher.
