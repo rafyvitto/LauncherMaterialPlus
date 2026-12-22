@@ -143,6 +143,9 @@ import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetContentBounds
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeBackdropHazeState
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import kotlinx.coroutines.Dispatchers
@@ -1282,18 +1285,41 @@ fun HostedWidgetCard(
                     // Layer 1: Translucent glass / frosted / expressive / lite backdrop card BEHIND
                     // the widget, tightly fitted to the widget's real height & width + ~7dp glass cushion.
                     if (renderBackdropNow) {
+                        // With the live Home backdrop, the frame bends (Liquid Glass) or frosts (Frosted)
+                        // the real launcher-drawn wallpaper behind it as it moves.
+                        val liveBackdrop = LocalHomeBackdropHazeState.current
+                        val liveLiquid = showLiquidBackdrop && liveBackdrop != null
+                        val liveFrost = showFrostedBackdrop && liveBackdrop != null
                         Surface(
                             shape = tightCardShape,
-                            color = if (showFrostedBackdrop) Color.Transparent else backdropColor,
+                            color = when {
+                                showFrostedBackdrop -> Color.Transparent
+                                liveLiquid -> backdropColor.copy(alpha = (backdropColor.alpha * 0.45f).coerceIn(0.06f, 0.22f))
+                                else -> backdropColor
+                            },
                             shadowElevation = if (widgetShowBackground && spec.shadows) 4.dp else 0.dp,
                             border = widgetBorder,
                             modifier = Modifier
                                 .offset(x = cardFrame.leftDp.dp, y = cardFrame.topDp.dp)
                                 .size(width = cardFrame.widthDp.dp, height = cardFrame.heightDp.dp)
                                 .clip(tightCardShape)
+                                .liquidGlassHazeBackdrop(
+                                    hazeState = liveBackdrop,
+                                    shape = tightCardShape,
+                                    enabled = liveLiquid,
+                                    tintAlpha = 0.10f,
+                                    liveBackdrop = true,
+                                )
+                                .material3FrostedBackdrop(
+                                    hazeState = liveBackdrop,
+                                    enabled = liveFrost,
+                                    tintColor = if (isDarkWidgetSurface) Color(0xFF282E3A) else Color(0xFFF2F5FB),
+                                    tintAlpha = (widgetFrostAlpha + 0.06f).coerceIn(0.24f, 0.46f),
+                                    noiseFactor = 0.05f,
+                                )
                                 .frostedWallpaperBackdrop(
                                     shape = tightCardShape,
-                                    enabled = showFrostedBackdrop,
+                                    enabled = showFrostedBackdrop && !liveFrost,
                                     dark = isDarkWidgetSurface,
                                     frostOpacity = (widgetFrostAlpha + 0.06f).coerceIn(0.30f, 0.62f),
                                 ),

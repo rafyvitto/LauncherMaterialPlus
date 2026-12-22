@@ -158,6 +158,9 @@ import com.rafyvitto.MotoFoldcher.ui.theme.LocalDrawerEntrance
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LauncherWindowBlurEffect
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalBlurredWallpaper
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeBackdropHazeState
+import com.rafyvitto.MotoFoldcher.ui.theme.HOME_BACKDROP_WALLPAPER_Z
+import com.rafyvitto.MotoFoldcher.ui.theme.homeWallpaper
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
@@ -1631,16 +1634,30 @@ fun ExpressiveFoldableHome(
         rootHeightPx = rootHeightPx.toInt(),
     )
 
-    // Scrolling wallpaper drawn by the launcher (system wallpapers are cropped to the screen, so the
-    // system offsets alone usually can't move them).
+    // Live Home backdrop: the launcher draws the wallpaper itself as the bottom layer (the system
+    // wallpaper can't be sampled) and the Home pages as the layer above it, so glass surfaces show what's
+    // really behind them as it moves. Liquid Glass always bends it; Material 3 Frosted only needs it when
+    // the wallpaper scrolls (a fixed wallpaper is already matched by the pre-blurred snapshot).
+    val wantsLiveBackdrop = !settings.frostedReduceTransparency && when {
+        themeSpec.glass -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        themeSpec.frosted -> settings.wallpaperScrolls && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        else -> false
+    }
+    val homeBackdropHazeState = rememberHazeState()
+
+    // Wallpaper drawn by the launcher: for the scrolling wallpaper (system wallpapers are cropped to the
+    // screen, so the system offsets alone usually can't move them) and for the Liquid Glass backdrop.
     val parallaxWallpaperImage = rememberParallaxWallpaperImage(
-        enabled = settings.wallpaperScrolls,
+        enabled = settings.wallpaperScrolls || wantsLiveBackdrop,
         rootHeightPx = rootHeightPx.toInt(),
     )
+    // Live wallpaper or unreadable wallpaper: no launcher-drawn layer, so glass stays a tinted plate.
+    val liveBackdropActive = wantsLiveBackdrop && parallaxWallpaperImage != null
 
     CompositionLocalProvider(
         LocalHomeHazeState provides homeHazeState,
         LocalBlurredWallpaper provides blurredWallpaper,
+        LocalHomeBackdropHazeState provides if (liveBackdropActive) homeBackdropHazeState else null,
         LocalHomeWallpaperScroll provides wallpaperScrollReporter,
         LocalOpenAppWidgets provides { pkg ->
             isDrawerOpen = false
@@ -1657,12 +1674,22 @@ fun ExpressiveFoldableHome(
                 if (it.height > 0) rootHeightPx = it.height.toFloat()
                 if (it.width > 0) rootWidthPx = it.width.toFloat()
             }
-            .parallaxWallpaper(parallaxWallpaperImage) { wallpaperScrollX.floatValue }
-            .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
-            .wallpaperDepthAndTopShadow(
-                showTopShadow = settings.wallpaperTopShadow,
-                topShadowStrength = settings.wallpaperTopShadowStrength,
-                depthEffect = settings.wallpaperDepthEffect,
+            .then(
+                if (liveBackdropActive) {
+                    // Drawn by the wallpaper layer below instead, so Liquid Glass can sample it.
+                    Modifier
+                } else {
+                    Modifier
+                        .parallaxWallpaper(
+                            if (settings.wallpaperScrolls) parallaxWallpaperImage else null,
+                        ) { wallpaperScrollX.floatValue }
+                        .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
+                        .wallpaperDepthAndTopShadow(
+                            showTopShadow = settings.wallpaperTopShadow,
+                            topShadowStrength = settings.wallpaperTopShadowStrength,
+                            depthEffect = settings.wallpaperDepthEffect,
+                        )
+                },
             )
             // Persistent root gesture handler (keyed on Unit so closing drawer/widget picker or flipping pages never cancels an active drag!)
             .pointerInput(Unit) {
@@ -2113,6 +2140,33 @@ fun ExpressiveFoldableHome(
                 )
             },
     ) {
+        if (liveBackdropActive) {
+            // Bottom live layer for Liquid Glass: the wallpaper (scrolling or fixed), scrim and shadows.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = homeBackdropHazeState, zIndex = HOME_BACKDROP_WALLPAPER_Z)
+                    // Overlays (open folder, long-press menu, drawer, widget picker) also bend the
+                    // wallpaper, not only the Home content above it.
+                    .then(
+                        if (needHomeHazeSource && isHomeHazeConsumerActive) {
+                            Modifier.hazeSource(state = homeHazeState, zIndex = -1f)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .homeWallpaper(
+                        image = parallaxWallpaperImage,
+                        scrolls = settings.wallpaperScrolls,
+                    ) { wallpaperScrollX.floatValue }
+                    .background(Color.Black.copy(alpha = settings.wallpaperScrimAlpha.coerceIn(0f, 0.85f)))
+                    .wallpaperDepthAndTopShadow(
+                        showTopShadow = settings.wallpaperTopShadow,
+                        topShadowStrength = settings.wallpaperTopShadowStrength,
+                        depthEffect = settings.wallpaperDepthEffect,
+                    ),
+            )
+        }
         val openSearchSettings: () -> Unit = {
             settingsOpenDestination = SettingsDestination.HOME_SCREEN
             isSettingsOpen = true

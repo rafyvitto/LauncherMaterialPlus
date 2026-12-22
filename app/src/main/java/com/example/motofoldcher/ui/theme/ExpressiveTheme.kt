@@ -393,7 +393,11 @@ fun ThemedPanel(
                     lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.10f)
                 }
                 val baseAlpha = (alphaOverride ?: settings.glassOpacity).coerceIn(0.16f, 0.72f)
-                val useLiveHaze = hazeState != null
+                // On Home (no explicit overlay backdrop) the glass bends what's live behind it: the
+                // launcher-drawn wallpaper and the Home pages ([LocalHomeBackdropHazeState]).
+                val homeLiquidState = if (hazeState == null) LocalHomeBackdropHazeState.current else null
+                val backdropState = hazeState ?: homeLiquidState
+                val useLiveHaze = backdropState != null
                 // Keep Liquid Glass crystal-clear: transparent Surface when live Haze 2 is active,
                 // or a clean luminous optical glass tint when floating directly over live wallpaper.
                 val surfaceColor = if (useLiveHaze) {
@@ -408,7 +412,7 @@ fun ThemedPanel(
                     modifier = modifier
                         .clip(shape)
                         .liquidGlassHazeBackdrop(
-                            hazeState = hazeState,
+                            hazeState = backdropState,
                             shape = shape,
                             enabled = useLiveHaze,
                             blurStrength = settings.glassBlurStrength,
@@ -416,6 +420,7 @@ fun ThemedPanel(
                             specularStrength = settings.glassHighlightStrength,
                             containerColor = basePlate,
                             tintAlpha = (baseAlpha * 0.36f).coerceIn(0.08f, 0.24f),
+                            liveBackdrop = homeLiquidState != null,
                         )
                         .liquidGlassLensRim(
                             shape = shape,
@@ -449,7 +454,12 @@ fun ThemedPanel(
                 }
                 val defaultFrostAlpha = (settings.glassOpacity + 0.14f).coerceIn(0.32f, 0.84f)
                 val baseAlpha = (alphaOverride ?: defaultFrostAlpha).coerceIn(0.24f, 0.88f)
-                val useLiveHaze = hazeState != null
+                // With the live Home backdrop (scrolling wallpaper), the launcher-drawn wallpaper is part of
+                // the captured layers, so the frost follows it instead of the fixed pre-blurred snapshot.
+                val liveHomeBackdrop = LocalHomeBackdropHazeState.current
+                val backdropState = hazeState ?: liveHomeBackdrop
+                val useLiveHaze = backdropState != null
+                val frostFromLiveWallpaper = liveHomeBackdrop != null
                 // Layering (matches the studio frosted-glass reference):
                 // 1. real screen-aligned Gaussian-blurred wallpaper + luminous milky veil
                 // 2. optional Haze 2 creamy blur of Home icons/widgets behind the surface
@@ -462,17 +472,22 @@ fun ThemedPanel(
                         .clip(shape)
                         .frostedWallpaperBackdrop(
                             shape = shape,
-                            enabled = true,
+                            enabled = !frostFromLiveWallpaper,
                             dark = dark,
                             frostOpacity = baseAlpha,
                             tintColor = frostPlate,
                         )
                         .material3FrostedBackdrop(
-                            hazeState = hazeState,
+                            hazeState = backdropState,
                             enabled = useLiveHaze,
                             blurStrength = settings.glassBlurStrength,
                             tintColor = frostPlate,
-                            tintAlpha = (baseAlpha * 0.36f).coerceIn(0.08f, 0.30f),
+                            // Without the snapshot's milky veil, the tint carries the frost.
+                            tintAlpha = if (frostFromLiveWallpaper) {
+                                (baseAlpha * 0.55f).coerceIn(0.18f, 0.46f)
+                            } else {
+                                (baseAlpha * 0.36f).coerceIn(0.08f, 0.30f)
+                            },
                             noiseFactor = 0.05f,
                         )
                         .frostedAcrylicBevel(

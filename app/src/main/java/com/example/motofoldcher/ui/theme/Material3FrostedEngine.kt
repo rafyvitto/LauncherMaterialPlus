@@ -150,6 +150,17 @@ data class BlurredWallpaperSnapshot(
  */
 val LocalBlurredWallpaper = compositionLocalOf<BlurredWallpaperSnapshot?> { null }
 
+/**
+ * Live backdrop for Liquid Glass on Home: the wallpaper (drawn by the launcher) and the Home pages are
+ * captured as layers, and the Dock, search bar, folders and widget frames bend whatever is behind them
+ * in real time. Null when Liquid Glass isn't active or the wallpaper can't be drawn by the launcher.
+ */
+val LocalHomeBackdropHazeState = compositionLocalOf<HazeState?> { null }
+
+/** Layer order for [LocalHomeBackdropHazeState]: glass inside a layer only bends the layers below it. */
+const val HOME_BACKDROP_WALLPAPER_Z = 0f
+const val HOME_BACKDROP_PAGES_Z = 1f
+
 /** Pure deterministic calculations for Material 3 Frosted blur, fallbacks, and AOSP caps. */
 object FrostedGlassMath {
     /** AOSP guidance from material-3-frosted: cap window blur-behind cleanly at 80 px. */
@@ -157,6 +168,14 @@ object FrostedGlassMath {
     const val MIN_HAZE_BLUR_DP = 14f
     const val MAX_HAZE_BLUR_DP = 44f
     const val WALLPAPER_SAMPLE_WIDTH_PX = 280
+
+    /** Light blur for Liquid Glass over live Home content (shapes stay recognizable through the glass). */
+    fun computeLiquidLiveBlurDp(blurStrength: Float): Float =
+        2f + blurStrength.coerceIn(0f, 1f) * 8f
+
+    /** How far Liquid Glass on Home pulls in content at its curved edge, in dp. */
+    fun computeLiquidLiveDisplacementDp(refractionStrength: Float): Float =
+        14f + refractionStrength.coerceIn(0f, 1f) * 18f
 
     /** Maps normalized `glassBlurStrength` (0f..1f) into a rich, creamy Haze blur radius in dp. */
     fun computeBlurRadiusDp(blurStrength: Float): Float {
@@ -1321,6 +1340,11 @@ fun Modifier.liquidGlassHazeBackdrop(
     specularStrength: Float = 0.9f,
     containerColor: Color? = null,
     tintAlpha: Float = 0.14f,
+    /**
+     * Home surfaces over the live wallpaper / pages ([LocalHomeBackdropHazeState]): lighter blur and a stronger,
+     * wider bend at the curved edge, like iOS-style liquid glass.
+     */
+    liveBackdrop: Boolean = false,
 ): Modifier {
     if (!enabled || hazeState == null) return this
     // @Composable factory instead of Modifier.composed (see material3FrostedBackdrop).
@@ -1329,17 +1353,30 @@ fun Modifier.liquidGlassHazeBackdrop(
     run {
         val cs = MaterialTheme.colorScheme
         val baseContainer = containerColor ?: cs.surfaceContainerLow
-        val blurDp: Dp = (FrostedGlassMath.computeBlurRadiusDp(blurStrength) * 0.65f)
-            .coerceIn(8f, 24f).dp
+        val blurDp: Dp = if (liveBackdrop) {
+            FrostedGlassMath.computeLiquidLiveBlurDp(blurStrength).dp
+        } else {
+            (FrostedGlassMath.computeBlurRadiusDp(blurStrength) * 0.65f).coerceIn(8f, 24f).dp
+        }
         val clampedRefract = LiquidLightMath.clampRefractionStrength(refractionStrength)
+        val displacementDp = if (liveBackdrop) {
+            FrostedGlassMath.computeLiquidLiveDisplacementDp(clampedRefract)
+        } else {
+            8f + clampedRefract * 12f
+        }
         val clampedChroma = (clampedRefract * 0.22f).coerceIn(0f, 0.22f)
         val roundedShape = (shape as? RoundedCornerShape) ?: RoundedCornerShape(24.dp)
 
         // CRITICAL for transparent wallpaper-backed launcher windows:
         // Use a balanced translucent backgroundColor so empty home-screen areas still have rich
         // optical glass depth while icons/widgets behind the surface refract cleanly in real time.
-        val style = remember(baseContainer, tintAlpha, roundedShape, specularStrength, clampedChroma, clampedRefract, blurDp) { GlassStyle.regular.then {
-            backgroundColor(baseContainer.copy(alpha = (tintAlpha * 1.15f).coerceIn(0.14f, 0.36f)))
+        val style = remember(baseContainer, tintAlpha, roundedShape, specularStrength, clampedChroma, clampedRefract, blurDp, displacementDp, liveBackdrop) { GlassStyle.regular.then {
+            // Over live content keep the glass clear so what's behind shows through in colour.
+            backgroundColor(
+                baseContainer.copy(
+                    alpha = if (liveBackdrop) (tintAlpha * 0.8f).coerceIn(0.04f, 0.16f) else (tintAlpha * 1.15f).coerceIn(0.14f, 0.36f),
+                ),
+            )
             tint(Color.White.copy(alpha = tintAlpha.coerceIn(0.08f, 0.26f)))
             shape(roundedShape)
             specularIntensity((specularStrength * 0.68f).coerceIn(0.15f, 1f))
@@ -1349,8 +1386,8 @@ fun Modifier.liquidGlassHazeBackdrop(
             chromaticAberrationStrength(clampedChroma)
             optics(
                 GlassOptics(
-                    refractionStrength = clampedRefract,
-                    refractionDisplacement = (8f + clampedRefract * 12f).dp,
+                    refractionStrength = if (liveBackdrop) (0.45f + clampedRefract * 0.55f) else clampedRefract,
+                    refractionDisplacement = displacementDp.dp,
                     blurRadius = OpticalSizeValue.Fixed(blurDp),
                     refractionDetailIntensity = 0f,
                 ),

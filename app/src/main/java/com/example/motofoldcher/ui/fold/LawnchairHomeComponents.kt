@@ -244,6 +244,11 @@ import com.rafyvitto.MotoFoldcher.ui.theme.frostedAcrylicBevel
 import com.rafyvitto.MotoFoldcher.ui.theme.frostedWallpaperBackdrop
 import com.rafyvitto.MotoFoldcher.ui.theme.glassEdge
 import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassLensRim
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeBackdropHazeState
+import com.rafyvitto.MotoFoldcher.ui.theme.HOME_BACKDROP_PAGES_Z
+import com.rafyvitto.MotoFoldcher.ui.theme.liquidGlassHazeBackdrop
+import com.rafyvitto.MotoFoldcher.ui.theme.material3FrostedBackdrop
+import dev.chrisbanes.haze.hazeSource
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberAccentColors
 import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import com.rafyvitto.MotoFoldcher.ui.theme.toExpressiveShape
@@ -1417,8 +1422,17 @@ fun LawnchairWorkspace(
         }
         .let { if (isOverviewMode) it.clickable(onClick = onExitOverview) else it }
 
+    // Liquid Glass: the Home pages are the layer above the wallpaper that the Dock / search bar bend live.
+    val homeBackdropHazeState = LocalHomeBackdropHazeState.current
     Box(
         modifier = modifier
+            .then(
+                if (homeBackdropHazeState != null) {
+                    Modifier.hazeSource(state = homeBackdropHazeState, zIndex = HOME_BACKDROP_PAGES_Z)
+                } else {
+                    Modifier
+                },
+            )
             .onSizeChanged { workspaceSlotHeightPx = it.height.toFloat() }
             .layout { measurable, constraints ->
                 val forcedHeight = normalWorkspaceHeightPx.roundToInt()
@@ -4828,6 +4842,11 @@ private fun Modifier.folderPlate(shape: Shape, settings: LauncherSettings): Modi
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val isDarkFolder = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    // Liquid Glass folders bend what's live behind them (the wallpaper); the tint then stays light.
+    val homeBackdropHazeState = LocalHomeBackdropHazeState.current
+    val refractWallpaper = spec.glass && homeBackdropHazeState != null
+    // Frosted folders frost the live (scrolling) wallpaper instead of the fixed snapshot.
+    val frostLiveWallpaper = spec.frosted && homeBackdropHazeState != null
     val bgColor = when {
         spec.glass -> {
             val liquidPlate = if (isDarkFolder) {
@@ -4835,7 +4854,11 @@ private fun Modifier.folderPlate(shape: Shape, settings: LauncherSettings): Modi
             } else {
                 lerp(Color(0xFFFFFFFF), MaterialTheme.colorScheme.primary, 0.10f)
             }
-            liquidPlate.copy(alpha = (settings.glassOpacity * 0.72f).coerceIn(0.20f, 0.50f))
+            if (refractWallpaper) {
+                liquidPlate.copy(alpha = (settings.glassOpacity * 0.34f).coerceIn(0.08f, 0.24f))
+            } else {
+                liquidPlate.copy(alpha = (settings.glassOpacity * 0.72f).coerceIn(0.20f, 0.50f))
+            }
         }
         spec.frosted -> {
             val frostPlate = if (isDarkFolder) {
@@ -4856,9 +4879,27 @@ private fun Modifier.folderPlate(shape: Shape, settings: LauncherSettings): Modi
     }
     return this
         .clip(shape)
+        .liquidGlassHazeBackdrop(
+            hazeState = homeBackdropHazeState,
+            shape = shape,
+            enabled = refractWallpaper,
+            blurStrength = settings.glassBlurStrength,
+            refractionStrength = settings.liquidRefractionStrength,
+            specularStrength = settings.glassHighlightStrength,
+            tintAlpha = 0.10f,
+            liveBackdrop = true,
+        )
+        .material3FrostedBackdrop(
+            hazeState = homeBackdropHazeState,
+            enabled = frostLiveWallpaper,
+            blurStrength = settings.glassBlurStrength,
+            tintColor = if (isDarkFolder) Color(0xFF282E3A) else Color(0xFFF2F5FB),
+            tintAlpha = (settings.glassOpacity + 0.08f).coerceIn(0.24f, 0.46f),
+            noiseFactor = 0.05f,
+        )
         .frostedWallpaperBackdrop(
             shape = shape,
-            enabled = spec.frosted,
+            enabled = spec.frosted && !frostLiveWallpaper,
             dark = isDarkFolder,
             frostOpacity = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f),
         )

@@ -56,6 +56,13 @@ object ParallaxWallpaperMath {
         return IntSize((bitmapW * scale).roundToInt(), (bitmapH * scale).roundToInt())
     }
 
+    /** Size of a fixed (non-scrolling) wallpaper covering [rootW]x[rootH], centre-cropped like Android does. */
+    fun coverSize(bitmapW: Int, bitmapH: Int, rootW: Int, rootH: Int): IntSize {
+        if (bitmapW <= 0 || bitmapH <= 0 || rootW <= 0 || rootH <= 0) return IntSize(rootW, rootH)
+        val scale = max(rootW.toFloat() / bitmapW, rootH.toFloat() / bitmapH)
+        return IntSize((bitmapW * scale).roundToInt(), (bitmapH * scale).roundToInt())
+    }
+
     /** Top-left of the drawn wallpaper for scroll position [x] (0 = first page, 1 = last page). */
     fun offset(drawSize: IntSize, rootW: Int, rootH: Int, x: Float): IntOffset {
         val travel = (drawSize.width - rootW).coerceAtLeast(0)
@@ -151,6 +158,26 @@ fun rememberParallaxWallpaperImage(enabled: Boolean, rootHeightPx: Int): ImageBi
     }
 
     return if (enabled) image else null
+}
+
+/**
+ * Draws the launcher's own copy of the wallpaper behind the content: sliding with the Home pages when
+ * [scrolls], otherwise fixed and centre-cropped like the system wallpaper. No-op when [image] is null.
+ */
+fun Modifier.homeWallpaper(image: ImageBitmap?, scrolls: Boolean, scrollX: () -> Float): Modifier = when {
+    image == null -> this
+    scrolls -> parallaxWallpaper(image, scrollX)
+    else -> drawBehind {
+        val rootW = size.width.roundToInt()
+        val rootH = size.height.roundToInt()
+        val drawSize = ParallaxWallpaperMath.coverSize(image.width, image.height, rootW, rootH)
+        drawImage(
+            image = image,
+            dstOffset = IntOffset((rootW - drawSize.width) / 2, (rootH - drawSize.height) / 2),
+            dstSize = drawSize,
+            filterQuality = FilterQuality.Medium,
+        )
+    }
 }
 
 /**
