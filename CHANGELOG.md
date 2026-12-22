@@ -2,6 +2,20 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.6.14] - 2026-12-21
+
+### New Features
+- **Taskbar shape**: Taskbar → Taskbar Options has a new shape picker for the floating taskbar: **Theme** (your design system's corners, as before), **Capsule**, **Rounded** or **Square**.
+- **Taskbar background (One UI look)**: a new switch removes the taskbar's bar fill, border, shadow and glass effect so the icons float on their own, like One UI's taskbar. The All Apps button, divider and running-app dots stay.
+- **Icon shadow**: with the taskbar background off, each icon gets a soft drop shadow so it stays easy to see over any app.
+- Both new taskbar settings are included in launcher backups.
+
+### Bug Fixes
+- Fixed the inner screen search bar sliding away with the first Home page and dropping under widgets when swiping between pages. With **Above dock** chosen, there is now one fixed search bar centred directly above the dock on every page, on both screens.
+
+### Improvements
+- The "Above dock / Right pane" search bar position is now simply called **Above dock**.
+
 ## [v1.6.13] - 2026-12-21
 
 ### New Features
