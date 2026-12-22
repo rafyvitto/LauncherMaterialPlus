@@ -951,7 +951,14 @@ private fun PersistentTaskbarPillHost(
     val accent = rememberAccentColors()
     val darkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val pillCorner = spec.uniformCorner ?: if (dockedInButtonBar) 20.dp else if (spec.isTranslucent) 28.dp else 24.dp
-    val pillShape = RoundedCornerShape(pillCorner)
+    val pillShape = when (settings.taskbarShape) {
+        com.rafyvitto.MotoFoldcher.fold.TaskbarShape.MATCH_THEME -> RoundedCornerShape(pillCorner)
+        com.rafyvitto.MotoFoldcher.fold.TaskbarShape.CAPSULE -> RoundedCornerShape(percent = 50)
+        com.rafyvitto.MotoFoldcher.fold.TaskbarShape.ROUNDED -> RoundedCornerShape(if (dockedInButtonBar) 12.dp else 16.dp)
+        com.rafyvitto.MotoFoldcher.fold.TaskbarShape.SQUARE -> RoundedCornerShape(4.dp)
+    }
+    // One UI style: with the background off the icons float on their own (no fill, border, shadow or glass).
+    val showBarBackground = settings.taskbarShowBackground
     val pillColor = when {
         spec.glass -> (if (darkSurface) Color(0xFF141C2B) else Color(0xFFFFFFFF))
             .copy(alpha = (settings.glassOpacity * 0.78f + 0.14f).coerceIn(0.28f, 0.62f))
@@ -1057,10 +1064,10 @@ private fun PersistentTaskbarPillHost(
             var collapseDrag by remember { mutableStateOf(0f) }
             Surface(
                 shape = pillShape,
-                color = if (spec.frosted) Color.Transparent else pillColor,
-                tonalElevation = if (spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
-                shadowElevation = if (spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
-                border = if (spec.isTranslucent) null else BorderStroke(
+                color = if (!showBarBackground || spec.frosted) Color.Transparent else pillColor,
+                tonalElevation = if (!showBarBackground || spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 4.dp else 8.dp,
+                shadowElevation = if (!showBarBackground || spec.lite || spec.isTranslucent) 0.dp else if (dockedInButtonBar) 6.dp else 12.dp,
+                border = if (!showBarBackground || spec.isTranslucent) null else BorderStroke(
                     width = 1.dp,
                     color = if (spec.accentChrome) {
                         accent.onPanel.copy(alpha = 0.18f)
@@ -1077,19 +1084,19 @@ private fun PersistentTaskbarPillHost(
                     .clip(pillShape)
                     .frostedWallpaperBackdrop(
                         shape = pillShape,
-                        enabled = spec.frosted,
+                        enabled = spec.frosted && showBarBackground,
                         dark = darkSurface,
                         frostOpacity = (settings.glassOpacity + 0.12f).coerceIn(0.30f, 0.66f),
                     )
                     .liquidGlassLensRim(
                         shape = pillShape,
-                        enabled = spec.glass,
+                        enabled = spec.glass && showBarBackground,
                         dark = darkSurface,
                         specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
                         dispersion = settings.liquidRefractionStrength,
                         rimAlpha = 0.30f,
                     )
-                    .frostedAcrylicBevel(pillShape, enabled = spec.frosted, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
+                    .frostedAcrylicBevel(pillShape, enabled = spec.frosted && showBarBackground, dark = darkSurface, sheenStrength = settings.glassHighlightStrength)
                     .pointerInput(collapseThresholdPx) {
                         detectVerticalDragGestures(
                             onDragStart = { collapseDrag = 0f },
@@ -1123,6 +1130,7 @@ private fun PersistentTaskbarPillHost(
                                 MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
                             },
                             modifier = Modifier
+                                .floatingIconShadow(!showBarBackground)
                                 .size(iconSizeDp.dp)
                                 .clip(CircleShape)
                                 .clickable {
@@ -1148,7 +1156,7 @@ private fun PersistentTaskbarPillHost(
 
                     resolvedSlots.dockPackages.forEach { pkg ->
                         val app = appByPkg[pkg] ?: return@forEach
-                        Box(modifier = Modifier.width((iconSizeDp + 3f).dp)) {
+                        Box(modifier = Modifier.width((iconSizeDp + 3f).dp).floatingIconShadow(!showBarBackground)) {
                             FastAppIconTile(
                                 app = app,
                                 iconSizeDp = iconSizeDp,
@@ -1183,7 +1191,7 @@ private fun PersistentTaskbarPillHost(
                         val app = appByPkg[pkg] ?: return@forEach
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width((iconSizeDp + 3f).dp),
+                            modifier = Modifier.width((iconSizeDp + 3f).dp).floatingIconShadow(!showBarBackground),
                         ) {
                             FastAppIconTile(
                                 app = app,
@@ -1217,7 +1225,9 @@ private fun PersistentTaskbarPillHost(
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onExpandChanged(false)
                         },
-                        modifier = Modifier.size(if (dockedInButtonBar) 24.dp else 28.dp),
+                        modifier = Modifier
+                            .floatingIconShadow(!showBarBackground, strength = 0.7f)
+                            .size(if (dockedInButtonBar) 24.dp else 28.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
@@ -1231,6 +1241,30 @@ private fun PersistentTaskbarPillHost(
         }
     }
 }
+
+/**
+ * Faint soft shadow under a taskbar icon when the bar background is off (One UI look), so icons stay
+ * readable over any app. Drawn as a radial gradient centred a little below the icon: works for every
+ * icon shape and costs one draw call, no extra layers or layout.
+ * The icon is square at the top of its slot, so its centre is half the slot width down.
+ */
+private fun Modifier.floatingIconShadow(enabled: Boolean, strength: Float = 1f): Modifier =
+    if (!enabled) this else drawBehind {
+        val radius = size.width * 0.70f
+        val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.width / 2f + size.width * 0.08f)
+        drawCircle(
+            brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                0f to Color.Black.copy(alpha = 0.50f * strength),
+                0.55f to Color.Black.copy(alpha = 0.30f * strength),
+                0.8f to Color.Black.copy(alpha = 0.10f * strength),
+                1f to Color.Transparent,
+                center = center,
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
+    }
 
 @Composable
 private fun FloatingAppDrawerOverlay(

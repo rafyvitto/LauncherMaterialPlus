@@ -2083,7 +2083,6 @@ fun LawnchairWorkspace(
                                         onToggleHomePin = onToggleHomePin,
                                         onHideApp = onHideApp,
                                         onDropAppMove = onDropAppMove,
-                                        showRightBottomQsb = false,
                                         onOpenDrawerBySwipe = onOpenDrawerBySwipe,
                                         onLaunchAppPair = onLaunchAppPair,
                                         onOpenSearchSettings = onOpenSearchSettings,
@@ -2143,10 +2142,6 @@ fun LawnchairWorkspace(
                                         onToggleHomePin = onToggleHomePin,
                                         onHideApp = onHideApp,
                                         onDropAppMove = onDropAppMove,
-                                        showRightBottomQsb = settings.showSearchBar &&
-                                            settings.searchBarPlacement == SearchBarPlacement.ABOVE_DOCK &&
-                                            !isOverviewMode &&
-                                            spreadIdx == 0,
                                         onOpenDrawerBySwipe = onOpenDrawerBySwipe,
                                         onLaunchAppPair = onLaunchAppPair,
                                         onOpenSearchSettings = onOpenSearchSettings,
@@ -2616,7 +2611,6 @@ private fun UnfoldedSplitPane(
     onToggleHomePin: ((String, Boolean) -> Unit)?,
     onHideApp: ((String) -> Unit)?,
     onDropAppMove: (draggedPkg: String, targetPkg: String?, targetPage: Int, fromDock: Boolean, toDock: Boolean, inUnfolded: Boolean) -> Unit,
-    showRightBottomQsb: Boolean,
     onOpenDrawerBySwipe: () -> Unit,
     onLaunchAppPair: () -> Unit,
     onOpenSearchSettings: (() -> Unit)?,
@@ -2705,15 +2699,6 @@ private fun UnfoldedSplitPane(
                     onStartResizeWidget = onStartResizeWidget,
                     onFinishResizeWidget = onFinishResizeWidget,
                     onResizeWidgetGrid = onResizeWidgetGrid,
-                )
-            }
-            if (showRightBottomQsb) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LawnchairQsbBar(
-                    settings = settings,
-                    onOpenSearch = onOpenDrawerBySwipe,
-                    onLaunchAppPair = onLaunchAppPair,
-                    onOpenSearchSettings = onOpenSearchSettings,
                 )
             }
         }

@@ -360,7 +360,7 @@ enum class SearchBarPlacement(
     val label: String,
     val description: String,
 ) {
-    ABOVE_DOCK("above_dock", "Above dock / Right pane", "Positioned above the dock (bottom-right pane when unfolded)"),
+    ABOVE_DOCK("above_dock", "Above dock", "Fixed directly above the dock on every page, on both screens"),
     BELOW_DOCK("below_dock", "Bottom (Below dock)", "Classic bottom search pill anchored below the dock"),
     TOP("top", "Top of home screen", "Placed near the top beneath the header widget"),
     ;
@@ -756,6 +756,26 @@ object PrefKeys {
     val TASKBAR_AUTO_HIDE_SECONDS = intPreferencesKey("exp_taskbar_auto_hide_seconds")
     val TASKBAR_OPEN_ANIMATION = stringPreferencesKey("taskbar_open_animation")
     val TASKBAR_DRAWER_TRANSITION_ANIMATION = stringPreferencesKey("exp_taskbar_drawer_transition_anim")
+    val TASKBAR_SHAPE = stringPreferencesKey("exp_taskbar_shape")
+    val TASKBAR_SHOW_BACKGROUND = booleanPreferencesKey("exp_taskbar_show_background")
+}
+
+/** Outline of the expanded floating taskbar. */
+enum class TaskbarShape(
+    val key: String,
+    val label: String,
+) {
+    /** The design system's own corners (previous behaviour). */
+    MATCH_THEME("match_theme", "Theme"),
+    CAPSULE("capsule", "Capsule"),
+    ROUNDED("rounded", "Rounded"),
+    SQUARE("square", "Square"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): TaskbarShape =
+            entries.firstOrNull { it.key == key } ?: MATCH_THEME
+    }
 }
 
 enum class FolderPopupMode(
@@ -1056,6 +1076,9 @@ data class LauncherSettings(
     val taskbarBottomOffsetDp: Int = 8,
     val taskbarAutoHideSeconds: Int = 6,
     val taskbarOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.SPRING_ZOOM,
+    val taskbarShape: TaskbarShape = TaskbarShape.MATCH_THEME,
+    /** False = One UI style: icons float with no bar background, border or shadow. */
+    val taskbarShowBackground: Boolean = true,
     val taskbarDrawerTransitionAnimation: DrawerTransitionAnimation = DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM,
 ) {
     val coverHomePackages: List<String> get() = coverHomePages.flatten().filter { it.isNotEmpty() && !HomeFolderSlots.isToken(it) }
@@ -1488,6 +1511,8 @@ private fun parseLauncherSettings(
             taskbarBottomOffsetDp = (prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] ?: 8).coerceIn(0, 72),
             taskbarAutoHideSeconds = (prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] ?: 6).coerceIn(0, 15),
             taskbarOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.TASKBAR_OPEN_ANIMATION]),
+    taskbarShape = TaskbarShape.fromKey(prefs[PrefKeys.TASKBAR_SHAPE]),
+    taskbarShowBackground = prefs[PrefKeys.TASKBAR_SHOW_BACKGROUND] ?: true,
             taskbarDrawerTransitionAnimation = DrawerTransitionAnimation.fromKey(prefs[PrefKeys.TASKBAR_DRAWER_TRANSITION_ANIMATION]),
         )
 }
@@ -1639,6 +1664,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.TASKBAR_BOTTOM_OFFSET_DP] = updated.taskbarBottomOffsetDp.coerceIn(0, 72)
         prefs[PrefKeys.TASKBAR_AUTO_HIDE_SECONDS] = updated.taskbarAutoHideSeconds.coerceIn(0, 15)
         prefs[PrefKeys.TASKBAR_OPEN_ANIMATION] = updated.taskbarOpenAnimation.key
+    prefs[PrefKeys.TASKBAR_SHAPE] = updated.taskbarShape.key
+    prefs[PrefKeys.TASKBAR_SHOW_BACKGROUND] = updated.taskbarShowBackground
         prefs[PrefKeys.TASKBAR_DRAWER_TRANSITION_ANIMATION] = updated.taskbarDrawerTransitionAnimation.key
     }
 }

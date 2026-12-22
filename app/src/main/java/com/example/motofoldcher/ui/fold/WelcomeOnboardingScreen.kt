@@ -347,7 +347,7 @@ fun WelcomeOnboardingScreen(
                                             label = {
                                                 Text(
                                                     text = when (placement) {
-                                                        SearchBarPlacement.ABOVE_DOCK -> if (isFoldableDevice) "Above dock / Right pane" else "Above dock"
+                                                        SearchBarPlacement.ABOVE_DOCK -> "Above dock"
                                                         SearchBarPlacement.BELOW_DOCK -> "Below dock"
                                                         SearchBarPlacement.TOP -> "Top of screen"
                                                     },

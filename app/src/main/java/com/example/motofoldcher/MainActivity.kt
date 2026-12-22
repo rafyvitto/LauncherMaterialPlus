@@ -2253,24 +2253,24 @@ fun ExpressiveFoldableHome(
                     )
                 }
             } else {
-                val rightPaneAlreadyHasQsb = screenState.isLargeScreen &&
-                    (settings.homeLayout == FoldHomeLayout.PAGES || settings.homeLayout == FoldHomeLayout.INDEPENDENT) &&
-                    activeHomePage == 0
-
-                if (settings.showSearchBar &&
-                    settings.searchBarPlacement == SearchBarPlacement.ABOVE_DOCK &&
-                    !rightPaneAlreadyHasQsb
-                ) {
+                // One fixed search bar, centred directly above the dock on every page and screen. (The inner
+                // screen used to put it inside the first page's right half, where it slid away with the page
+                // and was swapped for a second bar on the other pages.)
+                if (settings.showSearchBar && settings.searchBarPlacement == SearchBarPlacement.ABOVE_DOCK) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    LawnchairQsbBar(
-                        settings = settings,
-                        onOpenSearch = { isDrawerOpen = true },
-                        onLaunchAppPair = triggerAppPair,
-                        isCompactCover = !screenState.isLargeScreen,
-                        isUnfoldedFullWidth = screenState.isLargeScreen,
-                        isFoldableDevice = isFoldableDevice,
-                        onOpenSearchSettings = openSearchSettings,
-                    )
+                    // Explicitly centred: on the wide inner screen the bar is capped at 500 dp, so it must
+                    // not depend on the parent column's alignment to sit over the (centred) dock.
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        LawnchairQsbBar(
+                            settings = settings,
+                            onOpenSearch = { isDrawerOpen = true },
+                            onLaunchAppPair = triggerAppPair,
+                            isCompactCover = !screenState.isLargeScreen,
+                            isUnfoldedFullWidth = screenState.isLargeScreen,
+                            isFoldableDevice = isFoldableDevice,
+                            onOpenSearchSettings = openSearchSettings,
+                        )
+                    }
                 }
 
                 if ((settings.showDock || dragState.draggingPkg != null) &&

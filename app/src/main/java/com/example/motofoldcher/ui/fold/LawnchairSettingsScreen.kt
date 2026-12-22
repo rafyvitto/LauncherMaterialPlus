@@ -3986,6 +3986,56 @@ private fun TaskbarSettingsContent(
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(
+                    text = "Taskbar background",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = if (settings.taskbarShowBackground) {
+                        "Icons sit on a bar styled by your design system"
+                    } else {
+                        "One UI look: icons float on their own, no bar, border or shadow"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = settings.taskbarShowBackground,
+                onCheckedChange = { checked -> onUpdate { it.copy(taskbarShowBackground = checked) } },
+            )
+        }
+
+        if (settings.taskbarShowBackground) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Taskbar shape",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Theme keeps your design system's corners",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = com.rafyvitto.MotoFoldcher.fold.TaskbarShape.entries.map {
+                        ExpressiveButtonGroupItem(it, it.label)
+                    },
+                    selectedValue = settings.taskbarShape,
+                    onSelect = { shape -> onUpdate { it.copy(taskbarShape = shape) } },
+                    height = 42.dp,
+                )
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "Recent apps shown: ${settings.taskbarRecentCount}",

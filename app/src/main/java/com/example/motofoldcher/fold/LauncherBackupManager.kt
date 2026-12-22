@@ -218,6 +218,8 @@ object LauncherBackupManager {
         put("appDrawerEnabled", settings.appDrawerEnabled)
         put("wallpaperScrolls", settings.wallpaperScrolls)
         put("widgetRoundCorners", settings.widgetRoundCorners)
+        put("taskbarShape", settings.taskbarShape.key)
+        put("taskbarShowBackground", settings.taskbarShowBackground)
         put("darkTheme", settings.darkTheme.key)
         put("useDynamicColors", settings.useDynamicColors)
         put("accentColor", settings.accentColor.key)
@@ -316,6 +318,8 @@ object LauncherBackupManager {
         appDrawerEnabled = json.optBoolean("appDrawerEnabled", base.appDrawerEnabled),
         wallpaperScrolls = json.optBoolean("wallpaperScrolls", base.wallpaperScrolls),
         widgetRoundCorners = json.optBoolean("widgetRoundCorners", base.widgetRoundCorners),
+        taskbarShape = TaskbarShape.fromKey(json.optString("taskbarShape", base.taskbarShape.key)),
+        taskbarShowBackground = json.optBoolean("taskbarShowBackground", base.taskbarShowBackground),
         darkTheme = DarkThemeOption.fromKey(json.optString("darkTheme", base.darkTheme.key)),
         useDynamicColors = json.optBoolean("useDynamicColors", base.useDynamicColors),
         accentColor = AccentColorOption.fromKey(json.optString("accentColor", base.accentColor.key)),
