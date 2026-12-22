@@ -117,6 +117,73 @@ object HomeFolderSlots {
         return moved to syncFolderPages(moved, folders, folder.isUnfolded)
     }
 
+    /**
+     * Top-left cell of a large (2×2) folder stored at [cell], or null when the grid is too narrow. A folder in
+     * the last column spans to the left.
+     */
+    fun largeAnchor(cell: Int, columns: Int): Int? = when {
+        columns < 2 || cell < 0 -> null
+        cell % columns == columns - 1 -> cell - 1
+        else -> cell
+    }
+
+    /** The four cells a large folder anchored at [anchor] covers. */
+    fun largeFootprint(anchor: Int, columns: Int): List<Int> =
+        listOf(anchor, anchor + 1, anchor + columns, anchor + columns + 1)
+
+    /**
+     * Clears the 2×2 area of large folder [folderId]: its cell moves to the area's top-left, and whatever sits
+     * in the other three cells moves to the first free cells after it (other large folders' areas are kept
+     * free too), spilling onto later pages if the page is full. Only the moved items change place.
+     */
+    fun makeRoomForLarge(
+        pages: List<List<String>>,
+        contextFolders: List<HomeFolderEntry>,
+        folderId: String,
+        columns: Int,
+        maxPerPage: Int,
+    ): List<List<String>> {
+        if (columns < 2) return pages
+        val result = materialize(pages, contextFolders).map { it.toMutableList() }.toMutableList()
+        val folderToken = token(folderId)
+        val p = result.indexOfFirst { folderToken in it }
+        if (p < 0) return pages
+        val cells = result[p]
+        val stored = cells.indexOf(folderToken)
+        val anchor = largeAnchor(stored, columns) ?: return pages
+        if (anchor != stored) {
+            cells[stored] = cells[anchor]
+            cells[anchor] = folderToken
+        }
+        val area = largeFootprint(anchor, columns)
+        while (cells.size <= area.max()) cells.add(EMPTY_HOME_SLOT)
+        // Other large folders on this page keep their areas free as well.
+        val largeTokens = contextFolders.filter { it.large && it.id != folderId }.mapTo(HashSet()) { token(it.id) }
+        val blocked = HashSet(area)
+        cells.forEachIndexed { i, cell ->
+            if (cell in largeTokens) largeAnchor(i, columns)?.let { blocked += largeFootprint(it, columns) }
+        }
+        val evicted = area.drop(1).mapNotNull { i -> cells[i].takeIf { it.isNotEmpty() }?.also { cells[i] = EMPTY_HOME_SLOT } }
+        val cap = maxPerPage.coerceAtLeast(area.max() + 1)
+        evicted.forEach { item ->
+            var page = p
+            while (true) {
+                while (result.size <= page) result.add(mutableListOf())
+                val target = result[page]
+                val free = (0 until cap).firstOrNull { i ->
+                    (page != p || i !in blocked) && (i >= target.size || target[i].isEmpty())
+                }
+                if (free != null) {
+                    while (target.size <= free) target.add(EMPTY_HOME_SLOT)
+                    target[free] = item
+                    break
+                }
+                page++
+            }
+        }
+        return result.map { it.dropLastWhile { c -> c.isEmpty() } }
+    }
+
     /** Clears a deleted folder's cell (leaves a gap so nothing else moves). */
     fun removeFolderCell(pages: List<List<String>>, folderId: String): List<List<String>> {
         val t = token(folderId)
@@ -473,6 +540,34 @@ object HotseatLogic {
 /** Pure helpers for moving app icons into, out of, and within Home folders. */
 object HomeFolderLogic {
 
+    /**
+     * Drop-and-hold an app onto another Home app: the target's cell becomes [folderId]'s folder cell and the
+     * dragged app's old Home cell (if any) becomes a gap. Returns the pages and the page the folder is on,
+     * or null when [targetPkg] isn't on Home.
+     */
+    fun mergeIntoNewFolder(
+        pages: List<List<String>>,
+        targetPkg: String,
+        draggedPkg: String,
+        folderId: String,
+    ): Pair<List<List<String>>, Int>? {
+        if (targetPkg == draggedPkg || targetPkg.isEmpty()) return null
+        val page = pages.indexOfFirst { targetPkg in it }
+        if (page < 0) return null
+        val token = HomeFolderSlots.token(folderId)
+        val updated = pages.map { cells ->
+            cells.map {
+                when (it) {
+                    targetPkg -> token
+                    draggedPkg -> EMPTY_HOME_SLOT
+                    else -> it
+                }
+            }.dropLastWhile { it.isEmpty() }
+        }.toMutableList()
+        while (updated.size > page + 1 && updated.last().isEmpty()) updated.removeAt(updated.lastIndex)
+        return updated to page
+    }
+
     /** Removes [pkg] from folder [folderId]. A folder left empty is deleted. */
     fun removeFromFolder(folders: List<HomeFolderEntry>, folderId: String?, pkg: String): List<HomeFolderEntry> {
         if (folderId == null) return folders
@@ -582,6 +677,12 @@ class HomeDragState {
     var pointerInRoot by mutableStateOf(Offset.Zero)
     var hoveredTargetPkg by mutableStateOf<String?>(null)
     var hoveredTargetFolderId by mutableStateOf<String?>(null)
+
+    /**
+     * Home app the dragged app has been held over long enough that dropping makes a new folder of the two
+     * (set after a short delay by the launcher; cleared as soon as the pointer leaves that app).
+     */
+    var folderMergeTargetPkg by mutableStateOf<String?>(null)
     var hoveredOverDock by mutableStateOf(false)
     var hoveredDockRank by mutableStateOf<Int?>(null)
     var hoveredOverRemove by mutableStateOf(false)
@@ -671,18 +772,20 @@ class HomeDragState {
         updatePointer(startPosInRoot)
     }
 
+    /** [fromFolderId]: the open folder a sub-folder is dragged out of (null for a folder on Home). */
     fun startFolderDrag(
         folderId: String,
         title: String,
         unfolded: Boolean,
         startPosInRoot: Offset,
+        fromFolderId: String? = null,
     ) {
         draggingPkg = null
         draggingWidgetId = null
         draggingPickerWidget = null
         draggingFromDock = false
         draggingFromDrawer = false
-        draggingFromFolderId = null
+        draggingFromFolderId = fromFolderId
         draggingFolderId = folderId
         draggingFolderTitle = title
         draggingInUnfolded = unfolded
@@ -760,7 +863,8 @@ class HomeDragState {
 
         // Open folder popup panel sits above Home/Dock, so it wins over anything underneath it.
         val panelRect = openFolderPanelBounds
-        val overOpenFolder = draggingPkg != null &&
+        // Apps, and sub-folders picked up inside the open folder, can be dropped back onto its panel.
+        val overOpenFolder = (draggingPkg != null || (draggingFolderId != null && draggingFromFolderId != null)) &&
             !hoveredOverRemove &&
             panelRect != null &&
             panelRect.contains(posInRoot)
@@ -839,6 +943,9 @@ class HomeDragState {
         } else {
             null
         }
+        if (folderMergeTargetPkg != null && (folderMergeTargetPkg != hoveredTargetPkg || overDock)) {
+            folderMergeTargetPkg = null
+        }
     }
 
     /**
@@ -866,6 +973,13 @@ class HomeDragState {
     /** Whether a touch at [posInRoot] starts on scrollable widget content (lists, scroll views, stacks). */
     fun isPointOverScrollableWidget(posInRoot: Offset): Boolean =
         widgetScrollHitTests.values.any { test -> runCatching { test(posInRoot) }.getOrDefault(false) }
+
+    /** Ids of Home folders whose icon handles vertical swipes itself (cover mode / swipe actions). */
+    var swipeFolderIds: Set<String> = emptySet()
+
+    /** True when a touch at [posInRoot] starts on a folder icon that owns vertical swipes. */
+    fun isPointOverSwipeFolder(posInRoot: Offset): Boolean =
+        swipeFolderIds.any { id -> folderItemBounds[id]?.contains(posInRoot) == true }
 
     fun isPointOverInteractiveItem(posInRoot: Offset): Boolean {
         if (dockContainerBounds?.inflate(12f)?.contains(posInRoot) == true) return true
@@ -901,6 +1015,7 @@ class HomeDragState {
         draggingPickerWidget = null
         hoveredTargetPkg = null
         hoveredTargetFolderId = null
+        folderMergeTargetPkg = null
         hoveredOverDock = false
         hoveredDockRank = null
         hoveredOverRemove = false

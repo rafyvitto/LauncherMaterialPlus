@@ -279,6 +279,7 @@ object LauncherBackupManager {
         put("widgetSpacingDp", settings.widgetSpacingDp.toDouble())
         put("widgetShowBackground", settings.widgetShowBackground)
         put("folderPopupMode", settings.folderPopupMode.key)
+        put("folderAutoSize", settings.folderAutoSize)
         put("folderOpenAnimation", settings.folderOpenAnimation.key)
         put("drawerTransitionAnimation", settings.drawerTransitionAnimation.key)
         put("popupMenuAnimation", settings.popupMenuAnimation.key)
@@ -379,6 +380,7 @@ object LauncherBackupManager {
         widgetSpacingDp = json.optDouble("widgetSpacingDp", base.widgetSpacingDp.toDouble()).toFloat().coerceIn(0f, 28f),
         widgetShowBackground = json.optBoolean("widgetShowBackground", base.widgetShowBackground),
         folderPopupMode = FolderPopupMode.fromKey(json.optString("folderPopupMode", base.folderPopupMode.key)),
+        folderAutoSize = json.optBoolean("folderAutoSize", base.folderAutoSize),
         folderOpenAnimation = FolderOpenAnimation.fromKey(json.optString("folderOpenAnimation", base.folderOpenAnimation.key)),
         drawerTransitionAnimation = DrawerTransitionAnimation.fromKey(json.optString("drawerTransitionAnimation", base.drawerTransitionAnimation.key)),
         popupMenuAnimation = PopupMenuAnimation.fromKey(json.optString("popupMenuAnimation", base.popupMenuAnimation.key)),
@@ -399,22 +401,32 @@ object LauncherBackupManager {
         put("unfoldedHomePackages", JSONArray(settings.unfoldedHomePackages))
         put("coverHomePages", JSONArray(settings.coverHomePages.map { JSONArray(it) }))
         put("unfoldedHomePages", JSONArray(settings.unfoldedHomePages.map { JSONArray(it) }))
-        put(
-            "homeFolders",
-            JSONArray().apply {
-                settings.homeFolders.forEach { folder ->
-                    put(
-                        JSONObject().apply {
-                            put("id", folder.id)
-                            put("title", folder.title)
-                            put("pageIndex", folder.pageIndex)
-                            put("packages", JSONArray(folder.packages))
-                            put("isUnfolded", folder.isUnfolded)
-                        },
-                    )
-                }
-            },
-        )
+        fun foldersJson(folders: List<HomeFolderEntry>) = JSONArray().apply {
+            folders.forEach { folder ->
+                put(
+                    JSONObject().apply {
+                        put("id", folder.id)
+                        put("title", folder.title)
+                        put("pageIndex", folder.pageIndex)
+                        put("packages", JSONArray(folder.packages))
+                        put("isUnfolded", folder.isUnfolded)
+                        put("coverMode", folder.coverMode)
+                        put("swipeUpAction", folder.swipeUpAction)
+                        put("swipeDownAction", folder.swipeDownAction)
+                        put("previewGrid", folder.previewGrid.key)
+                        folder.parentId?.let { put("parentId", it) }
+                        if (folder.positionInParent >= 0) put("positionInParent", folder.positionInParent)
+                        if (folder.large) put("large", true)
+                    },
+                )
+            }
+        }
+        put("homeFolders", foldersJson(settings.homeFolders))
+        put("drawerFolders", foldersJson(settings.drawerFolders))
+        put("nestedFolders", foldersJson(settings.nestedFolders))
+        put("notificationPreviews", settings.notificationPreviews)
+        put("drawerSortMode", settings.drawerSortMode.key)
+        put("drawerOrder", JSONArray(settings.drawerOrder))
         put("hiddenPackages", JSONArray(settings.hiddenPackages.toList()))
         if (settings.customAppLabels.isNotEmpty()) {
             put("customAppLabels", JSONObject(settings.customAppLabels))
@@ -461,7 +473,8 @@ object LauncherBackupManager {
             val raw = List(arr.length()) { i -> arr.optString(i).trim() }
             return HotseatLogic.normalizeSlots(raw, maxSlots = 8)
         }
-        fun readFolders(key: String, fallback: List<HomeFolderEntry>): List<HomeFolderEntry> {
+        /** [allowEmpty]: Home and nested folders may hold only sub-folders. */
+        fun readFolders(key: String, fallback: List<HomeFolderEntry>, allowEmpty: Boolean = false): List<HomeFolderEntry> {
             val arr = json.optJSONArray(key) ?: return fallback
             return buildList {
                 for (i in 0 until arr.length()) {
@@ -476,7 +489,7 @@ object LauncherBackupManager {
                             if (p.isNotEmpty()) add(p)
                         }
                     }.distinct()
-                    if (pkgs.isNotEmpty()) {
+                    if (pkgs.isNotEmpty() || allowEmpty) {
                         add(
                             HomeFolderEntry(
                                 id = id,
@@ -484,6 +497,13 @@ object LauncherBackupManager {
                                 pageIndex = page,
                                 packages = pkgs,
                                 isUnfolded = obj.optBoolean("isUnfolded", false),
+                                coverMode = obj.optBoolean("coverMode", false),
+                                swipeUpAction = HomeFolderEntry.sanitizeGesture(obj.optInt("swipeUpAction", FolderGesture.NONE)),
+                                swipeDownAction = HomeFolderEntry.sanitizeGesture(obj.optInt("swipeDownAction", FolderGesture.NONE)),
+                                previewGrid = FolderPreviewGrid.fromKey(obj.optString("previewGrid", FolderPreviewGrid.GRID_2X2.key)),
+                                parentId = obj.optString("parentId").trim().takeIf { it.isNotEmpty() && it != id },
+                                positionInParent = obj.optInt("positionInParent", -1).coerceAtLeast(-1),
+                                large = obj.optBoolean("large", false),
                             ),
                         )
                     }
@@ -511,7 +531,12 @@ object LauncherBackupManager {
             unfoldedDockPackages = readDockSlots("unfoldedDockPackages", readDockSlots("dockPackages", base.unfoldedDockPackages)),
             coverHomePages = readPages("coverHomePages", "coverHomePackages", base.coverHomePages),
             unfoldedHomePages = readPages("unfoldedHomePages", "unfoldedHomePackages", base.unfoldedHomePages),
-            homeFolders = readFolders("homeFolders", base.homeFolders),
+            homeFolders = readFolders("homeFolders", base.homeFolders, allowEmpty = true),
+            drawerFolders = readFolders("drawerFolders", base.drawerFolders),
+            nestedFolders = readFolders("nestedFolders", base.nestedFolders, allowEmpty = true),
+            notificationPreviews = json.optBoolean("notificationPreviews", base.notificationPreviews),
+        drawerSortMode = DrawerSortMode.fromKey(json.optString("drawerSortMode", base.drawerSortMode.key)),
+        drawerOrder = readList("drawerOrder", base.drawerOrder),
             hiddenPackages = readList("hiddenPackages", base.hiddenPackages.toList()).toSet(),
             customAppLabels = readStringMap("customAppLabels", base.customAppLabels),
             customAppIcons = readStringMap("customAppIcons", base.customAppIcons),

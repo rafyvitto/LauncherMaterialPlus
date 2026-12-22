@@ -68,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -105,6 +106,9 @@ import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderSlots
+import com.rafyvitto.MotoFoldcher.fold.NestedFolders
+import com.rafyvitto.MotoFoldcher.fold.folderState
+import com.rafyvitto.MotoFoldcher.fold.withFolderState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeOnlyLogic
 import com.rafyvitto.MotoFoldcher.fold.HotseatLogic
@@ -166,6 +170,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -428,6 +433,15 @@ fun ExpressiveFoldableHome(
     )
 
     val dragState = remember { HomeDragState() }
+    // Folder icons with cover mode / swipe actions own their vertical swipes (see the root gesture handler).
+    val swipeFolderIds = remember(settings.homeFolders) {
+        settings.homeFolders.filter { it.ownsSwipes }.mapTo(HashSet()) { it.id }
+    }
+    SideEffect { dragState.swipeFolderIds = swipeFolderIds }
+    // Notification previews keep nothing in memory unless the setting is on.
+    LaunchedEffect(settings.notificationPreviews) {
+        com.rafyvitto.MotoFoldcher.notifications.NotificationPreviewStore.enabled = settings.notificationPreviews
+    }
     var activeHomePage by remember { mutableIntStateOf(0) }
     var isDrawerOpen by remember { mutableStateOf(false) }
     val drawerProgress = remember { Animatable(0f) }
@@ -463,11 +477,12 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    // Immediately close empty-spot options popup if any item, folder, or widget drag starts
+    // Immediately close empty-spot options popup if any item, folder, or widget drag starts. An open folder
+    // stays open when the drag starts inside it (reordering); it closes later if the item leaves its panel.
     LaunchedEffect(dragState.isDraggingAnything) {
         if (dragState.isDraggingAnything) {
             if (homeOptionsAnchor != null) homeOptionsAnchor = null
-            if (openFolderId != null) openFolderId = null
+            if (openFolderId != null && dragState.draggingFromFolderId != openFolderId) openFolderId = null
         }
     }
 
@@ -857,7 +872,7 @@ fun ExpressiveFoldableHome(
             current = cur,
             transform = { s ->
                 val dock = s.dockPackages + s.unfoldedDockPackages
-                val folderPkgs = s.homeFolders.flatMap { it.packages }
+                val folderPkgs = (s.homeFolders + s.nestedFolders).flatMap { it.packages }
                 fun place(pages: List<List<String>>, columns: Int, largeScreen: Boolean): List<List<String>> {
                     val missing = HomeOnlyLogic.missingPackages(candidates, pages, dock, folderPkgs, s.hiddenPackages)
                     val capacity = dragState.homeCapacityFor(columns) ?: (columns * HomeOnlyLogic.FALLBACK_ROWS)
@@ -974,35 +989,8 @@ fun ExpressiveFoldableHome(
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    val updated = cur.homeFolders.mapNotNull { folder ->
-                        if (folder.id != folderId) {
-                            folder
-                        } else {
-                            val remaining = folder.packages.filterNot { it == pkg }
-                            if (remaining.isEmpty()) null else folder.copy(packages = remaining)
-                        }
-                    }
-                    cur.copy(homeFolders = updated)
-                },
-            )
-        }
-    }
-
-    // Drag-reorder inside an open folder: [pkg] is saved at grid [slot] (same order the live preview showed).
-    val moveFolderAppToSlot: (folderId: String, pkg: String, slot: Int) -> Unit = { folderId, pkg, slot ->
-        scope.launch {
-            context.updateLauncherSettings(
-                current = latestSettings,
-                transform = { cur ->
-                    cur.copy(
-                        homeFolders = HomeFolderLogic.moveToSlot(
-                            folders = cur.homeFolders,
-                            folderId = folderId,
-                            pkg = pkg,
-                            slot = slot,
-                            isVisible = { it in appByPkg },
-                        ),
-                    )
+                    // A folder left with no apps is removed, unless it still holds sub-folders.
+                    cur.withFolderState(NestedFolders.removeApp(cur.folderState(), folderId, pkg))
                 },
             )
         }
@@ -1013,16 +1001,28 @@ fun ExpressiveFoldableHome(
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    cur.copy(
-                        homeFolders = cur.homeFolders.filterNot { it.id == folderId },
-                        // Leave a gap where the folder was so nothing else moves.
-                        coverHomePages = HomeFolderSlots.removeFolderCell(cur.coverHomePages, folderId),
-                        unfoldedHomePages = HomeFolderSlots.removeFolderCell(cur.unfoldedHomePages, folderId),
-                    )
+                    // Removes the folder and its sub-folders, leaving a gap on Home so nothing else moves.
+                    cur.withFolderState(NestedFolders.delete(cur.folderState(), folderId))
                 },
             )
         }
         Toast.makeText(context, "Folder removed", Toast.LENGTH_SHORT).show()
+    }
+
+    // A large (2×2) folder needs its whole area free: whatever sits there moves to the next free cells.
+    fun LauncherSettings.withLargeFolderRoom(folderId: String): LauncherSettings {
+        val folder = homeFolders.firstOrNull { it.id == folderId && it.large } ?: return this
+        val cols = if (folder.isUnfolded) unfoldedColumns else coverColumns
+        val capacity = maxOf((cols * 4).coerceAtLeast(8), dragState.homeCapacityFor(cols) ?: 0)
+        val pages = if (folder.isUnfolded) unfoldedHomePages else coverHomePages
+        val context = homeFolders.filter { it.isUnfolded == folder.isUnfolded }
+        val newPages = HomeFolderSlots.makeRoomForLarge(pages, context, folderId, cols, capacity)
+        val folders = HomeFolderSlots.syncFolderPages(newPages, homeFolders, folder.isUnfolded)
+        return if (folder.isUnfolded) {
+            copy(unfoldedHomePages = newPages, homeFolders = folders)
+        } else {
+            copy(coverHomePages = newPages, homeFolders = folders)
+        }
     }
 
     // Free placement for folders: the folder is stored in the grid cell it was dropped in.
@@ -1047,11 +1047,12 @@ fun ExpressiveFoldableHome(
             maxPerPage = maxOf((cols * 4).coerceAtLeast(8), capacity ?: 0),
             columns = columns ?: 0,
         )
-        return if (folder.isUnfolded) {
+        val moved = if (folder.isUnfolded) {
             copy(unfoldedHomePages = newPages, homeFolders = newFolders)
         } else {
             copy(coverHomePages = newPages, homeFolders = newFolders)
         }
+        return moved.withLargeFolderRoom(folderId)
     }
 
     val handleMoveFolder: (
@@ -1067,13 +1068,32 @@ fun ExpressiveFoldableHome(
             if (toRemove) {
                 deleteFolder(folderId)
             } else {
+                var nested = false
                 scope.launch {
                     context.updateLauncherSettings(
                         current = latestSettings,
                         transform = { cur ->
-                            cur.withFolderMoved(folderId, targetPage, targetSlot, targetFolderId, slotCapacity, slotColumns)
+                            // Dropped onto another folder: it goes inside that folder (like an app would).
+                            if (targetFolderId != null && targetFolderId != folderId &&
+                                NestedFolders.parentOptions(cur.homeFolders, cur.nestedFolders, folderId).any { it.id == targetFolderId }
+                            ) {
+                                val cols = if (cur.homeFolders.firstOrNull { it.id == folderId }?.isUnfolded == true) cur.unfoldedColumns else cur.coverColumns
+                                val capacity = dragState.homeCapacityFor(cols) ?: (cols * 4).coerceAtLeast(8)
+                                nested = true
+                                cur.withFolderState(NestedFolders.relocate(cur.folderState(), folderId, targetFolderId, capacity))
+                            } else if (cur.nestedFolders.any { it.id == folderId }) {
+                                // A sub-folder dragged out of its parent onto Home: placed in the cell it was dropped on.
+                                val child = cur.nestedFolders.first { it.id == folderId }
+                                val cols = if (child.isUnfolded) cur.unfoldedColumns else cur.coverColumns
+                                val capacity = dragState.homeCapacityFor(cols) ?: (cols * 4).coerceAtLeast(8)
+                                cur.withFolderState(NestedFolders.relocate(cur.folderState(), folderId, null, capacity))
+                                    .withFolderMoved(folderId, targetPage, targetSlot, targetFolderId, slotCapacity, slotColumns)
+                            } else {
+                                cur.withFolderMoved(folderId, targetPage, targetSlot, targetFolderId, slotCapacity, slotColumns)
+                            }
                         },
                     )
+                    if (nested) Toast.makeText(context, "Moved into folder", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1092,28 +1112,26 @@ fun ExpressiveFoldableHome(
         }
     }
 
-    val saveEditedFolder: (String, String, List<String>, FolderPopupMode) -> Unit =
-        { folderId, newTitle, newPackages, newPopupMode ->
+    val saveEditedFolder: (HomeFolderEntry, FolderPopupMode) -> Unit =
+        { edited, newPopupMode ->
             scope.launch {
                 context.updateLauncherSettings(
                     current = latestSettings,
                     transform = { cur ->
-                        val updatedFolders = cur.homeFolders.mapNotNull { folder ->
-                            if (folder.id != folderId) {
-                                folder
-                            } else if (newPackages.isEmpty()) {
-                                null
-                            } else {
-                                folder.copy(
-                                    title = newTitle.ifBlank { "Folder" },
-                                    packages = newPackages.distinct(),
-                                )
-                            }
-                        }
-                        cur.copy(
-                            homeFolders = updatedFolders,
-                            folderPopupMode = newPopupMode,
+                        val stored = NestedFolders.find(cur.homeFolders, cur.nestedFolders, edited.id)
+                            ?: return@updateLauncherSettings cur
+                        // Page / screen come from the stored folder; the dialog edits the rest.
+                        var state = NestedFolders.replace(
+                            cur.folderState(),
+                            edited.copy(pageIndex = stored.pageIndex, isUnfolded = stored.isUnfolded),
                         )
+                        // "Location" in the dialog: move into another folder, or out onto Home.
+                        if (edited.parentId != stored.parentId) {
+                            val cols = if (stored.isUnfolded) cur.unfoldedColumns else cur.coverColumns
+                            val capacity = dragState.homeCapacityFor(cols) ?: (cols * 4).coerceAtLeast(8)
+                            state = NestedFolders.relocate(state, edited.id, edited.parentId, capacity)
+                        }
+                        cur.withFolderState(state).copy(folderPopupMode = newPopupMode).withLargeFolderRoom(edited.id)
                     },
                 )
             }
@@ -1424,6 +1442,80 @@ fun ExpressiveFoldableHome(
         }
     }
 
+    // Rearranging inside an open folder: [key] (an app package or a sub-folder key) is saved at [slot] of the
+    // folder's mixed list of apps and sub-folders, exactly as the live preview showed it.
+    val reorderFolderEntry: (folderId: String, key: String, slot: Int) -> Unit = { folderId, key, slot ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    val folder = NestedFolders.find(cur.homeFolders, cur.nestedFolders, folderId)
+                        ?: return@updateLauncherSettings cur
+                    val keys = NestedFolders.mixedKeys(
+                        folder.packages.filter { it in appByPkg },
+                        NestedFolders.childrenOf(cur.nestedFolders, folderId),
+                    )
+                    cur.withFolderState(
+                        NestedFolders.applyOrder(cur.folderState(), folderId, NestedFolders.moveKey(keys, key, slot)),
+                    )
+                },
+            )
+        }
+    }
+
+    // A drop slot in an open folder counts apps and sub-folders; app-only folder logic needs the app index.
+    val appSlotInFolder: (folderId: String, slot: Int?) -> Int? = { folderId, slot ->
+        val s = latestSettings
+        val folder = NestedFolders.find(s.homeFolders, s.nestedFolders, folderId)
+        if (slot == null || folder == null) {
+            slot
+        } else {
+            val keys = NestedFolders.mixedKeys(
+                folder.packages.filter { it in appByPkg },
+                NestedFolders.childrenOf(s.nestedFolders, folderId),
+            )
+            NestedFolders.appIndexForSlot(keys, slot)
+        }
+    }
+
+    // Drop-and-hold an app on another Home app: both go into a new folder placed in the target's cell.
+    val createFolderFromDrop: (
+        draggedPkg: String,
+        targetPkg: String,
+        fromDock: Boolean,
+        fromFolderId: String?,
+        inUnfolded: Boolean,
+    ) -> Unit = { draggedPkg, targetPkg, fromDock, fromFolderId, inUnfolded ->
+        scope.launch {
+            context.updateLauncherSettings(
+                current = latestSettings,
+                transform = { cur ->
+                    val useUnfoldedList = inUnfolded && cur.homeLayout == FoldHomeLayout.INDEPENDENT
+                    val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
+                    val folderId = "folder_${System.currentTimeMillis()}"
+                    val (pages, page) = HomeFolderLogic.mergeIntoNewFolder(homePages, targetPkg, draggedPkg, folderId)
+                        ?: return@updateLauncherSettings cur
+                    val newFolder = HomeFolderEntry(
+                        id = folderId,
+                        title = "Folder",
+                        pageIndex = page,
+                        packages = listOf(targetPkg, draggedPkg),
+                        isUnfolded = useUnfoldedList,
+                    )
+                    val activeDockSlots = cur.dockSlotsForScreen(inUnfolded)
+                    val dock = if (fromDock) HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg) else activeDockSlots
+                    val folders = HomeFolderLogic.removeFromFolder(cur.homeFolders, fromFolderId, draggedPkg) + newFolder
+                    if (useUnfoldedList) {
+                        cur.copy(homeFolders = folders, unfoldedHomePages = pages, unfoldedDockPackages = dock)
+                    } else {
+                        cur.copy(homeFolders = folders, coverHomePages = pages, dockPackages = dock)
+                    }
+                },
+            )
+        }
+        Toast.makeText(context, "Folder created", Toast.LENGTH_SHORT).show()
+    }
+
     val handleDropAppMove: (String, String?, Int, Boolean, Boolean, Boolean) -> Unit =
         { draggedPkg, targetPkg, targetPage, fromDock, toDock, inUnfolded ->
             handleHotseatDrop(draggedPkg, targetPkg, null, null, targetPage, null, fromDock, false, null, toDock, false, inUnfolded, null, null, null)
@@ -1443,7 +1535,26 @@ fun ExpressiveFoldableHome(
         LauncherForegroundTracker.reportFoldableHardware(isFoldableDevice)
     }
     val latestHandleHotseatDrop by rememberUpdatedState(handleHotseatDrop)
-    val latestMoveFolderAppToSlot by rememberUpdatedState(moveFolderAppToSlot)
+    val latestCreateFolderFromDrop by rememberUpdatedState(createFolderFromDrop)
+    val latestReorderFolderEntry by rememberUpdatedState(reorderFolderEntry)
+    val latestAppSlotInFolder by rememberUpdatedState(appSlotInFolder)
+
+    // Hold a dragged app over another Home app for a moment and the drop will make a folder of the two.
+    LaunchedEffect(dragState) {
+        snapshotFlow {
+            val blocked = dragState.hoveredOverDock || dragState.hoveredOverOpenFolder || dragState.hoveredOverRemove
+            if (dragState.draggingPkg == null || blocked) null else dragState.hoveredTargetPkg
+        }
+            .collectLatest { target ->
+                dragState.folderMergeTargetPkg = null
+                if (target == null || latestSettings.lockDesktop) return@collectLatest
+                delay(FOLDER_MERGE_HOLD_MS)
+                if (dragState.draggingPkg != null && dragState.hoveredTargetPkg == target) {
+                    dragState.folderMergeTargetPkg = target
+                    if (latestSettings.dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                }
+            }
+    }
     val latestHandleMoveFolder by rememberUpdatedState(handleMoveFolder)
     val latestDropWidget by rememberUpdatedState(dropWidget)
     val latestRemoveWidget by rememberUpdatedState(removeWidget)
@@ -1563,8 +1674,9 @@ fun ExpressiveFoldableHome(
                     val downTime = SystemClock.uptimeMillis()
                     // A touch starting on a scrollable widget list belongs to the widget: Home swipe
                     // gestures must not steal (and cancel) its scroll.
+                    // Likewise a folder icon with swipe actions handles its own swipes.
                     val downOnScrollableWidget = !dragState.isDraggingAnything &&
-                        dragState.isPointOverScrollableWidget(startPos)
+                        (dragState.isPointOverScrollableWidget(startPos) || dragState.isPointOverSwipeFolder(startPos))
                     var trackingInteractiveDrawer = false
                     var drawerDragAnchorY = startPos.y
                     var lastY = startPos.y
@@ -1638,13 +1750,19 @@ fun ExpressiveFoldableHome(
                                 val homeSlot = if (homeSlotValid) dragState.hoveredHomeSlot else null
                                 val homeSlotCapacity = if (homeSlotValid) dragState.hoveredHomeSlotCapacity else null
                                 val homeSlotColumns = if (homeSlotValid) dragState.hoveredHomeSlotColumns else null
+                                val mergeTarget = dragState.folderMergeTargetPkg
                                 dragState.clear()
 
                                 when {
+                                    // Held over another Home app long enough: make a new folder of the two.
+                                    mergeTarget != null && mergeTarget == target && !toDock && !toRemove &&
+                                        !overOpenFolder && targetFolder == null -> {
+                                        latestCreateFolderFromDrop(dragged, mergeTarget, fromDock, fromFolderId, unfolded)
+                                    }
                                     // Reorder inside the folder it came from
                                     overOpenFolder && fromFolderId == openFolderNow -> {
                                         if (folderDropSlot != null) {
-                                            latestMoveFolderAppToSlot(openFolderNow!!, dragged, folderDropSlot)
+                                            latestReorderFolderEntry(openFolderNow!!, dragged, folderDropSlot)
                                         }
                                     }
                                     // Dropped back onto its own folder tile on Home: nothing changes
@@ -1653,7 +1771,7 @@ fun ExpressiveFoldableHome(
                                         dragged,
                                         target,
                                         targetFolder,
-                                        if (overOpenFolder) folderDropSlot else null,
+                                        if (overOpenFolder) latestAppSlotInFolder(openFolderNow!!, folderDropSlot) else null,
                                         resolvedPage,
                                         dockRank,
                                         fromDock,
@@ -1684,6 +1802,16 @@ fun ExpressiveFoldableHome(
                                 val draggedFolder = dragState.draggingFolderId!!
                                 val targetFolder = dragState.hoveredTargetFolderId
                                 val toRemove = dragState.hoveredOverRemove
+                                // A sub-folder dropped back on its open parent's panel is rearranged there.
+                                val parentOfDragged = dragState.draggingFromFolderId
+                                val openParentNow = openFolderId
+                                val rearrangeSlot = if (parentOfDragged != null && parentOfDragged == openParentNow &&
+                                    dragState.hoveredOverOpenFolder
+                                ) {
+                                    dragState.hoveredFolderSlot
+                                } else {
+                                    null
+                                }
                                 val paneIdx = dragState.hoveredPaneIndex
                                 val isSplitPages = latestScreenState.isLargeScreen &&
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
@@ -1698,17 +1826,27 @@ fun ExpressiveFoldableHome(
                                 val folderSlot = if (slotValid) dragState.hoveredHomeSlot else null
                                 val folderSlotCapacity = if (slotValid) dragState.hoveredHomeSlotCapacity else null
                                 val folderSlotColumns = if (slotValid) dragState.hoveredHomeSlotColumns else null
+                                val droppedOnOpenParent = parentOfDragged != null && parentOfDragged == openParentNow &&
+                                    dragState.hoveredOverOpenFolder
                                 dragState.clear()
 
-                                latestHandleMoveFolder(
-                                    draggedFolder,
-                                    resolvedPage,
-                                    targetFolder,
-                                    toRemove,
-                                    folderSlot,
-                                    folderSlotCapacity,
-                                    folderSlotColumns,
-                                )
+                                when {
+                                    rearrangeSlot != null -> latestReorderFolderEntry(
+                                        openParentNow!!,
+                                        NestedFolders.KEY_PREFIX + draggedFolder,
+                                        rearrangeSlot,
+                                    )
+                                    droppedOnOpenParent -> Unit // Released over the panel, between slots.
+                                    else -> latestHandleMoveFolder(
+                                        draggedFolder,
+                                        resolvedPage,
+                                        targetFolder,
+                                        toRemove,
+                                        folderSlot,
+                                        folderSlotCapacity,
+                                        folderSlotColumns,
+                                    )
+                                }
                                 if (latestSettings.dragHapticsEnabled) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
@@ -2412,6 +2550,12 @@ fun ExpressiveFoldableHome(
                     apps = apps,
                     screenState = screenState,
                     settings = settings,
+                    // Drawer folders + custom order are saved straight to the launcher settings.
+                    onUpdateSettings = { transform ->
+                        scope.launch {
+                            context.updateLauncherSettings(current = latestSettings, transform = transform)
+                        }
+                    },
                     dragState = dragState,
                     onAppClick = { pkg ->
                         isInteractiveDrawerDrag = false
@@ -2587,14 +2731,17 @@ fun ExpressiveFoldableHome(
 
         // Close the open folder popup once an app being dragged has been over its panel and then leaves it,
         // so the Home grid underneath is visible for the drop (Lawnchair drag-out-of-folder behaviour).
-        LaunchedEffect(openFolderId, dragState.draggingPkg) {
+        LaunchedEffect(openFolderId, dragState.draggingPkg, dragState.draggingFolderId) {
             val folderId = openFolderId ?: return@LaunchedEffect
-            if (dragState.draggingPkg == null) return@LaunchedEffect
+            fun dragging() = dragState.draggingPkg != null ||
+                (dragState.draggingFolderId != null && dragState.draggingFromFolderId == folderId)
+            if (!dragging()) return@LaunchedEffect
             while (true) {
                 snapshotFlow { dragState.hoveredOverOpenFolder }.first { it }
                 snapshotFlow { dragState.hoveredOverOpenFolder }.first { !it }
-                delay(120L) // ignore brief edge jitter
-                if (!dragState.hoveredOverOpenFolder && dragState.draggingPkg != null && openFolderId == folderId) {
+                // Grace period: brushing past the panel edge while rearranging doesn't close the folder.
+                delay(FOLDER_DRAG_OUT_DELAY_MS)
+                if (!dragState.hoveredOverOpenFolder && dragging() && openFolderId == folderId) {
                     openFolderId = null
                     break
                 }
@@ -2611,7 +2758,7 @@ fun ExpressiveFoldableHome(
         // Full-screen edge-to-edge folder popup (mounted at root so scrim never forms a squared inner box)
         var lastOpenFolder by remember { mutableStateOf<HomeFolderEntry?>(null) }
         val activeOpenFolder = openFolderId?.let { id ->
-            settings.homeFolders.firstOrNull { it.id == id }
+            NestedFolders.find(settings.homeFolders, settings.nestedFolders, id)
         }
         if (activeOpenFolder != null) {
             lastOpenFolder = activeOpenFolder
@@ -2655,6 +2802,21 @@ fun ExpressiveFoldableHome(
                     deleteFolder(renderedFolder.id)
                 },
                 onDismiss = { openFolderId = null },
+                // Sub-folders open in place of this folder; the back arrow returns to the parent.
+                childFolders = remember(settings.nestedFolders, renderedFolder.id) {
+                    NestedFolders.childrenOf(settings.nestedFolders, renderedFolder.id)
+                },
+                onOpenChildFolder = { child -> openFolderId = child.id },
+                onBack = renderedFolder.parentId?.let { parent -> { openFolderId = parent } },
+                onEditChildFolder = { child ->
+                    openFolderId = null
+                    editingFolderId = child.id
+                },
+                onMoveChildFolderOut = { child ->
+                    saveEditedFolder(child.copy(parentId = null), settings.folderPopupMode)
+                },
+                // Drag & drop in and out of folders only works for folders placed on Home.
+                allowDrag = renderedFolder.parentId == null,
             )
         }
 
@@ -2671,13 +2833,16 @@ fun ExpressiveFoldableHome(
         }
 
         editingFolderId?.let { folderId ->
-            settings.homeFolders.firstOrNull { it.id == folderId }?.let { folder ->
+            NestedFolders.find(settings.homeFolders, settings.nestedFolders, folderId)?.let { folder ->
                 EditFolderDialog(
                     folder = folder,
                     allApps = apps,
                     settings = settings,
-                    onSave = { title, packages, popupMode ->
-                        saveEditedFolder(folder.id, title, packages, popupMode)
+                    locationOptions = remember(settings.homeFolders, settings.nestedFolders, folder.id) {
+                        NestedFolders.parentOptions(settings.homeFolders, settings.nestedFolders, folder.id)
+                    },
+                    onSave = { edited, popupMode ->
+                        saveEditedFolder(edited, popupMode)
                         editingFolderId = null
                     },
                     onDelete = {
@@ -2718,6 +2883,12 @@ fun ExpressiveFoldableHome(
     }
     }
 }
+
+/** How long a dragged app must be held over another Home app before dropping makes a folder. */
+private const val FOLDER_MERGE_HOLD_MS = 450L
+
+/** How long a dragged item must stay outside an open folder's panel before the folder closes. */
+private const val FOLDER_DRAG_OUT_DELAY_MS = 400L
 
 /**
  * Hidden `WallpaperManager.setWallpaperZoomOut`, looked up once per process. It is usually blocked

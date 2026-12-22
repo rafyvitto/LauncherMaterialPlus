@@ -94,6 +94,7 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DevicesFold
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -127,6 +128,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -164,6 +166,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -178,6 +182,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -194,10 +199,13 @@ import com.rafyvitto.MotoFoldcher.fold.FoldPagePairs
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
+import com.rafyvitto.MotoFoldcher.fold.FolderGesture
+import com.rafyvitto.MotoFoldcher.fold.FolderGestures
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderSlots
+import com.rafyvitto.MotoFoldcher.fold.NestedFolders
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
@@ -3858,6 +3866,43 @@ private sealed interface HomeGridCell {
     data class Folder(val folder: HomeFolderEntry) : HomeGridCell
     data class App(val app: AppInfo) : HomeGridCell
     data object Gap : HomeGridCell
+    /** Top-left cell of a large (2×2) folder; the folder itself is drawn over its 4 cells. */
+    data class LargeFolder(val folder: HomeFolderEntry) : HomeGridCell
+    /** One of the 3 other cells a large folder covers. */
+    data class Covered(val folderId: String, val part: Int) : HomeGridCell
+}
+
+/**
+ * Turns large folders into a 2×2 block (anchor + 3 covered cells). Apps stored in a covered cell
+ * are shown in the next free cells, so nothing disappears. A large folder that can't span (last
+ * column, or overlapping another large folder or a folder) is shown as a normal folder.
+ */
+private fun applyLargeFolders(cells: List<HomeGridCell>, columns: Int): List<HomeGridCell> {
+    if (columns < 2 || cells.none { it is HomeGridCell.Folder && it.folder.large }) return cells
+    val out = cells.toMutableList()
+    val displaced = ArrayList<HomeGridCell>()
+    val blocked = HashSet<Int>()
+    for (i in cells.indices) {
+        val folder = (out[i] as? HomeGridCell.Folder)?.folder ?: continue
+        if (!folder.large || i % columns == columns - 1 || i in blocked) continue
+        val covered = listOf(i + 1, i + columns, i + columns + 1)
+        if (covered.any { it in blocked || (it < out.size && out[it] !is HomeGridCell.App && out[it] != HomeGridCell.Gap) }) continue
+        while (out.size <= i + columns + 1) out.add(HomeGridCell.Gap)
+        out[i] = HomeGridCell.LargeFolder(folder)
+        covered.forEachIndexed { part, cell ->
+            val occupant = out[cell]
+            if (occupant is HomeGridCell.App) displaced.add(occupant)
+            out[cell] = HomeGridCell.Covered(folder.id, part + 1)
+        }
+        blocked.add(i)
+        blocked.addAll(covered)
+    }
+    displaced.forEach { cell ->
+        val gap = out.indexOfFirst { it == HomeGridCell.Gap }
+        if (gap >= 0) out[gap] = cell else out.add(cell)
+    }
+    while (out.isNotEmpty() && out.last() == HomeGridCell.Gap) out.removeAt(out.lastIndex)
+    return out
 }
 
 /**
@@ -3936,7 +3981,14 @@ fun HomeIconGridPane(
 ) {
     val haptics = LocalHapticFeedback.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
-    val gridCells = remember(apps, folders, folderLayout) { buildHomeGridCells(apps, folders, folderLayout) }
+    val gridCells = remember(apps, folders, folderLayout, columns) {
+        val cells = buildHomeGridCells(apps, folders, folderLayout)
+        if (folderLayout != null) applyLargeFolders(cells, columns.coerceAtLeast(1)) else cells
+    }
+    val largeFolders = remember(gridCells) { gridCells.filterIsInstance<HomeGridCell.LargeFolder>().map { it.folder } }
+    // Where each large folder's top-left cell sits inside this pane (the 2×2 tile is drawn over it).
+    val largeAnchors = remember { mutableStateMapOf<String, Rect>() }
+    val paneCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var folderMenuId by remember { mutableStateOf<String?>(null) }
     var appMenuPkg by remember { mutableStateOf<String?>(null) }
     var gridBounds by remember { mutableStateOf<Rect?>(null) }
@@ -3956,6 +4008,7 @@ fun HomeIconGridPane(
 
     Box(
         modifier = modifier.onGloballyPositioned { coords ->
+            paneCoords[0] = coords
             gridBounds = coords.boundsInRoot()
             if (coords.size.width > 0 && coords.size.height > 0) {
                 gridLocalSize = coords.size
@@ -3977,13 +4030,15 @@ fun HomeIconGridPane(
                         is HomeGridCell.Folder -> "folder:${cell.folder.id}"
                         is HomeGridCell.App -> cell.app.packageName
                         HomeGridCell.Gap -> "gap:$index"
+                        is HomeGridCell.LargeFolder -> "folder:${cell.folder.id}"
+                        is HomeGridCell.Covered -> "covered:${cell.folderId}:${cell.part}"
                     }
                 },
                 contentType = { _, cell ->
                     when (cell) {
                         is HomeGridCell.Folder -> "home_folder_tile"
                         is HomeGridCell.App -> "home_app_tile"
-                        HomeGridCell.Gap -> "home_gap_cell"
+                        HomeGridCell.Gap, is HomeGridCell.LargeFolder, is HomeGridCell.Covered -> "home_gap_cell"
                     }
                 },
             ) { index, gridCell ->
@@ -4009,8 +4064,21 @@ fun HomeIconGridPane(
                                 haptics = haptics,
                                 boundsLookup = { dragState.folderItemBounds[folder.id] },
                                 dragState = dragState,
-                                onTap = { onOpenFolder(folder) },
+                                onTap = {
+                                    runFolderAction(folder, folder.tapAction, appByPkg, onOpenFolder, onAppClick)
+                                },
                                 onShowMenu = { folderMenuId = folder.id },
+                                onSwipe = if (folder.ownsSwipes && !showGridGuides) {
+                                    { up ->
+                                        val action = if (up) folder.effectiveSwipeUp else folder.swipeDownAction
+                                        if (action != FolderGesture.NONE && settings.dragHapticsEnabled) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        runFolderAction(folder, action, appByPkg, onOpenFolder, onAppClick)
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                             .then(
                                 when {
@@ -4064,6 +4132,28 @@ fun HomeIconGridPane(
                         }
                     }
                 }
+                is HomeGridCell.LargeFolder, is HomeGridCell.Covered -> {
+                    // Reserved cells of a large folder; the anchor reports where the 2×2 tile goes.
+                    val anchorId = (gridCell as? HomeGridCell.LargeFolder)?.folder?.id
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp)
+                            .then(
+                                if (anchorId != null) {
+                                    Modifier.onPlaced { coords ->
+                                        val pane = paneCoords[0]
+                                        if (pane != null && pane.isAttached && coords.isAttached) {
+                                            val rect = Rect(pane.localPositionOf(coords, Offset.Zero), coords.size.toSize())
+                                            if (largeAnchors[anchorId] != rect) largeAnchors[anchorId] = rect
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                }
                 HomeGridCell.Gap -> {
                     // Empty cell kept by free placement: same footprint as an icon tile so the
                     // following icons stay in their own columns/rows.
@@ -4090,12 +4180,23 @@ fun HomeIconGridPane(
                 val normX = paneXStart + ((col + 0.5f) / columns.coerceAtLeast(1)) * paneXWidth
                 val isDragged = dragState.draggingPkg == app.packageName
                 val isHoveredTarget = dragState.hoveredTargetPkg == app.packageName && !dragState.hoveredOverDock
+                // Held long enough: dropping now makes a folder, shown as a solid plate that swells slightly.
+                val isMergeTarget = isHoveredTarget && dragState.folderMergeTargetPkg == app.packageName
+                val mergeScale by animateFloatAsState(
+                    targetValue = if (isMergeTarget) 1.08f else 1f,
+                    animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+                    label = "FolderMergeScale",
+                )
 
                 Box(
                     modifier = Modifier
                         .animateItem(
                             placementSpec = spring(dampingRatio = 0.76f, stiffness = 460f),
                         )
+                        .graphicsLayer {
+                            scaleX = mergeScale
+                            scaleY = mergeScale
+                        }
                         .reportBoundsTo(dragState.homeItemBounds, app.packageName)
                         .draggableTilePointer(
                             packageName = app.packageName,
@@ -4117,6 +4218,10 @@ fun HomeIconGridPane(
                         )
                         .then(
                             when {
+                                isMergeTarget -> Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f))
+                                    .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp))
                                 isHoveredTarget -> Modifier
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
@@ -4176,6 +4281,33 @@ fun HomeIconGridPane(
                 }
                 }
                 }
+            }
+        }
+
+        // Large (2×2) folders, drawn over their reserved cells.
+        largeFolders.forEach { folder ->
+            val anchor = largeAnchors[folder.id] ?: return@forEach
+            key(folder.id) {
+                LargeFolderOverlay(
+                    folder = folder,
+                    anchor = anchor,
+                    appByPkg = appByPkg,
+                    iconSizeDp = iconSizeDp,
+                    settings = settings,
+                    onWallpaper = onWallpaper,
+                    dragState = dragState,
+                    canDrag = canDrag,
+                    showGridGuides = showGridGuides,
+                    isUnfoldedContext = isUnfoldedContext,
+                    showMenu = folderMenuId == folder.id,
+                    onShowMenu = { folderMenuId = folder.id },
+                    onDismissMenu = { folderMenuId = null },
+                    onAppClick = onAppClick,
+                    onOpenFolder = onOpenFolder,
+                    onEditFolder = onEditFolder,
+                    onMoveFolderPage = onMoveFolderPage,
+                    onDeleteFolder = onDeleteFolder,
+                )
             }
         }
 
@@ -4569,6 +4701,27 @@ fun DraggingItemOverlay(
     }
 }
 
+/**
+ * Runs a folder tile [action] ([FolderGesture]): open the folder, launch the app at that position, or nothing.
+ * Shared by Home folders and app drawer folders.
+ */
+internal fun runFolderAction(
+    folder: HomeFolderEntry,
+    action: Int,
+    appByPkg: Map<String, AppInfo>,
+    onOpenFolder: (HomeFolderEntry) -> Unit,
+    onLaunchApp: (String) -> Unit,
+) {
+    when {
+        action == FolderGesture.OPEN -> onOpenFolder(folder)
+        action >= 0 -> {
+            // A launch action on a folder whose app at that position is gone falls back to opening it.
+            val pkg = FolderGestures.packageFor(folder, action) { it in appByPkg }
+            if (pkg != null) onLaunchApp(pkg) else onOpenFolder(folder)
+        }
+    }
+}
+
 private fun Modifier.draggableFolderPointer(
     folder: HomeFolderEntry,
     inUnfolded: Boolean,
@@ -4579,9 +4732,16 @@ private fun Modifier.draggableFolderPointer(
     dragState: HomeDragState,
     onTap: () -> Unit,
     onShowMenu: () -> Unit,
-): Modifier = this.pointerInput(folder.id, inUnfolded, canDrag) {
+    /** Called with true for a swipe up, false for a swipe down. Null = the folder doesn't own swipes. */
+    onSwipe: ((up: Boolean) -> Unit)? = null,
+    /** Set for a sub-folder dragged inside its open parent folder. */
+    fromFolderId: String? = null,
+    /** When set, a tap reports where it landed (and the tile size) instead of calling [onTap]. */
+    onTapAt: ((position: Offset, size: IntSize) -> Unit)? = null,
+): Modifier = this.pointerInput(folder.id, inUnfolded, canDrag, onSwipe != null, fromFolderId, onTapAt != null) {
     val touchSlop = viewConfiguration.touchSlop
     val longPressMs = viewConfiguration.longPressTimeoutMillis
+    val swipeThresholdPx = 28.dp.toPx()
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val startPos = down.position
@@ -4601,12 +4761,26 @@ private fun Modifier.draggableFolderPointer(
             if (!change.pressed) {
                 if ((change.position - startPos).getDistance() <= touchSlop) {
                     change.consume()
-                    onTap()
+                    if (onTapAt != null) onTapAt(startPos, size) else onTap()
                 }
                 return@awaitEachGesture
             }
-            if ((change.position - startPos).getDistance() > touchSlop) {
-                return@awaitEachGesture
+            val moved = change.position - startPos
+            if (moved.getDistance() > touchSlop) {
+                // A quick vertical swipe on a folder with swipe actions is handled here (Home's own swipe
+                // gestures skip touches that start on such a folder); anything else belongs to the parent.
+                if (onSwipe == null || abs(moved.y) < abs(moved.x) * 1.2f) return@awaitEachGesture
+                change.consume()
+                while (true) {
+                    val next = awaitPointerEvent()
+                    val c = next.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    c.consume()
+                    if (!c.pressed) {
+                        val dy = c.position.y - startPos.y
+                        if (abs(dy) >= swipeThresholdPx) onSwipe(dy < 0f)
+                        return@awaitEachGesture
+                    }
+                }
             }
         }
 
@@ -4640,6 +4814,7 @@ private fun Modifier.draggableFolderPointer(
                     title = folder.title,
                     unfolded = inUnfolded,
                     startPosInRoot = startRoot,
+                    fromFolderId = fromFolderId,
                 )
                 return@awaitEachGesture
             }
@@ -4647,26 +4822,12 @@ private fun Modifier.draggableFolderPointer(
     }
 }
 
+/** Folder icon background for the current design system (glass, frosted, accent, lite or solid). */
 @Composable
-private fun HomeFolderTile(
-    folder: HomeFolderEntry,
-    appByPkg: Map<String, AppInfo>,
-    iconSizeDp: Float,
-    settings: LauncherSettings,
-    onWallpaper: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    interactive: Boolean = true,
-) {
+private fun Modifier.folderPlate(shape: Shape, settings: LauncherSettings): Modifier {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val isDarkFolder = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val previewApps = remember(folder.packages, appByPkg) {
-        folder.packages.mapNotNull { appByPkg[it] }.take(4)
-    }
-    val shape = remember(settings.iconShape, spec.uniformCorner) {
-        spec.uniformCorner?.let { RoundedCornerShape(it) } ?: settings.iconShape.toExpressiveShape()
-    }
     val bgColor = when {
         spec.glass -> {
             val liquidPlate = if (isDarkFolder) {
@@ -4688,12 +4849,339 @@ private fun HomeFolderTile(
         spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
     }
+    val borderColor = if (spec.accentChrome) {
+        accent.onPanel.copy(alpha = 0.20f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+    }
+    return this
+        .clip(shape)
+        .frostedWallpaperBackdrop(
+            shape = shape,
+            enabled = spec.frosted,
+            dark = isDarkFolder,
+            frostOpacity = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f),
+        )
+        .background(if (spec.frosted) Color.Transparent else bgColor)
+        .liquidGlassLensRim(
+            shape = shape,
+            enabled = spec.glass,
+            dark = isDarkFolder,
+            specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
+            dispersion = settings.liquidRefractionStrength,
+            rimAlpha = 0.28f,
+        )
+        .frostedAcrylicBevel(
+            shape = shape,
+            enabled = spec.frosted,
+            dark = isDarkFolder,
+            sheenStrength = settings.glassHighlightStrength,
+        )
+        .then(if (!spec.isTranslucent) Modifier.border(width = 1.dp, color = borderColor, shape = shape) else Modifier)
+}
+
+/** One app icon inside a folder icon, honouring the icon pack (themed / monochrome / custom). */
+@Composable
+private fun FolderAppIcon(app: AppInfo, settings: LauncherSettings, shape: Shape, size: Dp) {
+    val needMono = settings.iconPackMode == IconPackOption.MATERIAL_YOU ||
+        settings.iconPackMode == IconPackOption.MONOCHROME_INK
+    val resolved = rememberResolvedAppIcon(
+        packageName = app.packageName,
+        customPackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) settings.customIconPackPackage else "",
+        activityName = app.activityName,
+        needMonochrome = needMono,
+        customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
+    )
     val monoTint = if (settings.iconPackMode == IconPackOption.MATERIAL_YOU) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (settings.iconPackMode) {
+            IconPackOption.MATERIAL_YOU, IconPackOption.MONOCHROME_INK -> {
+                if (resolved?.monochromeBitmap != null) {
+                    Image(
+                        bitmap = resolved.monochromeBitmap,
+                        contentDescription = app.label,
+                        colorFilter = ColorFilter.tint(monoTint),
+                        filterQuality = FilterQuality.Low,
+                        modifier = Modifier.fillMaxSize(0.82f),
+                    )
+                } else if (resolved?.fullBitmap != null) {
+                    Image(
+                        bitmap = resolved.fullBitmap,
+                        contentDescription = app.label,
+                        colorFilter = GrayscaleColorFilter,
+                        filterQuality = FilterQuality.Low,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            else -> {
+                resolved?.fullBitmap?.let { bmp ->
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = app.label,
+                        filterQuality = FilterQuality.Low,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
 
+/**
+ * A large folder over its 2×2 cells: tap an app to launch it, tap the "+N" spot or the name to open
+ * the folder; swipes, long-press menu and drag work like a normal folder.
+ */
+@Composable
+private fun LargeFolderOverlay(
+    folder: HomeFolderEntry,
+    anchor: Rect,
+    appByPkg: Map<String, AppInfo>,
+    iconSizeDp: Float,
+    settings: LauncherSettings,
+    onWallpaper: Boolean,
+    dragState: HomeDragState,
+    canDrag: Boolean,
+    showGridGuides: Boolean,
+    isUnfoldedContext: Boolean,
+    showMenu: Boolean,
+    onShowMenu: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onAppClick: (String) -> Unit,
+    onOpenFolder: (HomeFolderEntry) -> Unit,
+    onEditFolder: (HomeFolderEntry) -> Unit,
+    onMoveFolderPage: (folderId: String, delta: Int) -> Unit,
+    onDeleteFolder: (folderId: String) -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val labelHeight = 20.dp
+    val widthPx = anchor.width * 2f + with(density) { 6.dp.toPx() }
+    val heightPx = anchor.height * 2f + with(density) { 14.dp.toPx() }
+    val labelPx = with(density) { labelHeight.toPx() }
+    val isDragged = dragState.draggingFolderId == folder.id
+    val isHoveredTarget = dragState.hoveredTargetFolderId == folder.id && !dragState.hoveredOverRemove
+    val visibleApps = remember(folder.packages, appByPkg) { folder.packages.filter { it in appByPkg } }
+    val latestApps by rememberUpdatedState(visibleApps)
+    val latestFolder by rememberUpdatedState(folder)
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(anchor.left.roundToInt(), anchor.top.roundToInt()) }
+            .size(with(density) { widthPx.toDp() }, with(density) { heightPx.toDp() })
+            .reportBoundsTo(dragState.folderItemBounds, folder.id)
+            .draggableFolderPointer(
+                folder = folder,
+                inUnfolded = isUnfoldedContext,
+                canDrag = canDrag,
+                dragHapticsEnabled = settings.dragHapticsEnabled,
+                haptics = haptics,
+                boundsLookup = { dragState.folderItemBounds[folder.id] },
+                dragState = dragState,
+                onTap = {},
+                onTapAt = { pos, size ->
+                    val apps = latestApps
+                    val spot = largeFolderSpotAt(pos.x, pos.y, size.width.toFloat(), size.height - labelPx)
+                    val opensFolder = spot < 0 || (spot == 3 && apps.size > 4) || spot >= apps.size
+                    if (opensFolder) onOpenFolder(latestFolder) else onAppClick(apps[spot])
+                },
+                onShowMenu = onShowMenu,
+                onSwipe = if (folder.ownsSwipes && !showGridGuides) {
+                    { up ->
+                        val f = latestFolder
+                        val action = if (up) f.effectiveSwipeUp else f.swipeDownAction
+                        if (action != FolderGesture.NONE && settings.dragHapticsEnabled) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        runFolderAction(f, action, appByPkg, onOpenFolder, onAppClick)
+                    }
+                } else {
+                    null
+                },
+            )
+            .then(
+                when {
+                    isHoveredTarget -> Modifier
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+                        .dashedSilhouetteBorder(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                            cornerRadiusDp = 26.dp,
+                        )
+                    showGridGuides -> Modifier.border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                    else -> Modifier
+                },
+            ),
+    ) {
+        LargeHomeFolderTile(
+            folder = folder,
+            appByPkg = appByPkg,
+            iconSizeDp = iconSizeDp,
+            settings = settings,
+            onWallpaper = onWallpaper,
+            labelHeight = labelHeight,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .graphicsLayer { alpha = if (isDragged) 0.22f else 1f },
+        )
+        if (showMenu) {
+            FolderContextDropdown(
+                folder = folder,
+                expanded = true,
+                settings = settings,
+                onDismiss = onDismissMenu,
+                onOpenFolder = { onOpenFolder(folder) },
+                onEditFolder = { onEditFolder(folder) },
+                onMovePage = { delta -> onMoveFolderPage(folder.id, delta) },
+                onDeleteFolder = { onDeleteFolder(folder.id) },
+            )
+        }
+    }
+}
+
+/** Which of a large folder's four spots was tapped: 0..3 (row by row), or -1 for the name below them. */
+internal fun largeFolderSpotAt(x: Float, y: Float, width: Float, plateHeight: Float): Int {
+    if (width <= 0f || plateHeight <= 0f || y > plateHeight) return -1
+    val col = if (x < width / 2f) 0 else 1
+    val row = if (y < plateHeight / 2f) 0 else 1
+    return row * 2 + col
+}
+
+/**
+ * Large (2×2) folder: its first apps as four full-size icons on one folder plate, the folder name below.
+ * With more than four apps the fourth spot previews the rest (small icons, or "+N").
+ */
+@Composable
+private fun LargeHomeFolderTile(
+    folder: HomeFolderEntry,
+    appByPkg: Map<String, AppInfo>,
+    iconSizeDp: Float,
+    settings: LauncherSettings,
+    onWallpaper: Boolean,
+    labelHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val spec = LocalThemeSpec.current
+    val apps = remember(folder.packages, appByPkg) { folder.packages.mapNotNull { appByPkg[it] } }
+    val plateShape = RoundedCornerShape(spec.uniformCorner ?: 26.dp)
+    val iconShape = remember(settings.iconShape, spec.uniformCorner) {
+        spec.uniformCorner?.let { RoundedCornerShape(it) } ?: settings.iconShape.toExpressiveShape()
+    }
+    val overflow = apps.size > 4
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .folderPlate(plateShape, settings)
+                .padding(10.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                for (row in 0 until 2) {
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        for (col in 0 until 2) {
+                            val spot = row * 2 + col
+                            Box(
+                                modifier = Modifier.weight(1f).fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val app = apps.getOrNull(spot)
+                                when {
+                                    spot == 3 && overflow -> LargeFolderOverflowSpot(
+                                        rest = apps.drop(3),
+                                        settings = settings,
+                                        shape = iconShape,
+                                        size = (iconSizeDp * 0.9f).dp,
+                                    )
+                                    app != null -> FolderAppIcon(app, settings, iconShape, (iconSizeDp * 0.9f).dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (labelHeight > 0.dp) {
+            Box(modifier = Modifier.height(labelHeight), contentAlignment = Alignment.Center) {
+                Text(
+                    text = folder.title.ifBlank { "Folder" },
+                    style = if (onWallpaper) {
+                        TextStyle(color = Color.White, fontSize = 12.sp, shadow = WallpaperTextShadow)
+                    } else {
+                        TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Fourth spot of a large folder with more than four apps: a mini 2×2 of the rest, "+N" in the last corner. */
+@Composable
+private fun LargeFolderOverflowSpot(rest: List<AppInfo>, settings: LauncherSettings, shape: Shape, size: Dp) {
+    val mini = size * 0.42f
+    val showCount = rest.size > 4
+    Column(
+        modifier = Modifier.size(size),
+        verticalArrangement = Arrangement.SpaceEvenly,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        for (row in 0 until 2) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                for (col in 0 until 2) {
+                    val i = row * 2 + col
+                    when {
+                        i == 3 && showCount -> Box(modifier = Modifier.size(mini), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "+${rest.size - 3}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                        i < rest.size -> FolderAppIcon(rest[i], settings, shape, mini)
+                        else -> Spacer(modifier = Modifier.size(mini))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeFolderTile(
+    folder: HomeFolderEntry,
+    appByPkg: Map<String, AppInfo>,
+    iconSizeDp: Float,
+    settings: LauncherSettings,
+    onWallpaper: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true,
+) {
+    val spec = LocalThemeSpec.current
+    val installedApps = remember(folder.packages, appByPkg) { folder.packages.mapNotNull { appByPkg[it] } }
+    // Folder preview: 2×2, 3×3 or Auto (2×2 up to 4 apps, 3×3 above).
+    val previewCols = folder.previewColumns(installedApps.size)
+    val previewApps = remember(installedApps, previewCols) { installedApps.take(previewCols * previewCols) }
+    val previewGap = if (previewCols >= 3) 2.dp else 3.dp
+    val miniSize = (iconSizeDp * if (previewCols >= 3) 0.24f else 0.36f).dp
+    val shape = remember(settings.iconShape, spec.uniformCorner) {
+        spec.uniformCorner?.let { RoundedCornerShape(it) } ?: settings.iconShape.toExpressiveShape()
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -4705,106 +5193,23 @@ private fun HomeFolderTile(
         Box(
             modifier = Modifier
                 .size(iconSizeDp.dp)
-                .clip(shape)
-                .frostedWallpaperBackdrop(
-                    shape = shape,
-                    enabled = spec.frosted,
-                    dark = isDarkFolder,
-                    frostOpacity = (settings.glassOpacity + 0.08f).coerceIn(0.32f, 0.62f),
-                )
-                .background(if (spec.frosted) Color.Transparent else bgColor)
-                .liquidGlassLensRim(
-                    shape = shape,
-                    enabled = spec.glass,
-                    dark = isDarkFolder,
-                    specStrength = (settings.glassHighlightStrength * 1.05f).coerceIn(0f, 1.5f),
-                    dispersion = settings.liquidRefractionStrength,
-                    rimAlpha = 0.28f,
-                )
-                .frostedAcrylicBevel(
-                    shape = shape,
-                    enabled = spec.frosted,
-                    dark = isDarkFolder,
-                    sheenStrength = settings.glassHighlightStrength,
-                )
-                .then(
-                    if (!spec.isTranslucent) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = if (spec.accentChrome) {
-                                accent.onPanel.copy(alpha = 0.20f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
-                            },
-                            shape = shape,
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
+                .folderPlate(shape, settings)
                 .padding(5.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(previewGap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                for (row in 0..1) {
+                for (row in 0 until previewCols) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(previewGap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        for (col in 0..1) {
-                            val app = previewApps.getOrNull(row * 2 + col)
-                            val miniSize = (iconSizeDp * 0.36f).dp
+                        for (col in 0 until previewCols) {
+                            val app = previewApps.getOrNull(row * previewCols + col)
                             if (app != null) {
-                                val needMono = settings.iconPackMode == IconPackOption.MATERIAL_YOU ||
-                                    settings.iconPackMode == IconPackOption.MONOCHROME_INK
-                                val resolved = rememberResolvedAppIcon(
-                                    packageName = app.packageName,
-                                    customPackPkg = if (settings.iconPackMode == IconPackOption.CUSTOM_PACK) settings.customIconPackPackage else "",
-                                    activityName = app.activityName,
-                                    needMonochrome = needMono,
-                                    customIconSpec = settings.customAppIcons[app.packageName].orEmpty(),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(miniSize)
-                                        .clip(shape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    when (settings.iconPackMode) {
-                                        IconPackOption.MATERIAL_YOU, IconPackOption.MONOCHROME_INK -> {
-                                            if (resolved?.monochromeBitmap != null) {
-                                                Image(
-                                                    bitmap = resolved.monochromeBitmap,
-                                                    contentDescription = app.label,
-                                                    colorFilter = ColorFilter.tint(monoTint),
-                                                    filterQuality = FilterQuality.Low,
-                                                    modifier = Modifier.fillMaxSize(0.82f),
-                                                )
-                                            } else if (resolved?.fullBitmap != null) {
-                                                Image(
-                                                    bitmap = resolved.fullBitmap,
-                                                    contentDescription = app.label,
-                                                    colorFilter = GrayscaleColorFilter,
-                                                    filterQuality = FilterQuality.Low,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            }
-                                        }
-                                        else -> {
-                                            resolved?.fullBitmap?.let { bmp ->
-                                                Image(
-                                                    bitmap = bmp,
-                                                    contentDescription = app.label,
-                                                    filterQuality = FilterQuality.Low,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                FolderAppIcon(app = app, settings = settings, shape = shape, size = miniSize)
                             } else {
                                 Spacer(modifier = Modifier.size(miniSize))
                             }
@@ -4846,7 +5251,8 @@ fun HomeFolderPopupOverlay(
     dragState: HomeDragState,
     onLaunchApp: (String) -> Unit,
     onEditFolder: () -> Unit,
-    onEditAppIcon: (AppInfo) -> Unit,
+    /** Null hides "Edit icon" (app drawer folders have no icon editor). */
+    onEditAppIcon: ((AppInfo) -> Unit)?,
     onRemoveAppFromFolder: (String) -> Unit,
     onDeleteFolder: () -> Unit,
     onDismiss: () -> Unit,
@@ -4855,33 +5261,60 @@ fun HomeFolderPopupOverlay(
     onToggleDockPin: (String) -> Unit = {},
     onToggleHomePin: ((String, Boolean) -> Unit)? = null,
     onHideApp: ((String) -> Unit)? = null,
+    /** False for app drawer folders: their apps can't be dragged out onto Home from the popup. */
+    allowDrag: Boolean = true,
+    /** Folders nested in this one, shown in a row above its apps. */
+    childFolders: List<HomeFolderEntry> = emptyList(),
+    onOpenChildFolder: (HomeFolderEntry) -> Unit = {},
+    /** Non-null for a nested folder: the back arrow returns to its parent. */
+    onBack: (() -> Unit)? = null,
+    onEditChildFolder: ((HomeFolderEntry) -> Unit)? = null,
+    onMoveChildFolderOut: ((HomeFolderEntry) -> Unit)? = null,
 ) {
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
-    val isDraggingActive = dragState.isDraggingAnything && dragState.draggingPkg != null
+    val draggedChildId = dragState.draggingFolderId?.takeIf { id -> childFolders.any { it.id == id } }
+    val isDraggingActive = dragState.isDraggingAnything && (dragState.draggingPkg != null || draggedChildId != null)
     val draggedPkg = if (isDraggingActive) dragState.draggingPkg?.takeIf { it in appByPkg } else null
-    // Live reorder preview: while an app is dragged over the panel it is shown at the hovered slot and the
-    // other icons shift around it. HomeFolderLogic.insertAt is the same function the drop uses.
+    // Live reorder preview: while an app or sub-folder is dragged over the panel it is shown at the hovered
+    // slot and the rest shift around it. NestedFolders.moveKey is the same function the drop uses.
     val previewSlot = if (visible && dragState.hoveredOverOpenFolder) dragState.hoveredFolderSlot else null
 
-    val effectiveFolderApps = remember(folder.packages, appByPkg, draggedPkg, previewSlot) {
-        val visiblePkgs = folder.packages.filter { it in appByPkg }
-        val ordered = if (draggedPkg != null) {
-            HomeFolderLogic.insertAt(visiblePkgs, draggedPkg, previewSlot)
+    // Apps and sub-folders in one list; sub-folders sit at their saved position (a newly dropped one goes
+    // last). Slot indices count both, and the drop saves exactly this order.
+    val folderEntries: List<Any> = remember(folder.packages, appByPkg, childFolders, draggedPkg, draggedChildId, previewSlot) {
+        val visiblePkgs = folder.packages.filter { it in appByPkg && it != draggedPkg }
+        val base = NestedFolders.mixedKeys(visiblePkgs, childFolders.filterNot { it.id == draggedChildId })
+        val draggedKey = draggedPkg ?: draggedChildId?.let { NestedFolders.KEY_PREFIX + it }
+        val keys = if (draggedKey == null) {
+            base
         } else {
-            visiblePkgs
+            // Not hovering: keep the dragged item at its current place (or after everything if it is new).
+            val current = NestedFolders.mixedKeys(folder.packages.filter { it in appByPkg }, childFolders)
+            NestedFolders.moveKey(base, draggedKey, previewSlot ?: current.indexOf(draggedKey).takeIf { it >= 0 })
         }
-        ordered.mapNotNull { appByPkg[it] }
+        val childById = childFolders.associateBy { it.id }
+        keys.mapNotNull { key ->
+            if (NestedFolders.isFolderKey(key)) childById[key.removePrefix(NestedFolders.KEY_PREFIX)] else appByPkg[key]
+        }
     }
     var appMenuTarget by remember { mutableStateOf<AppInfo?>(null) }
     val shape = RoundedCornerShape(spec.uniformCorner ?: 30.dp)
-    val cols = if (isLargeScreen) 4 else 3
+    val maxCols = if (isLargeScreen) 4 else 3
+    // Auto-size: the card's columns follow the folder's app count (2 for up to 4 apps, 3 up to 9, then max).
+    val folderAppCount = folderEntries.size
+    val cols = if (settings.folderAutoSize) FolderGestures.autoColumns(folderAppCount, maxCols) else maxCols
+    val cardWidthFraction = if (isLargeScreen) {
+        (0.56f * cols / maxCols).coerceAtLeast(0.32f)
+    } else {
+        (0.88f * cols / maxCols).coerceAtLeast(0.62f)
+    }
     val rowsPerPage = 3
     val perPage = cols * rowsPerPage
-    val pages = remember(effectiveFolderApps, perPage) {
-        effectiveFolderApps.chunked(perPage).ifEmpty { listOf(emptyList()) }
+    val pages = remember(folderEntries, perPage) {
+        folderEntries.chunked(perPage).ifEmpty { listOf(emptyList()) }
     }
     val isPaginated = settings.folderPopupMode == FolderPopupMode.PAGINATED
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -4894,7 +5327,10 @@ fun HomeFolderPopupOverlay(
             if (!visible) return@LaunchedEffect
             snapshotFlow {
                 val panel = dragState.openFolderPanelBounds
-                if (dragState.draggingPkg == null || !dragState.hoveredOverOpenFolder || panel == null) {
+                // Apps and sub-folders being rearranged both flip pages at the panel edge.
+                val draggingHere = dragState.draggingPkg != null ||
+                    (dragState.draggingFolderId != null && dragState.draggingFromFolderId == folder.id)
+                if (!draggingHere || !dragState.hoveredOverOpenFolder || panel == null) {
                     0
                 } else {
                     val x = dragState.pointerInRoot.x
@@ -4915,7 +5351,9 @@ fun HomeFolderPopupOverlay(
                         if (settings.dragHapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         pagerState.animateScrollToPage(target)
                         // Pointer may not move after the flip: re-resolve the hovered slot on the new page.
-                        if (dragState.draggingPkg != null) dragState.updatePointer(dragState.pointerInRoot)
+                        if (dragState.draggingPkg != null || dragState.draggingFolderId != null) {
+                            dragState.updatePointer(dragState.pointerInRoot)
+                        }
                     }
                 }
         }
@@ -4973,7 +5411,7 @@ fun HomeFolderPopupOverlay(
                 .onGloballyPositioned {
                     val rect = it.boundsInRoot()
                     tileBounds = rect
-                    if (visible) dragState.folderPopupSlotBounds[slotIndex] = rect
+                    if (visible && allowDrag) dragState.folderPopupSlotBounds[slotIndex] = rect
                 }
                 .then(
                     if (isGhostTarget) {
@@ -4991,7 +5429,7 @@ fun HomeFolderPopupOverlay(
                     packageName = app.packageName,
                     fromDock = false,
                     inUnfolded = isLargeScreen,
-                    canDrag = !settings.lockDesktop && settings.allowMovableItems,
+                    canDrag = allowDrag && !settings.lockDesktop && settings.allowMovableItems,
                     dragHapticsEnabled = settings.dragHapticsEnabled,
                     haptics = haptics,
                     boundsLookup = { tileBounds },
@@ -5028,7 +5466,7 @@ fun HomeFolderPopupOverlay(
                 onToggleDockPin = { onToggleDockPin(app.packageName) },
                 onToggleHomePin = onToggleHomePin?.let { cb -> { cb(app.packageName, isLargeScreen) } },
                 onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
-                onEditIcon = { onEditAppIcon(app) },
+                onEditIcon = onEditAppIcon?.let { cb -> { cb(app) } },
                 onRemoveFromFolder = { onRemoveAppFromFolder(app.packageName) },
             )
         }
@@ -5116,10 +5554,11 @@ fun HomeFolderPopupOverlay(
                             translationY = (src.center.y - panel.center.y) * (1f - p)
                             alpha = (p * 2.5f).coerceIn(0f, 1f)
                         }
-                        .fillMaxWidth(if (isLargeScreen) 0.56f else 0.88f)
+                        .fillMaxWidth(cardWidthFraction)
                         .heightIn(max = 500.dp)
                         .onGloballyPositioned {
-                            if (visible) dragState.openFolderPanelBounds = it.boundsInRoot()
+                            // Only folders that accept drops expose their panel to drag hit-testing.
+                            if (visible && allowDrag) dragState.openFolderPanelBounds = it.boundsInRoot()
                         }
                         .then(
                             if (!spec.isTranslucent) {
@@ -5151,12 +5590,32 @@ fun HomeFolderPopupOverlay(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        val renderEntry: @Composable (Any, Int) -> Unit = { entry, slot ->
+                            when (entry) {
+                                is AppInfo -> renderFolderTile(entry, slot)
+                                is HomeFolderEntry -> NestedFolderTile(
+                                    child = entry,
+                                    parentId = folder.id,
+                                    slotIndex = slot,
+                                    visible = visible,
+                                    canDrag = allowDrag && !settings.lockDesktop && settings.allowMovableItems,
+                                    appByPkg = appByPkg,
+                                    settings = settings,
+                                    isLargeScreen = isLargeScreen,
+                                    dragState = dragState,
+                                    onOpen = onOpenChildFolder,
+                                    onLaunchApp = onLaunchApp,
+                                    onEdit = onEditChildFolder,
+                                    onMoveOut = onMoveChildFolderOut,
+                                )
+                            }
+                        }
                         if (isPaginated) {
                             val rowPlaceholderHeight = (settings.iconSizeDp + 32f).dp
                             val visibleRows = if (pages.size > 1) {
                                 rowsPerPage
                             } else {
-                                ((effectiveFolderApps.size + cols - 1) / cols).coerceIn(1, rowsPerPage)
+                                ((folderEntries.size + cols - 1) / cols).coerceIn(1, rowsPerPage)
                             }
 
                             HorizontalPager(
@@ -5184,7 +5643,7 @@ fun HomeFolderPopupOverlay(
                                                     val app = pageApps.getOrNull(start + colIndex)
                                                     if (app != null) {
                                                         Box(modifier = Modifier.weight(1f)) {
-                                                            renderFolderTile(app, pageIdx * perPage + start + colIndex)
+                                                            renderEntry(app, pageIdx * perPage + start + colIndex)
                                                         }
                                                     } else {
                                                         Spacer(modifier = Modifier.weight(1f))
@@ -5208,11 +5667,17 @@ fun HomeFolderPopupOverlay(
                                     .weight(1f, fill = false),
                             ) {
                                 itemsIndexed(
-                                    items = effectiveFolderApps,
-                                    key = { _, app -> app.packageName },
-                                    contentType = { _, _ -> "folder_popup_app" },
-                                ) { index, app ->
-                                    renderFolderTile(app, index)
+                                    items = folderEntries,
+                                    key = { _, entry ->
+                                        when (entry) {
+                                            is AppInfo -> entry.packageName
+                                            is HomeFolderEntry -> "folder:" + entry.id
+                                            else -> entry.hashCode()
+                                        }
+                                    },
+                                    contentType = { _, entry -> if (entry is AppInfo) "folder_popup_app" else "folder_popup_folder" },
+                                ) { index, entry ->
+                                    renderEntry(entry, index)
                                 }
                             }
                         }
@@ -5225,6 +5690,15 @@ fun HomeFolderPopupOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
+                            if (onBack != null) {
+                                IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ChevronLeft,
+                                        contentDescription = "Back to parent folder",
+                                        tint = headerActionTint,
+                                    )
+                                }
+                            }
                             Text(
                                 text = folder.title.ifBlank { "Folder" },
                                 style = MaterialTheme.typography.titleMedium,
@@ -5645,6 +6119,8 @@ fun AppContextDropdown(
     onEditIcon: (() -> Unit)? = null,
     onRemoveFromFolder: (() -> Unit)? = null,
     alignment: Alignment = Alignment.TopStart,
+    /** App drawer only: put this app into a drawer folder. */
+    onAddToFolder: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val openAppWidgets = LocalOpenAppWidgets.current
@@ -5803,6 +6279,18 @@ fun AppContextDropdown(
                 },
             )
         }
+        // Drawer folders don't touch the Home layout, so the Home layout lock doesn't hide this.
+        if (onAddToFolder != null) {
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.CreateNewFolder,
+                label = "Add to drawer folder",
+                gestureIndex = 8,
+                onClick = {
+                    onDismiss()
+                    onAddToFolder()
+                },
+            )
+        }
         if (onRemoveFromFolder != null && !settings.lockDesktop) {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.FolderOpen,
@@ -5832,6 +6320,14 @@ fun AppContextDropdown(
                 )
             }
         }
+
+        // Tier 4: the app's notifications (opt-in; swipe a row away to dismiss it).
+        NotificationPreviewSection(
+            packageName = app.packageName,
+            enabled = settings.notificationPreviews,
+            contentColor = contentColor,
+            onOpened = onDismiss,
+        )
     }
 }
 
@@ -5889,6 +6385,124 @@ private fun AppShortcutMenuRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * A sub-folder inside an open folder, placed after its apps. It keeps its own tap and swipe gestures
+ * (cover mode launches its first app); long-press shows Open / Edit / Move out to Home.
+ */
+@Composable
+private fun NestedFolderTile(
+    child: HomeFolderEntry,
+    parentId: String,
+    /** Position in the parent's mixed list of apps and sub-folders (drop slot for drag & drop). */
+    slotIndex: Int,
+    visible: Boolean,
+    canDrag: Boolean,
+    appByPkg: Map<String, AppInfo>,
+    settings: LauncherSettings,
+    isLargeScreen: Boolean,
+    dragState: HomeDragState,
+    onOpen: (HomeFolderEntry) -> Unit,
+    onLaunchApp: (String) -> Unit,
+    onEdit: ((HomeFolderEntry) -> Unit)?,
+    onMoveOut: ((HomeFolderEntry) -> Unit)?,
+) {
+    val haptics = LocalHapticFeedback.current
+    val labelled = remember(settings) { settings.copy(showLabels = true) }
+    var showMenu by remember(child.id) { mutableStateOf(false) }
+    var bounds by remember(child.id) { mutableStateOf<Rect?>(null) }
+    val runAction: (Int) -> Unit = { action ->
+        runFolderAction(child, action, appByPkg, onOpenFolder = onOpen, onLaunchApp = onLaunchApp)
+    }
+    val isGhost = dragState.draggingFolderId == child.id
+    DisposableEffect(slotIndex) {
+        onDispose { dragState.folderPopupSlotBounds.remove(slotIndex) }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned {
+                val rect = it.boundsInRoot()
+                bounds = rect
+                // Same slot registry as the app tiles, so apps and sub-folders can be dropped around it.
+                if (visible && canDrag) dragState.folderPopupSlotBounds[slotIndex] = rect
+            }
+            .then(
+                if (isGhost) {
+                    Modifier
+                        .graphicsLayer { alpha = 0.50f }
+                        .dashedSilhouetteBorder(color = MaterialTheme.colorScheme.primary, cornerRadiusDp = 16.dp)
+                } else {
+                    Modifier
+                },
+            )
+            .draggableFolderPointer(
+                folder = child,
+                inUnfolded = isLargeScreen,
+                canDrag = canDrag,
+                fromFolderId = parentId,
+                dragHapticsEnabled = settings.dragHapticsEnabled,
+                haptics = haptics,
+                boundsLookup = { bounds },
+                dragState = dragState,
+                onTap = { runAction(child.tapAction) },
+                onShowMenu = { showMenu = true },
+                onSwipe = if (child.ownsSwipes) {
+                    { up -> runAction(if (up) child.effectiveSwipeUp else child.swipeDownAction) }
+                } else {
+                    null
+                },
+            ),
+    ) {
+        HomeFolderTile(
+            folder = child,
+            appByPkg = appByPkg,
+            iconSizeDp = settings.iconSizeDp,
+            settings = labelled,
+            onWallpaper = false,
+            onClick = {},
+            interactive = false,
+        )
+        ThemedContextMenu(
+            expanded = showMenu,
+            settings = settings,
+            onDismiss = { showMenu = false },
+            headerTitle = child.title.ifBlank { "Folder" },
+            headerSubtitle = "${child.packages.count { it in appByPkg }} apps",
+        ) {
+            ThemedContextMenuRow(
+                icon = Icons.Outlined.FolderOpen,
+                label = "Open folder",
+                onClick = {
+                    showMenu = false
+                    onOpen(child)
+                },
+            )
+            if (!settings.lockDesktop) {
+                onEdit?.let { edit ->
+                    ThemedContextMenuRow(
+                        icon = Icons.Default.Edit,
+                        label = "Edit folder",
+                        onClick = {
+                            showMenu = false
+                            edit(child)
+                        },
+                    )
+                }
+                onMoveOut?.let { moveOut ->
+                    ThemedContextMenuRow(
+                        icon = Icons.Outlined.ChevronLeft,
+                        label = "Move out to Home",
+                        onClick = {
+                            showMenu = false
+                            moveOut(child)
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 

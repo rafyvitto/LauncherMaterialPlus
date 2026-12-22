@@ -59,6 +59,8 @@ import androidx.compose.material.icons.outlined.DevicesFold
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,6 +118,9 @@ import com.rafyvitto.MotoFoldcher.fold.AppCategory
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.DrawerPagesMath
+import com.rafyvitto.MotoFoldcher.fold.DrawerFolders
+import com.rafyvitto.MotoFoldcher.fold.DrawerItem
+import com.rafyvitto.MotoFoldcher.fold.DrawerSortMode
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.ui.fold.ExpressivePageDot
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
@@ -168,6 +173,8 @@ fun LawnchairAppDrawer(
     onInteractivePullRelease: ((Float) -> Unit)? = null,
     isFoldableDevice: Boolean = screenState.isDeviceFoldable,
     respectImePadding: Boolean = true,
+    /** Saves drawer folder / drawer order changes; null hides the drawer folder features. */
+    onUpdateSettings: (((LauncherSettings) -> LauncherSettings) -> Unit)? = null,
 ) {
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
@@ -196,14 +203,45 @@ fun LawnchairAppDrawer(
         if (selectedCategory != null && selectedCategory !in availableCategories) selectedCategory = null
     }
     val activeCategory = selectedCategory?.takeIf { settings.drawerCategorized && it in availableCategories }
-    val filteredApps = remember(visibleApps, query, activeCategory) {
+    // Drawer folders + custom order. Search and category filters always show a flat list of apps
+    // (apps inside folders included), so nothing is hidden behind a folder while looking for it.
+    val drawerFoldersEnabled = onUpdateSettings != null
+    val drawerItems = remember(visibleApps, settings.drawerFolders, settings.drawerSortMode, settings.drawerOrder, drawerFoldersEnabled) {
+        if (!drawerFoldersEnabled) {
+            visibleApps.map { DrawerItem.App(it) }
+        } else {
+            DrawerFolders.buildItems(visibleApps, settings.drawerFolders, settings.drawerSortMode, settings.drawerOrder)
+        }
+    }
+    val filteredItems: List<DrawerItem> = remember(visibleApps, drawerItems, query, activeCategory) {
         when {
-            query.isNotBlank() -> visibleApps.filter { it.label.contains(query, ignoreCase = true) }
-            activeCategory != null -> visibleApps.filter { it.category == activeCategory }
-            else -> visibleApps
+            query.isNotBlank() -> visibleApps.filter { it.label.contains(query, ignoreCase = true) }.map { DrawerItem.App(it) }
+            activeCategory != null -> visibleApps.filter { it.category == activeCategory }.map { DrawerItem.App(it) }
+            else -> drawerItems
         }
     }
     val appByPkg = remember(visibleApps) { visibleApps.associateBy { it.packageName } }
+    // Drawer folder UI state: open popup, edit dialog, "add to folder" picker, arrange dialog.
+    var openDrawerFolderId by remember { mutableStateOf<String?>(null) }
+    var editingDrawerFolderId by remember { mutableStateOf<String?>(null) }
+    var addToFolderPkg by remember { mutableStateOf<String?>(null) }
+    var folderMenuKey by remember { mutableStateOf<String?>(null) }
+    var showArrange by remember { mutableStateOf(false) }
+    // A folder being created from the ⋮ menu: only saved once it has apps.
+    var draftDrawerFolder by remember { mutableStateOf<com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry?>(null) }
+    val folderActions = remember(onUpdateSettings, appByPkg) {
+        DrawerFolderActions(
+            appByPkg = appByPkg,
+            onOpen = { id -> keyboard?.hide(); openDrawerFolderId = id },
+            onOpenMenu = { key -> keyboard?.hide(); folderMenuKey = key },
+            onDismissMenu = { folderMenuKey = null },
+            onEdit = { id -> editingDrawerFolderId = id },
+            onDelete = { id ->
+                onUpdateSettings?.invoke { s -> s.copy(drawerFolders = s.drawerFolders.filterNot { it.id == id }) }
+            },
+            onAddToFolder = if (onUpdateSettings != null) { pkg -> addToFolderPkg = pkg } else null,
+        )
+    }
     val suggestionApps = remember(visibleApps, settings.recentPackages, appByPkg, screenState.isLargeScreen, settings.coverColumns) {
         val recents = settings.recentPackages.mapNotNull { appByPkg[it] }
         val count = if (screenState.isLargeScreen) 6 else settings.coverColumns.coerceIn(4, 5)
@@ -270,10 +308,12 @@ fun LawnchairAppDrawer(
     }
     var activeLetter by remember { mutableStateOf<Char?>(null) }
 
-    val letterIndexMap = remember(filteredApps) {
+    val letterIndexMap = remember(filteredItems) {
         val map = linkedMapOf<Char, Int>()
-        filteredApps.forEachIndexed { idx, app ->
-            val first = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
+        filteredItems.forEachIndexed { idx, item ->
+            // Folders sit on the first row, so the A-Z letters only index apps.
+            if (item is DrawerItem.Folder) return@forEachIndexed
+            val first = item.sortLabel.trim().firstOrNull()?.uppercaseChar() ?: '#'
             val key = if (first in 'A'..'Z') first else '#'
             if (!map.containsKey(key)) map[key] = idx
         }
@@ -546,7 +586,7 @@ fun LawnchairAppDrawer(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
                             onGo = {
-                                filteredApps.firstOrNull()?.let { onAppClick(it.packageName) }
+                                filteredItems.firstNotNullOfOrNull { (it as? DrawerItem.App)?.app }?.let { onAppClick(it.packageName) }
                             },
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -587,6 +627,31 @@ fun LawnchairAppDrawer(
                                     onOpenSettings(SettingsDestination.APP_DRAWER)
                                 },
                             )
+                            if (drawerFoldersEnabled) {
+                                ThemedContextMenuRow(
+                                    icon = Icons.Outlined.CreateNewFolder,
+                                    label = "New drawer folder",
+                                    onClick = {
+                                        showOverflow = false
+                                        keyboard?.hide()
+                                        val draft = com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry(
+                                            id = DrawerFolders.ID_PREFIX + System.currentTimeMillis(),
+                                            title = "Folder",
+                                        )
+                                        draftDrawerFolder = draft
+                                        editingDrawerFolderId = draft.id
+                                    },
+                                )
+                                ThemedContextMenuRow(
+                                    icon = Icons.Outlined.SwapVert,
+                                    label = "Arrange apps & folders",
+                                    onClick = {
+                                        showOverflow = false
+                                        keyboard?.hide()
+                                        showArrange = true
+                                    },
+                                )
+                            }
                             if (isFoldableDevice) {
                                 ThemedContextMenuRow(
                                     icon = Icons.Outlined.DevicesFold,
@@ -786,8 +851,8 @@ fun LawnchairAppDrawer(
                     val perPane = (effectiveColumns * rowsPerPane).coerceAtLeast(6)
                     // Even page count so every spread shows two DIFFERENT pages (an odd count made the
                     // last spread - or a single page of search results - appear on both panes).
-                    val pages = remember(filteredApps, perPane) {
-                        DrawerPagesMath.paginateForSpreads(filteredApps, perPane)
+                    val pages = remember(filteredItems, perPane) {
+                        DrawerPagesMath.paginateForSpreads(filteredItems, perPane)
                     }
                     val pairCount = ((pages.size + 1) / 2).coerceAtLeast(1)
                     val pagerState = rememberPagerState(
@@ -869,7 +934,9 @@ fun LawnchairAppDrawer(
                                 )
                             Row(modifier = Modifier.fillMaxSize()) {
                                 DrawerScrollableGrid(
-                                    apps = pages.getOrElse(leftIdx) { emptyList() },
+                                    items = pages.getOrElse(leftIdx) { emptyList() },
+                                    folderActions = folderActions,
+                                    folderMenuKey = folderMenuKey,
                                     columns = effectiveColumns,
                                     settings = settings,
                                     iconSizeDp = paneIconSize,
@@ -897,7 +964,9 @@ fun LawnchairAppDrawer(
                                 )
                                 Spacer(modifier = Modifier.width(18.dp))
                                 DrawerScrollableGrid(
-                                    apps = pages.getOrElse(rightIdx) { emptyList() },
+                                    items = pages.getOrElse(rightIdx) { emptyList() },
+                                    folderActions = folderActions,
+                                    folderMenuKey = folderMenuKey,
                                     columns = effectiveColumns,
                                     settings = settings,
                                     iconSizeDp = paneIconSize,
@@ -956,7 +1025,9 @@ fun LawnchairAppDrawer(
                     ) {
                         Row(modifier = Modifier.fillMaxSize()) {
                             DrawerScrollableGrid(
-                                apps = filteredApps,
+                                items = filteredItems,
+                                folderActions = folderActions,
+                                folderMenuKey = folderMenuKey,
                                 columns = effectiveColumns,
                                 settings = settings,
                                 iconSizeDp = effectiveIconSize,
@@ -980,7 +1051,10 @@ fun LawnchairAppDrawer(
                                     .weight(1f)
                                     .fillMaxHeight(),
                             )
-                            if (settings.drawerShowFastScroller && availableLetters.size > 3 && query.isBlank()) {
+                            // The A-Z scroller only makes sense while the drawer is sorted A-Z.
+                            val customOrderShown = drawerFoldersEnabled && settings.drawerSortMode == DrawerSortMode.CUSTOM &&
+                                activeCategory == null
+                            if (settings.drawerShowFastScroller && availableLetters.size > 3 && query.isBlank() && !customOrderShown) {
                                 AlphabetFastScroller(
                                     letters = availableLetters,
                                     activeLetter = activeLetter,
@@ -1085,6 +1159,31 @@ fun LawnchairAppDrawer(
                         searchPill()
                     }
                 }
+
+                DrawerFolderOverlays(
+                    settings = settings,
+                    screenState = screenState,
+                    dragState = dragState,
+                    visibleApps = visibleApps,
+                    appByPkg = appByPkg,
+                    drawerItems = drawerItems,
+                    haptics = haptics,
+                    openFolderId = openDrawerFolderId,
+                    editingFolderId = editingDrawerFolderId,
+                    draftFolder = draftDrawerFolder,
+                    onClearDraft = { draftDrawerFolder = null },
+                    addToFolderPkg = addToFolderPkg,
+                    showArrange = showArrange,
+                    onUpdateSettings = onUpdateSettings,
+                    onAppClick = onAppClick,
+                    onToggleDockPin = onToggleDockPin,
+                    onToggleHomePin = onToggleHomePin,
+                    onHideApp = onHideApp,
+                    onSetOpenFolder = { openDrawerFolderId = it },
+                    onSetEditingFolder = { editingDrawerFolderId = it },
+                    onSetAddToFolderPkg = { addToFolderPkg = it },
+                    onSetShowArrange = { showArrange = it },
+                )
             }
         }
     }
@@ -1280,7 +1379,9 @@ private fun DrawerScrollBar(
 
 @Composable
 private fun DrawerScrollableGrid(
-    apps: List<AppInfo>,
+    items: List<DrawerItem>,
+    folderActions: DrawerFolderActions,
+    folderMenuKey: String?,
     columns: Int,
     settings: LauncherSettings,
     iconSizeDp: Float,
@@ -1323,12 +1424,11 @@ private fun DrawerScrollableGrid(
             }
         }
         itemsIndexed(
-            items = apps,
-            key = { _, app -> app.packageName },
-            contentType = { _, _ -> "drawer_app_tile" },
-        ) { index, app ->
-            DrawerTileHost(
-                modifier = Modifier
+            items = items,
+            key = { _, item -> item.key },
+            contentType = { _, item -> if (item is DrawerItem.Folder) "drawer_folder_tile" else "drawer_app_tile" },
+        ) { index, item ->
+            val tileModifier = Modifier
                     .then(
                         if (animateReflow) {
                             // Rows count changes (e.g. 5 -> 3 when the search keyboard opens) and search
@@ -1350,7 +1450,27 @@ private fun DrawerScrollableGrid(
                     .drawerEntranceRow(entrance) {
                         val firstAppRow = (gridState.firstVisibleItemIndex - headerRows).coerceAtLeast(0) / safeColumns
                         index / safeColumns - firstAppRow + headerRows
-                    },
+                    }
+            if (item is DrawerItem.Folder) {
+                DrawerFolderTileHost(
+                    item = item,
+                    appByPkg = folderActions.appByPkg,
+                    iconSizeDp = iconSizeDp,
+                    settings = settings,
+                    isMenuOpen = folderMenuKey == item.key,
+                    haptics = haptics,
+                    onOpen = { folderActions.onOpen(item.folder.id) },
+                    onOpenMenu = { folderActions.onOpenMenu(item.key) },
+                    onDismissMenu = folderActions.onDismissMenu,
+                    onEdit = { folderActions.onEdit(item.folder.id) },
+                    onDelete = { folderActions.onDelete(item.folder.id) },
+                    modifier = tileModifier,
+                )
+                return@itemsIndexed
+            }
+            val app = (item as DrawerItem.App).app
+            DrawerTileHost(
+                modifier = tileModifier,
                 app = app,
                 iconSizeDp = iconSizeDp,
                 settings = settings,
@@ -1366,6 +1486,7 @@ private fun DrawerScrollableGrid(
                     { cb(app.packageName, isUnfolded && settings.homeLayout == FoldHomeLayout.INDEPENDENT) }
                 },
                 onHideApp = onHideApp?.let { cb -> { cb(app.packageName) } },
+                onAddToFolder = folderActions.onAddToFolder?.let { cb -> { cb(app.packageName) } },
             )
         }
     }
@@ -1387,6 +1508,7 @@ private fun DrawerTileHost(
     onToggleHomePin: (() -> Unit)?,
     onHideApp: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onAddToFolder: (() -> Unit)? = null,
 ) {
     val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val canDragOut = settings.allowMovableItems && !settings.lockDesktop
@@ -1482,6 +1604,7 @@ private fun DrawerTileHost(
                 onToggleDockPin = onToggleDockPin,
                 onToggleHomePin = onToggleHomePin,
                 onHideApp = onHideApp,
+                onAddToFolder = onAddToFolder?.let { cb -> { onDismissMenu(); cb() } },
             )
         }
     }

@@ -25,6 +25,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.settingsGlassBase
 import com.rafyvitto.MotoFoldcher.ui.theme.settingsGlassBorder
 import com.rafyvitto.MotoFoldcher.ui.theme.settingsGlassSheen
 import com.rafyvitto.MotoFoldcher.ui.theme.withSettingsGlass
+import com.rafyvitto.MotoFoldcher.notifications.NotificationPreviewStore
 import com.rafyvitto.MotoFoldcher.ui.theme.withSettingsGlassHalo
 import com.rafyvitto.MotoFoldcher.ui.theme.ParallaxWallpaper
 import androidx.compose.runtime.collectAsState
@@ -2221,6 +2222,8 @@ private fun HomeScreenSettingsContent(
                 onCheckedChange = { checked -> onUpdate { it.copy(popupShowLockLayout = checked) } },
             )
 
+            NotificationPreviewSettings(settings = settings, onUpdate = onUpdate)
+
             SubMenuOptionRow(
                 title = "Long-press popup menu animation",
                 subtitle = "Opening motion when long-pressing an empty spot on Home",
@@ -2304,6 +2307,13 @@ private fun HomeScreenSettingsContent(
                     onDismiss = { activeSubMenu = null },
                 )
             }
+
+            SwitchPreferenceRow(
+                title = "Auto-size open folders",
+                subtitle = "The folder card's columns follow how many apps it holds (2 for up to 4, 3 up to 9)",
+                checked = settings.folderAutoSize,
+                onCheckedChange = { checked -> onUpdate { it.copy(folderAutoSize = checked) } },
+            )
 
             SubMenuOptionRow(
                 title = "Folder opening animation",
@@ -2572,6 +2582,29 @@ private fun AppDrawerSettingsContent(
             checked = settings.drawerCategorized,
             onCheckedChange = { checked -> onUpdate { it.copy(drawerCategorized = checked) } },
         )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Drawer order",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = if (settings.drawerSortMode == com.rafyvitto.MotoFoldcher.fold.DrawerSortMode.CUSTOM) {
+                    "Your own order. Change it from the drawer's ⋮ menu → Arrange apps & folders; new apps go at the end."
+                } else {
+                    "Alphabetical. Drawer folders: long-press an app → Add to drawer folder. Arrange by hand from the drawer's ⋮ menu."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            ExpressiveConnectedButtonGroup(
+                items = com.rafyvitto.MotoFoldcher.fold.DrawerSortMode.entries.map {
+                    ExpressiveButtonGroupItem(it, it.label)
+                },
+                selectedValue = settings.drawerSortMode,
+                onSelect = { mode -> onUpdate { it.copy(drawerSortMode = mode) } },
+            )
+        }
         SettingsCategoryCard(
             title = "Scrolling & Search",
             icon = Icons.Default.Search,
@@ -4132,6 +4165,51 @@ private fun TaskbarSettingsContent(
         } // Taskbar Options
 
         Spacer(modifier = Modifier.height(20.dp))
+    }
+}
+
+/**
+ * Opt-in notification previews in app long-press menus. Off by default; when on, a card asks for Android's
+ * Notification access (rechecked whenever settings come back to the front).
+ */
+@Composable
+private fun NotificationPreviewSettings(
+    settings: LauncherSettings,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasAccess by remember { mutableStateOf(NotificationPreviewStore.hasAccess(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) hasAccess = NotificationPreviewStore.hasAccess(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    SwitchPreferenceRow(
+        title = "Notifications in app menus",
+        subtitle = "Long-press an app to see its notifications; swipe one away to dismiss it",
+        checked = settings.notificationPreviews,
+        onCheckedChange = { checked ->
+            onUpdate { it.copy(notificationPreviews = checked) }
+            if (checked && !NotificationPreviewStore.hasAccess(context)) {
+                runCatching { context.startActivity(NotificationPreviewStore.accessSettingsIntent(context)) }
+            }
+        },
+    )
+    if (settings.notificationPreviews || hasAccess) {
+        TaskbarPermissionCard(
+            title = "Notification access",
+            subtitle = when {
+                hasAccess && settings.notificationPreviews -> "Granted — notifications stay on this phone and aren't saved"
+                hasAccess -> "Still granted while previews are off. You can turn it off in Android settings"
+                else -> "Needed to read notifications. If Android says it's a restricted setting, open App info → ⋮ → Allow restricted settings first"
+            },
+            granted = hasAccess,
+            actionLabel = "Grant",
+            onAction = { runCatching { context.startActivity(NotificationPreviewStore.accessSettingsIntent(context)) } },
+        )
     }
 }
 

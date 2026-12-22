@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Switch
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,7 +67,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
+import com.rafyvitto.MotoFoldcher.fold.FolderGesture
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
+import com.rafyvitto.MotoFoldcher.fold.FolderPreviewGrid
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
 import com.rafyvitto.MotoFoldcher.fold.IconPackOption
 import com.rafyvitto.MotoFoldcher.fold.InstalledIconPack
@@ -430,14 +435,26 @@ fun EditFolderDialog(
     folder: HomeFolderEntry,
     allApps: List<AppInfo>,
     settings: LauncherSettings,
-    onSave: (title: String, packages: List<String>, popupMode: FolderPopupMode) -> Unit,
+    /** [edited] carries the new title, apps, gestures and preview; [popupMode] is the global window layout. */
+    onSave: (edited: HomeFolderEntry, popupMode: FolderPopupMode) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    /** Tap / swipe gestures only exist on Home folder icons (the drawer scrolls vertically). */
+    showGestures: Boolean = true,
+    /** Folders this one can be moved into ("Location"); empty hides the choice unless it is nested already. */
+    locationOptions: List<HomeFolderEntry> = emptyList(),
 ) {
     var titleText by remember(folder.id) { mutableStateOf(folder.title) }
     var selectedPackages by remember(folder.id) { mutableStateOf(folder.packages.toList()) }
     var popupMode by remember(folder.id, settings.folderPopupMode) { mutableStateOf(settings.folderPopupMode) }
     var appQuery by remember(folder.id) { mutableStateOf("") }
+    var coverMode by remember(folder.id) { mutableStateOf(folder.coverMode) }
+    var swipeUp by remember(folder.id) { mutableStateOf(folder.swipeUpAction) }
+    var swipeDown by remember(folder.id) { mutableStateOf(folder.swipeDownAction) }
+    var previewGrid by remember(folder.id) { mutableStateOf(folder.previewGrid) }
+    var showOptionsTab by remember(folder.id) { mutableStateOf(false) }
+    var parentId by remember(folder.id) { mutableStateOf(folder.parentId) }
+    var large by remember(folder.id) { mutableStateOf(folder.large) }
 
     val selectedSet = remember(selectedPackages) { selectedPackages.toSet() }
     val sortedApps = remember(allApps, appQuery, selectedSet) {
@@ -533,29 +550,40 @@ fun EditFolderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Folder window style selector (Paginated vs Vertical Scrolling) — M3E Connected Button Group
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Folder window layout",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    ExpressiveConnectedButtonGroup(
-                        items = FolderPopupMode.entries.map { mode ->
-                            ExpressiveButtonGroupItem(
-                                value = mode,
-                                label = mode.label,
-                                icon = if (popupMode == mode) Icons.Default.Check else null,
-                            )
-                        },
-                        selectedValue = popupMode,
-                        onSelect = { popupMode = it },
-                        height = 44.dp,
+                ExpressiveConnectedButtonGroup(
+                    items = listOf(
+                        ExpressiveButtonGroupItem(false, "Apps"),
+                        ExpressiveButtonGroupItem(true, if (showGestures) "Gestures & look" else "Look"),
+                    ),
+                    selectedValue = showOptionsTab,
+                    onSelect = { showOptionsTab = it },
+                    height = 40.dp,
+                )
+
+                if (showOptionsTab) {
+                    FolderOptionsSection(
+                        popupMode = popupMode,
+                        onPopupMode = { popupMode = it },
+                        previewGrid = previewGrid,
+                        onPreviewGrid = { previewGrid = it },
+                        showGestures = showGestures,
+                        coverMode = coverMode,
+                        onCoverMode = { coverMode = it },
+                        swipeUp = swipeUp,
+                        onSwipeUp = { swipeUp = it },
+                        swipeDown = swipeDown,
+                        onSwipeDown = { swipeDown = it },
+                        locationOptions = if (locationOptions.isNotEmpty() || folder.parentId != null) locationOptions else null,
+                        parentId = parentId,
+                        onParentId = { parentId = it },
+                        // Only folders placed on Home can be large.
+                        large = if (showGestures && parentId == null) large else null,
+                        onLarge = { large = it },
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
 
-                HorizontalDivider()
-
+                if (!showOptionsTab) {
                 OutlinedTextField(
                     value = appQuery,
                     onValueChange = { appQuery = it },
@@ -644,6 +672,7 @@ fun EditFolderDialog(
                         }
                     }
                 }
+                } // Apps tab
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -658,8 +687,17 @@ fun EditFolderDialog(
                         enabled = selectedPackages.isNotEmpty(),
                         onClick = {
                             onSave(
-                                titleText.trim().ifBlank { "Folder" },
-                                selectedPackages,
+                                folder.copy(
+                                    title = titleText.trim().ifBlank { "Folder" },
+                                    packages = selectedPackages.distinct(),
+                                    coverMode = coverMode,
+                                    swipeUpAction = swipeUp,
+                                    // Cover mode already opens on swipe up; a second "open" on swipe down is dropped.
+                                    swipeDownAction = if (coverMode && swipeDown == FolderGesture.OPEN) FolderGesture.NONE else swipeDown,
+                                    previewGrid = previewGrid,
+                                    parentId = parentId,
+                                    large = large && parentId == null && showGestures,
+                                ),
                                 popupMode,
                             )
                         },
@@ -668,6 +706,147 @@ fun EditFolderDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Labels for the [FolderGesture] values offered in the folder edit dialog. */
+private fun folderGestureItems(includeOpen: Boolean): List<ExpressiveButtonGroupItem<Int>> = buildList {
+    add(ExpressiveButtonGroupItem(FolderGesture.NONE, "None"))
+    add(ExpressiveButtonGroupItem(0, "1st app"))
+    add(ExpressiveButtonGroupItem(1, "2nd app"))
+    if (includeOpen) add(ExpressiveButtonGroupItem(FolderGesture.OPEN, "Open"))
+}
+
+/** "Gestures & look" tab of the folder edit dialog. */
+@Composable
+private fun FolderOptionsSection(
+    popupMode: FolderPopupMode,
+    onPopupMode: (FolderPopupMode) -> Unit,
+    previewGrid: FolderPreviewGrid,
+    onPreviewGrid: (FolderPreviewGrid) -> Unit,
+    showGestures: Boolean,
+    coverMode: Boolean,
+    onCoverMode: (Boolean) -> Unit,
+    swipeUp: Int,
+    onSwipeUp: (Int) -> Unit,
+    swipeDown: Int,
+    onSwipeDown: (Int) -> Unit,
+    /** Null hides the "Location" choice. */
+    locationOptions: List<HomeFolderEntry>?,
+    parentId: String?,
+    onParentId: (String?) -> Unit,
+    /** Null hides the "Large folder" switch. */
+    large: Boolean?,
+    onLarge: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    @Composable
+    fun Label(text: String, hint: String? = null) {
+        Column {
+            Text(text = text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            if (hint != null) {
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (large != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Label("Large folder (2×2)", "Takes 4 Home cells and shows its first apps as icons you can tap")
+                }
+                Switch(checked = large, onCheckedChange = onLarge)
+            }
+        }
+
+        if (showGestures) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Label("Cover mode", "Tap opens the first app, swipe up opens the folder")
+                }
+                Switch(checked = coverMode, onCheckedChange = onCoverMode)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label("Swipe up on the icon", if (coverMode) "Opens the folder in cover mode" else null)
+                if (!coverMode) {
+                    ExpressiveConnectedButtonGroup(
+                        items = folderGestureItems(includeOpen = true),
+                        selectedValue = swipeUp,
+                        onSelect = onSwipeUp,
+                        height = 40.dp,
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label("Swipe down on the icon")
+                ExpressiveConnectedButtonGroup(
+                    items = folderGestureItems(includeOpen = !coverMode),
+                    selectedValue = if (coverMode && swipeDown == FolderGesture.OPEN) FolderGesture.NONE else swipeDown,
+                    onSelect = onSwipeDown,
+                    height = 40.dp,
+                )
+            }
+            HorizontalDivider()
+        }
+
+        if (locationOptions != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Label("Location", "Put this folder inside another folder, or keep it on Home")
+                @Composable
+                fun LocationRow(id: String?, title: String) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onParentId(id) }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = parentId == id, onClick = { onParentId(id) })
+                        Text(text = title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                LocationRow(null, "Home screen")
+                locationOptions.forEach { option -> LocationRow(option.id, "Inside “${option.title.ifBlank { "Folder" }}”") }
+            }
+            HorizontalDivider()
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Label("Folder icon preview", "Auto shows 2×2 for up to 4 apps, 3×3 above that")
+            ExpressiveConnectedButtonGroup(
+                items = FolderPreviewGrid.entries.map { ExpressiveButtonGroupItem(it, it.label) },
+                selectedValue = previewGrid,
+                onSelect = onPreviewGrid,
+                height = 40.dp,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Label("Folder window layout", "Applies to every folder")
+            ExpressiveConnectedButtonGroup(
+                items = FolderPopupMode.entries.map { ExpressiveButtonGroupItem(it, it.label) },
+                selectedValue = popupMode,
+                onSelect = onPopupMode,
+                height = 40.dp,
+            )
         }
     }
 }

@@ -569,6 +569,29 @@ data class PinnedWidgetEntry(
     }
 }
 
+/** How many mini icons a folder icon previews. */
+enum class FolderPreviewGrid(val key: String, val label: String) {
+    GRID_2X2("2x2", "2×2"),
+    GRID_3X3("3x3", "3×3"),
+
+    /** 2×2 for up to 4 apps, 3×3 above that. */
+    AUTO("auto", "Auto"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FolderPreviewGrid = entries.firstOrNull { it.key == key } ?: GRID_2X2
+    }
+}
+
+/**
+ * A folder tile's tap / swipe actions, stored as an Int: [OPEN] opens the folder, [NONE] does nothing,
+ * and 0, 1, … launches the app at that position inside the folder.
+ */
+object FolderGesture {
+    const val OPEN = -2
+    const val NONE = -1
+}
+
 /** Persisted Home Screen folder containing grouped app icons (supported in Lawnchair backup restore). */
 @Immutable
 data class HomeFolderEntry(
@@ -577,23 +600,63 @@ data class HomeFolderEntry(
     val pageIndex: Int = 0,
     val packages: List<String> = emptyList(),
     val isUnfolded: Boolean = false,
+    /** Cover mode: tapping launches the first app, swiping up opens the folder. */
+    val coverMode: Boolean = false,
+    /** [FolderGesture] for a swipe up on the folder icon (ignored in cover mode, where swipe up opens it). */
+    val swipeUpAction: Int = FolderGesture.NONE,
+    /** [FolderGesture] for a swipe down on the folder icon. */
+    val swipeDownAction: Int = FolderGesture.NONE,
+    val previewGrid: FolderPreviewGrid = FolderPreviewGrid.GRID_2X2,
+    /** Id of the folder this one is nested in, or null for a folder placed on Home (see [NestedFolders]). */
+    val parentId: String? = null,
+    /** Nested folders only: position among the parent's apps and sub-folders (-1 = after everything). */
+    val positionInParent: Int = -1,
+    /** Large folder: takes 2×2 Home cells and shows its first apps as tappable icons (Home folders only). */
+    val large: Boolean = false,
 ) {
+    /** Action for a tap on the folder icon. */
+    val tapAction: Int get() = if (coverMode) 0 else FolderGesture.OPEN
+
+    /** Action for a swipe up on the folder icon. */
+    val effectiveSwipeUp: Int get() = if (coverMode) FolderGesture.OPEN else swipeUpAction
+
+    /** True when the folder icon handles vertical swipes itself (Home swipe gestures must yield to it). */
+    val ownsSwipes: Boolean get() = effectiveSwipeUp != FolderGesture.NONE || swipeDownAction != FolderGesture.NONE
+
+    /** Number of preview rows/columns on the folder icon for [appCount] installed apps. */
+    fun previewColumns(appCount: Int): Int = when (previewGrid) {
+        FolderPreviewGrid.GRID_2X2 -> 2
+        FolderPreviewGrid.GRID_3X3 -> 3
+        FolderPreviewGrid.AUTO -> if (appCount <= 4) 2 else 3
+    }
+
     fun encode(): String {
         val safeTitle = title.replace("|", " ").replace(";", " ").trim()
         val safeId = id.replace("|", "_").replace(";", "_")
         val pkgs = packages.filter { it.isNotBlank() }.distinct().joinToString(",")
-        return "$safeId|$safeTitle|$pageIndex|$pkgs|$isUnfolded"
+        // Fields after isUnfolded are optional: older versions ignore them, and they default when missing.
+        val safeParent = parentId?.replace("|", "_")?.replace(";", "_").orEmpty()
+        return "$safeId|$safeTitle|$pageIndex|$pkgs|$isUnfolded|$coverMode|$swipeUpAction|$swipeDownAction|${previewGrid.key}|$safeParent|$positionInParent|$large"
     }
 
     companion object {
-        fun decode(raw: String): HomeFolderEntry? {
+        /** Clamps a stored gesture to a valid value. */
+        fun sanitizeGesture(value: Int?): Int = when {
+            value == null -> FolderGesture.NONE
+            value == FolderGesture.OPEN || value == FolderGesture.NONE -> value
+            value in 0..8 -> value
+            else -> FolderGesture.NONE
+        }
+
+        /** [allowEmpty] keeps folders without apps (a Home folder may hold only sub-folders). */
+        fun decode(raw: String, allowEmpty: Boolean = false): HomeFolderEntry? {
             val parts = raw.split('|')
             if (parts.size < 4) return null
             val id = parts[0].trim().ifEmpty { return null }
             val title = parts[1].trim().ifEmpty { "Folder" }
             val page = parts[2].toIntOrNull()?.coerceAtLeast(0) ?: 0
             val pkgs = parts[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            if (pkgs.isEmpty()) return null
+            if (pkgs.isEmpty() && !allowEmpty) return null
             val unfolded = parts.getOrNull(4)?.toBooleanStrictOrNull() ?: false
             return HomeFolderEntry(
                 id = id,
@@ -601,9 +664,34 @@ data class HomeFolderEntry(
                 pageIndex = page,
                 packages = pkgs,
                 isUnfolded = unfolded,
+                coverMode = parts.getOrNull(5)?.toBooleanStrictOrNull() ?: false,
+                swipeUpAction = sanitizeGesture(parts.getOrNull(6)?.toIntOrNull()),
+                swipeDownAction = sanitizeGesture(parts.getOrNull(7)?.toIntOrNull()),
+                previewGrid = FolderPreviewGrid.fromKey(parts.getOrNull(8)),
+                parentId = parts.getOrNull(9)?.trim()?.takeIf { it.isNotEmpty() && it != id },
+                positionInParent = parts.getOrNull(10)?.toIntOrNull()?.coerceAtLeast(-1) ?: -1,
+                large = parts.getOrNull(11)?.toBooleanStrictOrNull() ?: false,
             )
         }
     }
+}
+
+/**
+ * Pure helpers for folder tile gestures, shared by Home and the app drawer.
+ */
+object FolderGestures {
+    /** Package to launch for a launch [action] (0-based index into the installed apps), or null. */
+    fun packageFor(folder: HomeFolderEntry, action: Int, isInstalled: (String) -> Boolean): String? {
+        if (action < 0) return null
+        return folder.packages.filter(isInstalled).getOrNull(action)
+    }
+
+    /** Folder card column count: sized to the item count, capped at [maxColumns]. */
+    fun autoColumns(itemCount: Int, maxColumns: Int): Int = when {
+        itemCount <= 4 -> 2
+        itemCount <= 9 -> 3
+        else -> 4
+    }.coerceAtMost(maxColumns).coerceAtLeast(1)
 }
 
 object PrefKeys {
@@ -734,6 +822,7 @@ object PrefKeys {
     val WIDGET_SHOW_BACKGROUND = booleanPreferencesKey("lc_widget_show_bg")
 
     val FOLDER_POPUP_MODE = stringPreferencesKey("lc_folder_popup_mode")
+    val FOLDER_AUTO_SIZE = booleanPreferencesKey("folder_auto_size")
     val FOLDER_OPEN_ANIMATION = stringPreferencesKey("lc_folder_open_anim")
     val DRAWER_TRANSITION_ANIMATION = stringPreferencesKey("lc_drawer_transition_anim")
     val POPUP_MENU_ANIMATION = stringPreferencesKey("lc_popup_menu_anim")
@@ -742,6 +831,11 @@ object PrefKeys {
     val CUSTOM_APP_ICONS = stringPreferencesKey("lc_custom_app_icons")
 
     val HOME_FOLDERS = stringPreferencesKey("lc_home_folders")
+    val DRAWER_FOLDERS = stringPreferencesKey("drawer_folders")
+    val NESTED_FOLDERS = stringPreferencesKey("nested_folders")
+    val NOTIFICATION_PREVIEWS = booleanPreferencesKey("notification_previews")
+    val DRAWER_SORT_MODE = stringPreferencesKey("drawer_sort_mode")
+    val DRAWER_ORDER = stringPreferencesKey("drawer_order")
     val PINNED_WIDGETS = stringPreferencesKey("lc_pinned_widgets")
 
     // Experimental Persistent Taskbar (Recents + Dock + Floating Drawer Overlay)
@@ -1056,6 +1150,8 @@ data class LauncherSettings(
     val widgetShowBackground: Boolean = false,
     // Folder behavior, open animations & per-app icon/label customization
     val folderPopupMode: FolderPopupMode = FolderPopupMode.PAGINATED,
+    /** Size the open folder card's columns to the folder's app count. */
+    val folderAutoSize: Boolean = true,
     val folderOpenAnimation: FolderOpenAnimation = FolderOpenAnimation.ONE_UI_MORPH_ICON,
     val drawerTransitionAnimation: DrawerTransitionAnimation = DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM,
     val popupMenuAnimation: PopupMenuAnimation = PopupMenuAnimation.SPRING_POP,
@@ -1064,6 +1160,15 @@ data class LauncherSettings(
     val customAppIcons: Map<String, String> = emptyMap(),
     // Folders & Widgets
     val homeFolders: List<HomeFolderEntry> = emptyList(),
+    /** Folders placed inside other folders (each has a [HomeFolderEntry.parentId]); never on the Home grid. */
+    val nestedFolders: List<HomeFolderEntry> = emptyList(),
+    /** Show the app's notifications in its long-press menu (needs Notification access). */
+    val notificationPreviews: Boolean = false,
+    /** App drawer folders (see [DrawerFolders]); page fields are unused. */
+    val drawerFolders: List<HomeFolderEntry> = emptyList(),
+    val drawerSortMode: DrawerSortMode = DrawerSortMode.ALPHABETICAL,
+    /** Custom drawer order: package names and folder tokens ([DrawerFolders.orderToken]). */
+    val drawerOrder: List<String> = emptyList(),
     val pinnedWidgets: List<PinnedWidgetEntry> = emptyList(),
     // Experimental Persistent Taskbar (One UI-style recents + app drawer overlay)
     val taskbarEnabled: Boolean = false,
@@ -1285,8 +1390,8 @@ internal fun encodeHomePages(pages: List<List<String>>): String {
     return if (cleaned.size == 1 && cleaned[0].isNotEmpty()) "$joined;" else joined
 }
 
-private fun decodeFolderList(encoded: String?): List<HomeFolderEntry> =
-    encoded?.split(';')?.mapNotNull { HomeFolderEntry.decode(it) }.orEmpty()
+private fun decodeFolderList(encoded: String?, allowEmpty: Boolean = false): List<HomeFolderEntry> =
+    encoded?.split(';')?.mapNotNull { HomeFolderEntry.decode(it, allowEmpty) }.orEmpty()
 
 private fun encodeFolderList(folders: List<HomeFolderEntry>): String =
     folders.distinctBy { it.id }.joinToString(";") { it.encode() }
@@ -1382,6 +1487,10 @@ private fun parseLauncherSettings(
             prefs[PrefKeys.UNFOLDED_HOME_ORDER],
             coverPages.flatten().filter { it.isNotEmpty() },
             unfoldedPerPage,
+        )
+        val (homeFolders, nestedFolders) = NestedFolders.sanitize(
+            home = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS], allowEmpty = true),
+            nested = decodeFolderList(prefs[PrefKeys.NESTED_FOLDERS], allowEmpty = true),
         )
 
         return LauncherSettings(
@@ -1493,13 +1602,19 @@ private fun parseLauncherSettings(
             widgetSpacingDp = (prefs[PrefKeys.WIDGET_SPACING_DP] ?: 10f).coerceIn(0f, 28f),
             widgetShowBackground = prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] ?: false,
             folderPopupMode = FolderPopupMode.fromKey(prefs[PrefKeys.FOLDER_POPUP_MODE]),
+    folderAutoSize = prefs[PrefKeys.FOLDER_AUTO_SIZE] ?: true,
             folderOpenAnimation = FolderOpenAnimation.fromKey(prefs[PrefKeys.FOLDER_OPEN_ANIMATION]),
             drawerTransitionAnimation = DrawerTransitionAnimation.fromKey(prefs[PrefKeys.DRAWER_TRANSITION_ANIMATION]),
             popupMenuAnimation = PopupMenuAnimation.fromKey(prefs[PrefKeys.POPUP_MENU_ANIMATION]),
             appOpenAnimation = AppOpenAnimation.fromKey(prefs[PrefKeys.APP_OPEN_ANIMATION]),
             customAppLabels = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_LABELS]),
             customAppIcons = decodeStringMap(prefs[PrefKeys.CUSTOM_APP_ICONS]),
-            homeFolders = decodeFolderList(prefs[PrefKeys.HOME_FOLDERS]),
+            homeFolders = homeFolders,
+            nestedFolders = nestedFolders,
+            notificationPreviews = prefs[PrefKeys.NOTIFICATION_PREVIEWS] ?: false,
+    drawerFolders = decodeFolderList(prefs[PrefKeys.DRAWER_FOLDERS]),
+    drawerSortMode = DrawerSortMode.fromKey(prefs[PrefKeys.DRAWER_SORT_MODE]),
+    drawerOrder = prefs[PrefKeys.DRAWER_ORDER]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty(),
             pinnedWidgets = decodeWidgetList(prefs[PrefKeys.PINNED_WIDGETS]),
             taskbarEnabled = prefs[PrefKeys.TASKBAR_ENABLED] ?: false,
             taskbarDisplayMode = TaskbarDisplayMode.fromKey(prefs[PrefKeys.TASKBAR_DISPLAY_MODE]),
@@ -1644,6 +1759,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.WIDGET_SPACING_DP] = updated.widgetSpacingDp
         prefs[PrefKeys.WIDGET_SHOW_BACKGROUND] = updated.widgetShowBackground
         prefs[PrefKeys.FOLDER_POPUP_MODE] = updated.folderPopupMode.key
+    prefs[PrefKeys.FOLDER_AUTO_SIZE] = updated.folderAutoSize
         prefs[PrefKeys.FOLDER_OPEN_ANIMATION] = updated.folderOpenAnimation.key
         prefs[PrefKeys.DRAWER_TRANSITION_ANIMATION] = updated.drawerTransitionAnimation.key
         prefs[PrefKeys.POPUP_MENU_ANIMATION] = updated.popupMenuAnimation.key
@@ -1651,6 +1767,11 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.CUSTOM_APP_LABELS] = encodeStringMap(updated.customAppLabels)
         prefs[PrefKeys.CUSTOM_APP_ICONS] = encodeStringMap(updated.customAppIcons)
         prefs[PrefKeys.HOME_FOLDERS] = encodeFolderList(updated.homeFolders)
+    prefs[PrefKeys.DRAWER_FOLDERS] = encodeFolderList(updated.drawerFolders)
+    prefs[PrefKeys.NESTED_FOLDERS] = encodeFolderList(updated.nestedFolders)
+    prefs[PrefKeys.NOTIFICATION_PREVIEWS] = updated.notificationPreviews
+    prefs[PrefKeys.DRAWER_SORT_MODE] = updated.drawerSortMode.key
+    prefs[PrefKeys.DRAWER_ORDER] = updated.drawerOrder.joinToString(",")
 
         prefs[PrefKeys.PINNED_WIDGETS] = encodeWidgetList(updated.pinnedWidgets)
 
