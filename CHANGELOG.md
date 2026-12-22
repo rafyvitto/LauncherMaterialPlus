@@ -2,6 +2,36 @@
 
 All notable changes to **MotoFoldcher** are documented in this file.
 
+## [v1.7.0] - 2026-12-22
+
+A major folder update, inspired by Supernova Launcher.
+
+### Added
+- **Large folders (2×2):** turn on "Large folder (2×2)" in Edit folder → Gestures & look. The folder spans four Home cells and shows its first four apps as full-size icons you can tap directly; with more than four apps, the fourth spot previews the rest with "+N". Tap the name or "+N" to open the folder. Icons in its area move to free cells, and a folder in the last column grows to the left.
+- **Nested folders:** drop a folder onto another folder (or use Edit folder → Location) to put it inside, up to 6 levels deep.
+  - Sub-folders sit after the apps (last page, or the bottom of a list) and keep their own tap and swipe gestures.
+  - They open in place of their parent, with a back arrow.
+  - They can be dragged anywhere inside the parent, turn folder pages at the edge, and be moved back out to Home.
+- **Folder gestures:**
+  - Cover mode: tapping the folder launches its first app, and swiping up opens it.
+  - Per-folder swipe up and swipe down actions: open the folder, or launch its 1st or 2nd app.
+- **Folder icon previews:** 2×2, 3×3 or Auto.
+- **Auto-size open folders:** the open folder's grid adapts its columns to the number of items.
+- **Create a folder by dropping:** hold a dragged app over another Home app for about half a second, then let go.
+- **App drawer folders:** create folders in the drawer from an app's long-press menu or the drawer's ⋮ menu → New drawer folder. Folders are shown on the first row.
+- **Custom drawer order:** Drawer order (A–Z or Custom), with "Arrange apps & folders" to move items by hand and a Reset to A–Z.
+- **Notification previews in app menus (opt-in):** app long-press menus on Home, the dock and in folders show up to three of the app's notifications. Tap one to open it, or swipe it away to dismiss it. Turn on "Notifications in app menus" and grant Notification access in Home Long-Press Popup Menu settings.
+
+### Fixed
+- Dragging an app inside an open folder no longer closes the folder. Dragging out now waits a moment before the folder closes.
+- Dropping a folder onto another folder now nests it instead of moving it to an empty cell.
+
+### Backups
+- Backups now include large folders, nested folders, folder gestures and previews, drawer folders, the drawer order and the notification preview setting.
+
+### Tests
+- Added `FolderFeaturesTest`, `NestedFoldersTest` and `LargeFolderTest` (150 unit tests in total).
+
 ## [v1.6.14] - 2026-12-21
 
 ### New Features
