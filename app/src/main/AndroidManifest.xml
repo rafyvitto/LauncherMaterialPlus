@@ -83,6 +83,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Launcher settings in their own task so they appear in Recents (Home never does). -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_activity_label"
+            android:theme="@style/SettingsTheme"
+            android:taskAffinity="com.rafyvitto.MotoFoldcher.settings"
+            android:launchMode="singleTask"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density|fontScale" />
+
         <service
             android:name=".taskbar.PersistentTaskbarService"
             android:exported="false"

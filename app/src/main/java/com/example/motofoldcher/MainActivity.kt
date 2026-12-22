@@ -134,7 +134,6 @@ import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairDock
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairHomeOptionsPopup
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairOverviewActions
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairQsbBar
-import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
 import com.rafyvitto.MotoFoldcher.taskbar.LauncherForegroundTracker
 import com.rafyvitto.MotoFoldcher.taskbar.PersistentTaskbarController
 import com.rafyvitto.MotoFoldcher.taskbar.TaskbarAccessibilityService
@@ -182,6 +181,13 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val REQUEST_CODE_CONFIGURE_WIDGET = 1091
+        private const val EXTRA_REPLAY_FOLD_ANIMATION = "replay_fold_animation"
+
+        /** Brings Home to the front and replays the unfold animation ("Try it" in settings). */
+        fun replayFoldAnimationIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(EXTRA_REPLAY_FOLD_ANIMATION, true)
     }
 
     private var homeReturnSignal by mutableIntStateOf(0)
@@ -189,6 +195,7 @@ class MainActivity : ComponentActivity() {
     private var appsRefreshSignal by mutableIntStateOf(0)
     private var resumeSyncSignal by mutableIntStateOf(0)
     private var wallpaperSyncSignal by mutableIntStateOf(0)
+    private var foldReplaySignal by mutableIntStateOf(0)
     private var configuringWidgetId: Int = -1
     private var launcherAppsCallbackRegistered: Boolean = false
     private lateinit var widgetController: LauncherWidgetController
@@ -239,6 +246,9 @@ class MainActivity : ComponentActivity() {
             LauncherForegroundTracker.setLauncherForeground(true)
             homeReturnSignal++
             wallpaperSyncSignal++
+        }
+        if (intent.getBooleanExtra(EXTRA_REPLAY_FOLD_ANIMATION, false)) {
+            foldReplaySignal++
         }
     }
 
@@ -391,6 +401,7 @@ class MainActivity : ComponentActivity() {
                     homeReturnSignal = homeReturnSignal,
                     widgetConfigVersion = widgetConfigVersion,
                     wallpaperSyncSignal = wallpaperSyncSignal,
+                    foldReplaySignal = foldReplaySignal,
                     onLaunchApp = { pkg, view, bounds ->
                         launchSingleApp(
                             context = this,
@@ -416,6 +427,7 @@ fun ExpressiveFoldableHome(
     homeReturnSignal: Int,
     widgetConfigVersion: Int = 0,
     wallpaperSyncSignal: Int = 0,
+    foldReplaySignal: Int = 0,
     onLaunchApp: (packageName: String, hostView: View, sourceBounds: Rect?) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
@@ -429,6 +441,10 @@ fun ExpressiveFoldableHome(
         enabled = settings.trackHingeAngle && screenState.supportsBookFoldLayout,
     )
     var replayTrigger by remember { mutableIntStateOf(0) }
+    // "Try it" in settings (now a separate screen) asks Home to replay the unfold animation.
+    LaunchedEffect(foldReplaySignal) {
+        if (foldReplaySignal > 0 && screenState.isLargeScreen) replayTrigger += 1
+    }
     val transitionState = rememberFoldTransitionState(
         screenState = screenState,
         settings = settings,
@@ -464,8 +480,16 @@ fun ExpressiveFoldableHome(
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var editingAppIcon by remember { mutableStateOf<AppInfo?>(null) }
     var editingFolderId by remember { mutableStateOf<String?>(null) }
+    // Launcher settings open in their own screen (SettingsActivity, listed in Recents). Gestures, menus
+    // and the Home button just request it here, and the request is handed off right away.
     var settingsOpenDestination by remember { mutableStateOf<SettingsDestination?>(null) }
     var isSettingsOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isSettingsOpen) {
+        if (isSettingsOpen) {
+            SettingsActivity.open(context, settingsOpenDestination)
+            isSettingsOpen = false
+        }
+    }
 
     // The ONLY place the drawer settles open/closed (taps, flings and finger releases all just flip
     // isDrawerOpen / isInteractiveDrawerDrag), so the chosen transition's spring is always used.
@@ -500,9 +524,8 @@ fun ExpressiveFoldableHome(
 
     LaunchedEffect(homeReturnSignal) {
         if (homeReturnSignal > 0) {
-            val hadOverlay = isDrawerOpen || isSettingsOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || openFolderId != null || editingAppIcon != null || editingFolderId != null
+            val hadOverlay = isDrawerOpen || isOverviewMode || homeOptionsAnchor != null || isWidgetPickerOpen || resizingWidgetId != null || openFolderId != null || editingAppIcon != null || editingFolderId != null
             isDrawerOpen = false
-            isSettingsOpen = false
             isOverviewMode = false
             homeOptionsAnchor = null
             isWidgetPickerOpen = false
@@ -536,7 +559,7 @@ fun ExpressiveFoldableHome(
     // Keep Android system wallpaper locked dead-center at (0.5f, 0.5f) across all home pages
     // (matches One UI Home / Lawnchair static alignment so portrait wallpapers never drift off-center),
     // and cleanly reset Android 11+ wallpaper zoom-out to 0f on Home.
-    val hasActiveOverlay = isDrawerOpen || isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
+    val hasActiveOverlay = isDrawerOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
 
     // Scrolling wallpaper: last reported Home position (x offset 0..1, page count).
     val wallpaperScrollState = remember { floatArrayOf(0.5f, 1f) }
@@ -733,7 +756,6 @@ fun ExpressiveFoldableHome(
             isWidgetPickerOpen -> isWidgetPickerOpen = false
             isDrawerOpen -> isDrawerOpen = false
             isOverviewMode -> isOverviewMode = false
-            isSettingsOpen -> isSettingsOpen = false
             else -> Unit
         }
     }
@@ -1527,7 +1549,6 @@ fun ExpressiveFoldableHome(
 
     val baseSwipeThresholdPx = with(density) { 32.dp.toPx() }
     val latestDrawerOpen by rememberUpdatedState(isDrawerOpen)
-    val latestSettingsOpen by rememberUpdatedState(isSettingsOpen)
     val latestOverviewMode by rememberUpdatedState(isOverviewMode)
     val latestHomeOptionsOpen by rememberUpdatedState(homeOptionsAnchor != null)
     val latestWidgetPickerOpen by rememberUpdatedState(isWidgetPickerOpen)
@@ -1566,7 +1587,7 @@ fun ExpressiveFoldableHome(
     val latestAddWidgetAt by rememberUpdatedState(addWidgetAt)
     val latestTriggerAppPair by rememberUpdatedState(triggerAppPair)
 
-    val hasOtherDepthOverlay = isSettingsOpen || isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
+    val hasOtherDepthOverlay = isWidgetPickerOpen || homeOptionsAnchor != null || openFolderId != null
     val depthScaleState = animateFloatAsState(
         targetValue = if (settings.wallpaperDepthEffect && hasOtherDepthOverlay) {
             0.965f
@@ -1583,8 +1604,6 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         (settings.drawerSurfaceStyle == SurfaceStyleOption.MATCH_THEME && themeSpec.isTranslucent)
     val needHomeHazeSource = themeSpec.isTranslucent || drawerHasGlassEffect
-    // Glass launcher settings blur Home + wallpaper behind them (one shared backdrop).
-    val isGlassSettingsOpen = isSettingsOpen && settings.glassSettingsScreen && themeSpec.isTranslucent
     val isDrawerBlurActive = when (settings.drawerTransitionAnimation) {
         DrawerTransitionAnimation.SUPERNOVA_DEPTH_ZOOM -> drawerProgress.value >= 0.45f
         else -> drawerProgress.value > 0.05f
@@ -1596,8 +1615,7 @@ fun ExpressiveFoldableHome(
         openFolderId != null ||
         isWidgetPickerOpen ||
         editingAppIcon != null ||
-        editingFolderId != null ||
-        isGlassSettingsOpen
+        editingFolderId != null
     val overlayBlurProgress = maxOf(
         if (drawerHasGlassEffect) drawerProgress.value else 0f,
         if (themeSpec.isTranslucent && (
@@ -1627,7 +1645,7 @@ fun ExpressiveFoldableHome(
         settings.drawerSurfaceStyle == SurfaceStyleOption.FROSTED_GLASS ||
         settings.searchBarLook == com.rafyvitto.MotoFoldcher.fold.SearchBarLook.FROSTED_GLASS
     val blurredWallpaper = rememberBlurredWallpaperSnapshot(
-        enabled = (anyFrostedSurface || drawerHasGlassEffect || (themeSpec.isTranslucent && settings.glassSettingsScreen)) &&
+        enabled = (anyFrostedSurface || drawerHasGlassEffect) &&
             !settings.frostedReduceTransparency,
         blurStrength = settings.glassBlurStrength,
         syncSignal = 0,
@@ -1946,7 +1964,6 @@ fun ExpressiveFoldableHome(
                         }
 
                         if (latestDrawerOpen ||
-                            latestSettingsOpen ||
                             latestOverviewMode ||
                             latestHomeOptionsOpen ||
                             latestWidgetPickerOpen ||
@@ -2104,7 +2121,6 @@ fun ExpressiveFoldableHome(
                             !hitInteractiveItem &&
                             latestResizingWidgetId == null &&
                             !latestDrawerOpen &&
-                            !latestSettingsOpen &&
                             !latestWidgetPickerOpen &&
                             latestSettings.hasCompletedOnboarding
                         ) {
@@ -2652,63 +2668,6 @@ fun ExpressiveFoldableHome(
                 )
               }
             }
-        }
-
-        // Launcher Settings with canonical Material 3 Expressive Spatial + Effects spring transitions
-        AnimatedVisibility(
-            visible = isSettingsOpen,
-            enter = fadeIn(M3ExpressiveMotion.defaultEffects()) +
-                slideInVertically(M3ExpressiveMotion.defaultSpatial()) { it / 8 } +
-                scaleIn(initialScale = 0.94f, animationSpec = M3ExpressiveMotion.defaultSpatial()),
-            exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
-                slideOutVertically(M3ExpressiveMotion.fastSpatial()) { it / 10 } +
-                scaleOut(targetScale = 0.96f, animationSpec = M3ExpressiveMotion.fastSpatial()),
-        ) {
-            LawnchairSettingsOverlay(
-                settings = settings,
-                allApps = apps,
-                screenState = screenState,
-                hingeAngleState = hingeAngleState,
-                widgetController = widgetController,
-                initialDestination = settingsOpenDestination,
-                onUpdate = { transform ->
-                    scope.launch {
-                        context.updateLauncherSettings(current = latestSettings, transform = transform)
-                    }
-                },
-                onResetLayoutOrder = {
-                    val defaults = apps.map { it.packageName }
-                    scope.launch {
-                        context.updateLauncherSettings(
-                            current = latestSettings,
-                            transform = { cur ->
-                                cur.copy(
-                                    coverHomePages = listOf(defaults.take(12)),
-                                    unfoldedHomePages = listOf(defaults.take(12)),
-                                    homeFolders = emptyList(),
-                                    dockPackages = defaults.take(6),
-                                    unfoldedDockPackages = defaults.take(6),
-                                )
-                            },
-                        )
-                    }
-                    Toast.makeText(context, "Home & dock order reset", Toast.LENGTH_SHORT).show()
-                },
-                onTryFoldAnimation = {
-                    isSettingsOpen = false
-                    if (screenState.isLargeScreen) {
-                        replayTrigger += 1
-                    } else {
-                        Toast.makeText(
-                            context,
-                            "Unfold to the inner screen to preview the opening animation",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                },
-                onClose = { isSettingsOpen = false },
-                isFoldableDevice = isFoldableDevice,
-            )
         }
 
         // In-window Widget Drawer Sheet (stays in the Activity window so long-press & drag
