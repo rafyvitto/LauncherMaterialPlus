@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/app-icon.png" width="160" alt="LauncherMaterialPlus app icon" />
+</p>
+
 # LauncherMaterialPlus
 
 > Formerly **MotoFoldcher**. The new name arrives with the next release after v1.7.1 (v1.7.1 and earlier still install as MotoFoldcher). It's the same app, so updating keeps your layout and settings.
