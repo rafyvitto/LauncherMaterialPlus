@@ -1,4 +1,6 @@
-# MotoFoldcher
+# LauncherMaterialPlus
+
+> Formerly **MotoFoldcher**. The new name arrives with the next release after v1.7.1 (v1.7.1 and earlier still install as MotoFoldcher). It's the same app, so updating keeps your layout and settings.
 
 A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, hardware-accelerated **Liquid Glass** (AGSL refraction & tilt-reactive specular rims) and **Material 3 Frosted** (Haze 2 real-time blur & wallpaper blur), **Material 3 Expressive**, **Material You Lite**, and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
 
@@ -22,7 +24,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 - **Glass Settings & Tidy Sub-Menus**: on Liquid Glass and Material 3 Frosted, launcher settings sit on your blurred wallpaper with see-through glass cards and haloed text, and every group with more than 3 options opens as its own sub-page.
 - **More Ways to Set Up Home**: turn the app drawer off to keep every app on Home pages, infinite Home scrolling, a scrolling wallpaper, rounded widget corners, separate drawer and dock icon sizes, a drawer scroll bar that remembers its position, and **Pixel Search** as a search provider.
 - **One UI-Style Persistent Taskbar (Experimental)**: floating row of pinned Dock apps, live Recent apps, and a hardware-blurred in-app App Drawer overlay that stays accessible across apps (including Phone Settings via optional privacy-minimal Accessibility overlay), automatically docks alongside 3-button navigation on unfolded screens, hides reliably on outer/inner lock screens and Home (with an opt-in **"Show on inner home screen"** setting), and stays off on the outer screen unless enabled.
-- **Full `.lawnchair` Backup & Restore**: create and selectively restore MotoFoldcher and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
+- **Full `.lawnchair` Backup & Restore**: create and selectively restore LauncherMaterialPlus (and older MotoFoldcher) and official Lawnchair backups including settings, multi-page icon layouts, home folders, custom icon labels/overrides, pinned widgets, and wallpaper.
 
 ---
 
@@ -35,7 +37,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 - **[Chris Banes — Haze 2](https://github.com/chrisbanes/haze)** — Real-time Jetpack Compose backdrop blur (`hazeBlur`) and refractive glass (`hazeGlass`) rendering library (`chrisbanes/haze`)
 - **[Canine Labs — M3 Expressive Design](https://github.com/canine-labs/m3-expressive-design-md)** — Material 3 Expressive typography, contrasting shapes, XS–XL sizing, and motion guidelines (`canine-labs/m3-expressive-design-md`)
 - **[Eden Kollçinaku — ExpressiveUI](https://github.com/edenkollcinaku/ExpressiveUI)** — Canonical Material 3 Expressive 6-spring physics, segmented menu shapes, connected button groups, switches, sliders, and floating toolbar geometry (`edenkollcinaku/ExpressiveUI`)
-- **[tanujnotes — Supernova Launcher](https://github.com/tanujnotes/Supernova)** — Inspiration for the v1.7.0 folder system: cover-mode folders (tap to launch, swipe up to open), per-folder swipe actions, nested folders, app drawer folders with a custom order, 2×2 / 3×3 folder previews, auto-sized folder grids, large 2×2 folders, and notification previews in app menus. MotoFoldcher's versions are written from scratch in Jetpack Compose; no Supernova code is included (`tanujnotes/Supernova`)
+- **[tanujnotes — Supernova Launcher](https://github.com/tanujnotes/Supernova)** — Inspiration for the v1.7.0 folder system: cover-mode folders (tap to launch, swipe up to open), per-folder swipe actions, nested folders, app drawer folders with a custom order, 2×2 / 3×3 folder previews, auto-sized folder grids, large 2×2 folders, and notification previews in app menus. LauncherMaterialPlus's versions are written from scratch in Jetpack Compose; no Supernova code is included (`tanujnotes/Supernova`)
 
 ---
 
@@ -247,7 +249,7 @@ Located in **Settings → App drawer**:
 ### 9. Backup & Restore (`.lawnchair` Archives) & About
 - **Backup & Restore** (**Settings → Backup & restore**): Export and selectively restore `.lawnchair` ZIP archives (including official Lawnchair backups with SQLite WAL/SHM & XML workspace icons, folders, and widgets) covering **Settings**, **Home Layout, Folders & Custom Icons**, **Widgets** (with interactive `ACTION_APPWIDGET_BIND` binding queue and `WidgetProviderMatcher` fallback across Android 10–17 devices), and **Wallpaper**.
 - **About & Credits** (**Settings → About**): Displays developer GitHub profile avatar, direct repository link, version info, and upstream credits, navigated with smooth Material 3 Expressive & Shared-Axis X/Y settings transitions.
-- **Update Checker** (**Settings → About**): checks GitHub Releases for a newer MotoFoldcher version and opens the download in your browser. The result is cached for the session.
+- **Update Checker** (**Settings → About**): checks GitHub Releases for a newer LauncherMaterialPlus version and opens the download in your browser. The result is cached for the session.
 - **Animated Settings & Menu Icons**: each settings category icon and each long-press menu icon plays a subtle Material 3 Expressive hint of what it does (a hop for Home, a fold for Foldable screen, a blink for Hide, a pin press for Pin to dock, and so on), rippling down the list every few seconds.
 
 ---
