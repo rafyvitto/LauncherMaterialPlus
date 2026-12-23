@@ -40,19 +40,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.ref_name }}"
-          APK_FILE="releases/MotoFoldcher-${TAG}.apk"
+          APK_FILE="releases/LauncherMaterialPlus-${TAG}.apk"
+          if [ ! -f "$APK_FILE" ]; then
+            APK_FILE="releases/MotoFoldcher-${TAG}.apk"
+          fi
           if [ ! -f "$APK_FILE" ]; then
             APK_FILE=$(ls -t releases/*.apk | head -n 1)
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" \
-              --title "MotoFoldcher ${TAG}" \
+              --title "LauncherMaterialPlus ${TAG}" \
               --notes-file release_notes.md \
               --latest
             gh release upload "$TAG" "$APK_FILE" --clobber
           else
             gh release create "$TAG" "$APK_FILE" \
-              --title "MotoFoldcher ${TAG}" \
+              --title "LauncherMaterialPlus ${TAG}" \
               --notes-file release_notes.md \
               --latest
           fi

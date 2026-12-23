@@ -89,7 +89,7 @@ private enum class WelcomeStep(
 ) {
     VISUAL_STYLE(
         badge = "Step 1 of 4 • Style",
-        title = "Welcome to MotoFoldcher",
+        title = "Welcome to LauncherMaterialPlus",
         subtitle = "Pick a visual style for your launcher. You can change this anytime in Settings.",
     ),
     ICON_PACK(
@@ -197,7 +197,7 @@ fun WelcomeOnboardingScreen(
                     !isFoldableDevice && currentStep == WelcomeStep.DRAWER_LAYOUT ->
                         "Configure search position and recent app suggestions for your App Drawer."
                     !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME ->
-                        "Choose Google Search or Launcher search for your home screen and set MotoFoldcher as your default launcher."
+                        "Choose Google Search or Launcher search for your home screen and set LauncherMaterialPlus as your default launcher."
                     else -> currentStep.subtitle
                 }
                 Text(
@@ -364,7 +364,7 @@ fun WelcomeOnboardingScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Set MotoFoldcher as Default Home App")
+                                    Text("Set LauncherMaterialPlus as Default Home App")
                                 }
                             }
                         }

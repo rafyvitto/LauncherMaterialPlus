@@ -745,7 +745,7 @@ object LauncherBackupManager {
         if (!hasAnyData) return null
 
         val mJson = manifestJson ?: JSONObject()
-        val defaultModel = if (isOfficialLawnchairArchive) "Lawnchair backup" else "MotoFoldcher backup"
+        val defaultModel = if (isOfficialLawnchairArchive) "Lawnchair backup" else "LauncherMaterialPlus backup"
 
         val manifest = BackupManifest(
             version = mJson.optInt("version", 1),

@@ -99,7 +99,7 @@ class PersistentTaskbarService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("MotoFoldcher Taskbar active")
+            .setContentTitle("LauncherMaterialPlus Taskbar active")
             .setContentText("Floating recents & app drawer ready")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)

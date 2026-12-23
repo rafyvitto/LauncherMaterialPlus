@@ -27,6 +27,38 @@ class GitHubUpdateCheckerTest {
     }
 
     @Test
+    fun updateUrls_pointAtRenamedRepository() {
+        assertEquals(
+            "https://api.github.com/repos/rafyvitto/LauncherMaterialPlus/releases/latest",
+            GitHubReleaseUpdateMath.LATEST_RELEASE_API_URL,
+        )
+        assertEquals(
+            "https://github.com/rafyvitto/LauncherMaterialPlus/releases/latest",
+            GitHubReleaseUpdateMath.RELEASES_PAGE_URL,
+        )
+    }
+
+    @Test
+    fun parseReleaseJson_prefersLauncherMaterialPlusApk() {
+        val json = """
+            {
+              "tag_name": "v1.7.2",
+              "name": "LauncherMaterialPlus v1.7.2",
+              "draft": false,
+              "prerelease": false,
+              "html_url": "https://github.com/rafyvitto/LauncherMaterialPlus/releases/tag/v1.7.2",
+              "assets": [
+                { "name": "other.apk", "browser_download_url": "https://example.com/other.apk" },
+                { "name": "LauncherMaterialPlus-v1.7.2.apk", "browser_download_url": "https://example.com/LauncherMaterialPlus-v1.7.2.apk" }
+              ]
+            }
+        """.trimIndent()
+        val parsed = GitHubReleaseUpdateMath.parseReleaseJson(json)
+        assertNotNull(parsed)
+        assertEquals("LauncherMaterialPlus-v1.7.2.apk", parsed!!.apkAssetName)
+    }
+
+    @Test
     fun parseReleaseJson_prefersMotoFoldcherApkAndExtractsMetadata() {
         val json = """
             {

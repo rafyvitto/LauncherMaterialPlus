@@ -2234,7 +2234,7 @@ private fun HomeScreenSettingsContent(
             )
             SwitchPreferenceRow(
                 title = "Home settings",
-                subtitle = "Open MotoFoldcher settings (always shown if all other items are hidden)",
+                subtitle = "Open LauncherMaterialPlus settings (always shown if all other items are hidden)",
                 checked = settings.popupShowHomeSettings,
                 onCheckedChange = { checked -> onUpdate { it.copy(popupShowHomeSettings = checked) } },
             )
@@ -3317,7 +3317,7 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "MotoFoldcher",
+                            text = "LauncherMaterialPlus",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                         )
@@ -3775,9 +3775,9 @@ private fun TaskbarSettingsContent(
                 )
                 Text(
                     text = if (isFoldableDevice) {
-                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable MotoFoldcher Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays."
+                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable LauncherMaterialPlus Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays."
                     } else {
-                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable MotoFoldcher Taskbar in Accessibility so it stays visible even inside Phone Settings and hides automatically on Home & the Lock Screen."
+                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable LauncherMaterialPlus Taskbar in Accessibility so it stays visible even inside Phone Settings and hides automatically on Home & the Lock Screen."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
@@ -3809,7 +3809,7 @@ private fun TaskbarSettingsContent(
             subtitle = if (accessibilityGranted) {
                 "Enabled — stays visible inside Phone Settings, hides on any Home screen, instant recents, no notification"
             } else {
-                "Enable \"MotoFoldcher Taskbar\" in Installed apps so the taskbar stays visible in Phone Settings (does not read screen content)"
+                "Enable \"LauncherMaterialPlus Taskbar\" in Installed apps so the taskbar stays visible in Phone Settings (does not read screen content)"
             },
             granted = accessibilityGranted,
             actionLabel = "Enable",
@@ -3870,7 +3870,7 @@ private fun TaskbarSettingsContent(
                     if (wantEnable && !TaskbarRecentsResolver.hasAnyTaskbarPermission(context)) {
                         Toast.makeText(
                             context,
-                            "Enable MotoFoldcher Taskbar in Accessibility (or Display over other apps) first",
+                            "Enable LauncherMaterialPlus Taskbar in Accessibility (or Display over other apps) first",
                             Toast.LENGTH_LONG,
                         ).show()
                         TaskbarRecentsResolver.openAccessibilitySettings(context)

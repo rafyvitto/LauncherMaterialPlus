@@ -43,11 +43,14 @@ sealed interface ReleaseUpdateStatus {
 
 /**
  * Pure-Kotlin GitHub Release parser, semantic version comparator, and browser-handoff URL
- * resolver for [rafyvitto/MotoFoldCher](https://github.com/rafyvitto/MotoFoldCher/releases).
+ * resolver for [rafyvitto/LauncherMaterialPlus](https://github.com/rafyvitto/LauncherMaterialPlus/releases).
+ *
+ * The repository was renamed from `MotoFoldCher`; GitHub redirects the old API path, so builds up to
+ * v1.7.1 (which still query the old name) keep finding new releases.
  */
 object GitHubReleaseUpdateMath {
     const val REPO_OWNER = "rafyvitto"
-    const val REPO_NAME = "MotoFoldCher"
+    const val REPO_NAME = "LauncherMaterialPlus"
     const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
     const val RELEASES_PAGE_URL =
@@ -105,7 +108,8 @@ object GitHubReleaseUpdateMath {
 
     /**
      * Parses a GitHub Releases API JSON payload (`/releases/latest`) into [GitHubReleaseInfo].
-     * Prefers an attached `.apk` asset matching `MotoFoldcher`, falling back to the first `.apk`.
+     * Prefers an attached `.apk` asset named `LauncherMaterialPlus` (or the old `MotoFoldcher`),
+     * falling back to the first `.apk`.
      */
     fun parseReleaseJson(jsonText: String): GitHubReleaseInfo? = runCatching {
         val root = JSONObject(jsonText)
@@ -132,7 +136,7 @@ object GitHubReleaseUpdateMath {
                 val downloadUrl = sanitizeHttpsUrl(asset.optString("browser_download_url")) ?: continue
                 val size = asset.optLong("size", -1L).takeIf { it > 0L }
 
-                val isPreferred = assetName.contains("MotoFoldcher", ignoreCase = true)
+                val isPreferred = (assetName.contains("LauncherMaterialPlus", ignoreCase = true) || assetName.contains("MotoFoldcher", ignoreCase = true))
                 if (chosenApkUrl == null || isPreferred) {
                     chosenApkUrl = downloadUrl
                     chosenApkName = assetName
@@ -189,7 +193,7 @@ object GitHubReleaseUpdateMath {
 }
 
 /**
- * Checks [rafyvitto/MotoFoldCher](https://github.com/rafyvitto/MotoFoldCher/releases) for newer
+ * Checks [rafyvitto/LauncherMaterialPlus](https://github.com/rafyvitto/LauncherMaterialPlus/releases) for newer
  * APK releases and caches successful checks in memory for the current launcher session so
  * reopening **Settings → About** stays instant without redundant GitHub API calls.
  */
@@ -219,7 +223,7 @@ object GitHubUpdateChecker {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/vnd.github+json")
                     setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    setRequestProperty("User-Agent", "MotoFoldcher/$installedVersion")
+                    setRequestProperty("User-Agent", "LauncherMaterialPlus/$installedVersion")
                 }
                 try {
                     when (val code = conn.responseCode) {

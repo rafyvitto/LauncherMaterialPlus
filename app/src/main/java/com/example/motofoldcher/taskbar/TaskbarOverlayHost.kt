@@ -1470,6 +1470,9 @@ private fun FloatingAppDrawerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
+                                // The Haze blur has no shape of its own and fills its whole rectangle;
+                                // clip it to the field's rounded outline so no square corners poke out.
+                                .clip(RoundedCornerShape(24.dp))
                                 .material3FrostedBackdrop(
                                     hazeState = taskbarHazeState,
                                     enabled = true,

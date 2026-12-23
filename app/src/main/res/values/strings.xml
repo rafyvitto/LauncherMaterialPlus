@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MotoFoldcher</string>
-    <string name="taskbar_accessibility_label">MotoFoldcher Taskbar</string>
-    <string name="settings_activity_label">MotoFoldcher settings</string>
-    <string name="taskbar_accessibility_description">Keeps MotoFoldcher\'s floating recents taskbar &amp; app drawer visible across apps including Phone Settings, and hides automatically on Home or when folded. Does not read screen content.</string>
+    <string name="app_name">LauncherMaterialPlus</string>
+    <string name="taskbar_accessibility_label">LauncherMaterialPlus Taskbar</string>
+    <string name="settings_activity_label">LauncherMaterialPlus settings</string>
+    <string name="taskbar_accessibility_description">Keeps LauncherMaterialPlus\'s floating recents taskbar &amp; app drawer visible across apps including Phone Settings, and hides automatically on Home or when folded. Does not read screen content.</string>
 </resources>

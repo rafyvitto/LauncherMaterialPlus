@@ -479,7 +479,7 @@ fun BackupRestoreContent(
                 Button(
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                        createDocumentLauncher.launch("MotoFoldcher-$stamp.lawnchair")
+                        createDocumentLauncher.launch("LauncherMaterialPlus-$stamp.lawnchair")
                     },
                     enabled = anythingSelected && !isWorking,
                     modifier = Modifier.fillMaxWidth(),
