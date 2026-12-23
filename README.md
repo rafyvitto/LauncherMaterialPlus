@@ -2,6 +2,13 @@
   <img src="docs/app-icon.png" width="160" alt="LauncherMaterialPlus app icon" />
 </p>
 
+<p align="center">
+  <a href="https://github.com/rafyvitto/MotoFoldCher/releases/latest"><img src="https://img.shields.io/github/v/release/rafyvitto/MotoFoldCher?label=release&color=007ec6" alt="Latest release" /></a>
+  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-153%20passing-brightgreen" alt="Unit tests: 153 passing" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/rafyvitto/MotoFoldCher?color=007ec6" alt="License: GPL-3.0" /></a>
+  <a href="https://github.com/rafyvitto/MotoFoldCher/stargazers"><img src="https://img.shields.io/github/stars/rafyvitto/MotoFoldCher?style=social" alt="GitHub stars" /></a>
+</p>
+
 # LauncherMaterialPlus
 
 > Formerly **MotoFoldcher**. The new name arrives with the next release after v1.7.1 (v1.7.1 and earlier still install as MotoFoldcher). It's the same app, so updating keeps your layout and settings.
