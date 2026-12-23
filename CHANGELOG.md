@@ -1,6 +1,21 @@
 # Changelog
 
-All notable changes to **MotoFoldcher** are documented in this file.
+All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
+
+## [v1.7.2] - 2026-12-23
+
+### Changed
+- **Renamed the app to LauncherMaterialPlus.** The new name shows on the launcher icon, the Home app picker, Recents, the settings screen, the taskbar's Accessibility and notification entries, the welcome screens and new backup files. The app ID is unchanged, so updating keeps your layout, settings and default-launcher choice.
+- **New app icon**: a glass house with a gradient background, plus a matching themed (monochrome) icon for Android's themed icons.
+- **Repository renamed to `rafyvitto/LauncherMaterialPlus`** (was `rafyvitto/MotoFoldCher`). Old links and clones redirect automatically.
+- **Update checker follows the new repository**: **Settings → About → Check for updates** now queries `rafyvitto/LauncherMaterialPlus` and prefers `LauncherMaterialPlus-vX.apk` assets (the old `MotoFoldcher` name is still recognised). Older versions that still query the old name keep working through GitHub's redirect.
+- Release APKs are now published as `LauncherMaterialPlus-vX.apk`, with release titles "LauncherMaterialPlus vX".
+
+### Fixed
+- **Floating taskbar app drawer**: removed the square rectangle that showed around the rounded search bar. The frosted blur behind the field is now clipped to its rounded shape.
+
+### Tests
+- Added checks that the update URLs point at the renamed repository and that `LauncherMaterialPlus` APKs are preferred (155 unit tests in total).
 
 ## [v1.7.1] - 2026-12-22
 
