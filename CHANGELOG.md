@@ -2,6 +2,27 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.3] - 2026-12-25
+
+### Added
+- **Hinge blur unfold transition** (Settings → Foldable → transition): a projected-screen effect after duo-fold-live and iphone-duo (both MIT). While the hinge is still bent, the opening half of the inner Home screen is re-projected so it looks flat from the front: magnified out from the hinge with perspective, then spreading to full width as you open. A blur and a shadow grow toward that half's outer edge. The effect is full strength up to 90° and clears by fully open. It covers the whole inner Home (search bar, pages, icons, widgets, dock) in every Home layout, and darkens the wallpaper on the opening half too. Best with **Track hinge angle** on. Android 10–12 get a simpler even blur (12 only) plus the shadow.
+- **App drawer search bar fades while scrolling**: it fades out as the app list scrolls away from the top and fades back about half a second after you stop. It stays put while you're searching, when you pull down to close the drawer, and in the two-pages drawer on the inner screen, where the pages swipe sideways.
+
+### Improved
+- **Smoother foldable transitions** (all styles):
+  - The first frames no longer flash the finished layout before the animation starts (with Track hinge angle on).
+  - One timing sequence now runs the animation instead of two competing ones, so it can't play invisibly or get cut off.
+  - The settle at fully open no longer restarts on every small hinge movement, and the hinge smoothing is now time-based.
+  - The panes, dock and Light wave band always agree on which side is opening.
+- **Foldable settings preview** now uses the same formulas as the real animation, so the Window and Open book shading and the Open book fade match what you see when you unfold.
+- **Window style blur** reuses its blur effect instead of creating a new one every frame.
+
+### Removed
+- Unused transition state and timing constants.
+
+### Tests
+- Added `FoldTransitionMathTest` (163 unit tests in total).
+
 ## [v1.7.2] - 2026-12-23
 
 ### Changed
