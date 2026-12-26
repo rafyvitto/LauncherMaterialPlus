@@ -61,6 +61,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -263,9 +266,9 @@ enum class SettingsDestination(
     ),
     ABOUT(
         title = "About",
-        subtitle = "App updates, GitHub repository, developer & credits",
+        subtitle = "App updates, GitHub repository, Ko-fi support & credits",
         icon = Icons.Default.Info,
-        keywords = "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive repo source version",
+        keywords = "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive supernova haze repo source version ko-fi kofi support donate tip",
     ),
 }
 
@@ -3183,7 +3186,8 @@ private fun SurfaceAppearanceSection(
 private var cachedInstalledIconPacks: List<InstalledIconPack>? = null
 private var cachedGitHubAvatarBitmap: ImageBitmap? = null
 
-private const val GITHUB_REPO_URL = "https://github.com/rafyvitto/MotoFoldCher"
+private const val GITHUB_REPO_URL = "https://github.com/rafyvitto/LauncherMaterialPlus"
+private const val KOFI_URL = "https://ko-fi.com/rafyvitto"
 private const val GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/rafyvitto"
 private const val CREDIT_LAWNCHAIR_URL = "https://github.com/LawnchairLauncher/lawnchair/discussions/7400"
 private const val CREDIT_EXPRESSIVE_URL = "https://github.com/kotlalipopus/expressive-launcher"
@@ -3349,7 +3353,7 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "GitHub • rafyvitto/MotoFoldCher",
+                        text = "GitHub • rafyvitto/LauncherMaterialPlus",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -3370,39 +3374,195 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
             onOpenUrl = { url -> openExternalUrl(url) },
         )
 
-        HorizontalDivider()
-        Text(
-            text = "Credits",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
+        AboutSupportCard(onSupport = { openExternalUrl(KOFI_URL) })
 
+        SettingsSubMenuEntry(
+            title = "Credits",
+            summary = "Projects and people whose work inspired or powers LauncherMaterialPlus",
+            icon = Icons.Default.Groups,
+            content = { AboutCreditsList(onOpenUrl = { url -> openExternalUrl(url) }) },
+        )
+    }
+}
+
+/** Scalloped "cookie" badge (M3 Expressive shape) for the support card's heart. */
+private val AboutCookieShape = androidx.compose.foundation.shape.GenericShape { size, _ ->
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val baseR = kotlin.math.min(cx, cy)
+    val steps = 96
+    for (i in 0..steps) {
+        val theta = (i.toDouble() / steps) * (2.0 * kotlin.math.PI)
+        val r = baseR * (0.9 + 0.1 * kotlin.math.cos(8 * theta))
+        val px = cx + (r * kotlin.math.cos(theta)).toFloat()
+        val py = cy + (r * kotlin.math.sin(theta)).toFloat()
+        if (i == 0) moveTo(px, py) else lineTo(px, py)
+    }
+    close()
+}
+
+/** "Support development" card with the Ko-fi button. */
+@Composable
+private fun AboutSupportCard(onSupport: () -> Unit) {
+    val glass = LocalSettingsGlass.current
+    val shape = RoundedCornerShape(28.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (glass.active) 0.55f else 1f),
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        border = settingsGlassBorder(glass)
+            ?: BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .settingsGlassSheen(glass),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(AboutCookieShape)
+                        .background(MaterialTheme.colorScheme.tertiary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Support development",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "LauncherMaterialPlus is free and open source. If you enjoy it, you can buy me a coffee.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
+            androidx.compose.material3.Button(
+                onClick = onSupport,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(28.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Coffee,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Support me on Ko-fi",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutCreditsList(onOpenUrl: (String) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         AboutCreditCard(
             title = "Lawnchair (JOC)",
             subtitle = "For the foldable adaptations",
             urlLabel = "LawnchairLauncher/lawnchair • Discussion #7400",
-            onClick = { openExternalUrl(CREDIT_LAWNCHAIR_URL) },
+            onClick = { onOpenUrl(CREDIT_LAWNCHAIR_URL) },
         )
 
         AboutCreditCard(
             title = "Kotlolipapos",
             subtitle = "For the Liquid Glass, Material 3 Expressive and Material You Lite UI",
             urlLabel = "kotlalipopus/expressive-launcher",
-            onClick = { openExternalUrl(CREDIT_EXPRESSIVE_URL) },
+            onClick = { onOpenUrl(CREDIT_EXPRESSIVE_URL) },
+        )
+
+        AboutCreditCard(
+            title = "QWEA0 — Liquid-Glass-Android",
+            subtitle = "AGSL refraction shaders behind the Liquid Glass surfaces",
+            urlLabel = "QWEA0/Liquid-Glass-Android",
+            onClick = { onOpenUrl("https://github.com/QWEA0/Liquid-Glass-Android") },
+        )
+
+        AboutCreditCard(
+            title = "marodriguezd — material-3-frosted",
+            subtitle = "The Material 3 Frosted design system",
+            urlLabel = "marodriguezd/material-3-frosted",
+            onClick = { onOpenUrl("https://github.com/marodriguezd/material-3-frosted") },
+        )
+
+        AboutCreditCard(
+            title = "Chris Banes — Haze 2",
+            subtitle = "Real-time Jetpack Compose backdrop blur",
+            urlLabel = "chrisbanes/haze",
+            onClick = { onOpenUrl("https://github.com/chrisbanes/haze") },
         )
 
         AboutCreditCard(
             title = "Canine Labs — M3 Expressive Design",
             subtitle = "Material 3 Expressive typography, shape contrast, sizing & motion guidelines",
             urlLabel = "canine-labs/m3-expressive-design-md",
-            onClick = { openExternalUrl("https://github.com/canine-labs/m3-expressive-design-md") },
+            onClick = { onOpenUrl("https://github.com/canine-labs/m3-expressive-design-md") },
         )
 
         AboutCreditCard(
             title = "Eden Kollçinaku — ExpressiveUI",
             subtitle = "Material 3 Expressive spring physics, segmented menus, switches, sliders, toolbars & connected button groups",
             urlLabel = "edenkollcinaku/ExpressiveUI",
-            onClick = { openExternalUrl("https://github.com/edenkollcinaku/ExpressiveUI") },
+            onClick = { onOpenUrl("https://github.com/edenkollcinaku/ExpressiveUI") },
+        )
+
+        AboutCreditCard(
+            title = "tanujnotes — Supernova Launcher",
+            subtitle = "Inspiration for the folder system: cover folders, swipe actions, nested, drawer and large folders",
+            urlLabel = "tanujnotes/Supernova",
+            onClick = { onOpenUrl("https://github.com/tanujnotes/Supernova") },
+        )
+
+        AboutCreditCard(
+            title = "joeconsorti — duo-fold-live",
+            subtitle = "The Hinge blur unfold transition",
+            urlLabel = "joeconsorti/duo-fold-live",
+            onClick = { onOpenUrl("https://github.com/joeconsorti/duo-fold-live") },
+        )
+
+        AboutCreditCard(
+            title = "chuspeeism — iphone-duo",
+            subtitle = "The original fold effect Hinge blur is based on",
+            urlLabel = "chuspeeism/iphone-duo",
+            onClick = { onOpenUrl("https://github.com/chuspeeism/iphone-duo") },
         )
     }
 }
