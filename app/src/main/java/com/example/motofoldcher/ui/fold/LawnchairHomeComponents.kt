@@ -225,7 +225,7 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarProvider
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SurfaceTintOption
 import com.rafyvitto.MotoFoldcher.fold.foldFixedHalfTransform
-import com.rafyvitto.MotoFoldcher.fold.foldMovingHalfTransform
+import com.rafyvitto.MotoFoldcher.fold.foldPaneTransform
 import com.rafyvitto.MotoFoldcher.fold.foldWaveItemEffect
 import com.rafyvitto.MotoFoldcher.fold.launchAppShortcut
 import com.rafyvitto.MotoFoldcher.fold.rememberAppShortcuts
@@ -1826,7 +1826,6 @@ fun LawnchairWorkspace(
                     val pageCountWithNew = expandedPages.size + if (isDragging) 1 else 0
                     val pagerState = rememberPagerState(pageCount = { pageCountWithNew })
                     val isEvenEnd = if (settings.pageOrder == FoldPageOrder.READING) isRtl else screenState.isMovingHalfLeftUpright
-                    val fixedIsLeft = !screenState.isMovingHalfLeftNow
 
                     LaunchedEffect(pagerState.currentPage, expandedPages.size) {
                         if (pagerState.currentPage < expandedPages.size) {
@@ -1844,10 +1843,7 @@ fun LawnchairWorkspace(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .then(
-                                    if (fixedIsLeft) Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
-                                    else Modifier.foldMovingHalfTransform(transition, isLeftPane = true),
-                                )
+                                .foldPaneTransform(transition, isLeftPane = true)
                                 .glassEdge(frameShape, enabled = isOverviewMode && spec.glass),
                             color = overviewBg,
                             shape = frameShape,
@@ -2066,17 +2062,8 @@ fun LawnchairWorkspace(
                                     isMovingHalfLeftNow = screenState.isMovingHalfLeftNow,
                                 )
 
-                                val isMovingLeft = screenState.isMovingHalfLeftNow
-                                val leftModifier = if (isMovingLeft) {
-                                    Modifier.foldMovingHalfTransform(transition, isLeftPane = true)
-                                } else {
-                                    Modifier.foldFixedHalfTransform(transition, isLeftPane = true)
-                                }
-                                val rightModifier = if (isMovingLeft) {
-                                    Modifier.foldFixedHalfTransform(transition, isLeftPane = false)
-                                } else {
-                                    Modifier.foldMovingHalfTransform(transition, isLeftPane = false)
-                                }
+                                val leftModifier = Modifier.foldPaneTransform(transition, isLeftPane = true)
+                                val rightModifier = Modifier.foldPaneTransform(transition, isLeftPane = false)
 
                                 Row(
                                     modifier = Modifier
@@ -3353,7 +3340,7 @@ fun LawnchairDock(
     var menuApp by remember { mutableStateOf<AppInfo?>(null) }
 
     val dockModifier = if (screenState.isLargeScreen && settings.dockMode == FoldDockMode.MERGE) {
-        Modifier.foldFixedHalfTransform(transition, isLeftPane = !screenState.isMovingHalfLeftNow)
+        Modifier.foldFixedHalfTransform(transition, isLeftPane = !transition.isMovingHalfLeft)
     } else {
         Modifier
     }

@@ -51,6 +51,7 @@ import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldOption
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.FoldTransitionMath
 import com.rafyvitto.MotoFoldcher.fold.FoldTunables
 import kotlin.math.PI
 import kotlin.math.abs
@@ -250,14 +251,9 @@ private class FoldPreviewPainter(scheme: ColorScheme) {
 
         // 2. Moving half (left)
         if (unfoldProgress > 0.02f) {
-            val movingAlpha = when (activeStyle) {
-                FoldTransitionStyle.SIMPLE -> unfoldProgress
-                FoldTransitionStyle.WAVE -> {
-                    val reveal = ((unfoldProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                    FoldTunables.WAVE_DIM_ALPHA + (1f - FoldTunables.WAVE_DIM_ALPHA) * reveal
-                }
-                else -> (0.35f + 0.65f * unfoldProgress).coerceIn(0f, 1f)
-            }
+            // Same formulas as the real unfold (FoldTransitionEngine), so the preview matches it.
+            val movingAlpha = activeStyle?.let { FoldTransitionMath.movingHalfAlpha(it, unfoldProgress) }
+                ?: (0.35f + 0.65f * unfoldProgress)
             val tiltFactor = when (activeStyle) {
                 FoldTransitionStyle.BOOK -> cos((FoldTunables.BOOK_MOVING_DEGREES * (1f - unfoldProgress)) * (PI.toFloat() / 180f))
                 FoldTransitionStyle.WINDOW -> cos((FoldTunables.WINDOW_MAX_TILT_DEGREES * (1f - unfoldProgress)) * (PI.toFloat() / 180f))
@@ -287,8 +283,10 @@ private class FoldPreviewPainter(scheme: ColorScheme) {
                     activeStyle = activeStyle,
                 )
                 // Book / Window shading near hinge
-                if (activeStyle == FoldTransitionStyle.BOOK || activeStyle == FoldTransitionStyle.WINDOW) {
-                    val shade = (1f - unfoldProgress) * 0.45f
+                if (activeStyle == FoldTransitionStyle.BOOK || activeStyle == FoldTransitionStyle.WINDOW ||
+                    activeStyle == FoldTransitionStyle.HINGE
+                ) {
+                    val shade = FoldTransitionMath.movingHalfShade(activeStyle, unfoldProgress)
                     if (shade > 0.01f) {
                         drawRect(
                             brush = Brush.horizontalGradient(
@@ -306,7 +304,7 @@ private class FoldPreviewPainter(scheme: ColorScheme) {
 
         // 3. Fixed half (right)
         val fixedAlpha = if (activeStyle == FoldTransitionStyle.SIMPLE && unfoldProgress in 0.01f..0.99f) {
-            1f - (1f - FoldTunables.SIMPLE_FIXED_ALPHA) * (1f - unfoldProgress)
+            FoldTransitionMath.simpleFixedHalfAlpha(unfoldProgress)
         } else {
             1f
         }

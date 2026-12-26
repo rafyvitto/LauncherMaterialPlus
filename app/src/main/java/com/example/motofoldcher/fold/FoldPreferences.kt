@@ -165,6 +165,11 @@ enum class FoldTransitionStyle(
         label = "Open book",
         description = "Both halves straighten together, like a book opening flat in your hands.",
     ),
+    HINGE(
+        key = "hinge",
+        label = "Hinge blur",
+        description = "The opening half spreads out from the hinge as if seen flat from the front, blurred and shaded toward its edge, then clears as it opens.",
+    ),
     SIMPLE(
         key = "simple",
         label = "Simple",

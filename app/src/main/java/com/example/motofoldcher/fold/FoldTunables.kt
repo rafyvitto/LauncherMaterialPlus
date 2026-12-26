@@ -9,14 +9,12 @@ object FoldTunables {
     // Hinge angle mapping
     const val INNER_DISPLAY_ON_ANGLE = 30f
     const val FULLY_OPEN_ANGLE = 170f
-    const val CLOSING_THRESHOLD_ANGLE = 20f
-    const val HINGE_WAIT_MILLIS = 150L
     const val HINGE_IDLE_MILLIS = 600L
+    /** Time constant of the hinge smoothing: ~63% of the way to the hinge position every 50 ms. */
     const val HINGE_SMOOTHING_MILLIS = 50f
 
     // Timer-driven durations
     const val UNFOLD_DURATION_MILLIS = 400
-    const val FOLD_DURATION_MILLIS = 320
     const val SETTLE_DURATION_MILLIS = 300
     const val REDUCED_MOTION_DURATION_MILLIS = 150
 
@@ -38,9 +36,19 @@ object FoldTunables {
     const val WAVE_BAND_WIDTH_DP = 120f
     const val WAVE_BAND_ALPHA = 0.45f
     const val WAVE_LIFT_DP = 14f
-    const val WAVE_SETTLE_DP = 120f
-    const val WAVE_GLOW_ALPHA = 0.6f
     const val WAVE_DIM_ALPHA = 0.15f
+
+    // HINGE (projected-screen fold, after duo-fold-live / iphone-duo, both MIT)
+    /** Hinge angle at and below which the effect is at full strength. */
+    const val HINGE_FULL_ANGLE = 90f
+    /** Max blur at the outer edge: duo-fold-live's 72 px × 1.25 for the inner screen (~90 px). */
+    const val HINGE_MAX_BLUR_DP = 34f
+    /** Raises the blur floor at the hinge so the seam side is slightly soft too. */
+    const val HINGE_SEAM_OFFSET = 0.07f
+    /** Opening-half width over the eye distance in the original model (7.74 / 40): perspective depth. */
+    const val HINGE_DEPTH_RATIO = 0.1935f
+    /** Share of the perspective's vertical stretch that is kept (duo-fold-live inner default). */
+    const val HINGE_VERTICAL_COMPRESSION = 0.4f
 
     // BOOK
     const val BOOK_MOVING_DEGREES = 78f

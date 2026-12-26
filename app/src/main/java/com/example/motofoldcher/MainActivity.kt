@@ -119,6 +119,9 @@ import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
 import com.rafyvitto.MotoFoldcher.fold.WaveFoldOverlay
+import com.rafyvitto.MotoFoldcher.fold.FoldTunables
+import com.rafyvitto.MotoFoldcher.fold.HingeFoldScreenEffect
+import com.rafyvitto.MotoFoldcher.fold.hingeFoldFallbackShade
 import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldTransitionState
@@ -451,6 +454,7 @@ fun ExpressiveFoldableHome(
         hingeAngleState = hingeAngleState,
         replayTrigger = replayTrigger,
     )
+    val hingeScreenEffect = remember { HingeFoldScreenEffect() }
 
     val dragState = remember { HomeDragState() }
     // Folder icons with cover mode / swipe actions own their vertical swipes (see the root gesture handler).
@@ -2198,6 +2202,23 @@ fun ExpressiveFoldableHome(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // Hinge blur unfold: one projected-screen effect over the whole inner Home
+                // (search bar, pages, widgets, dock), drawn above the drawer/launch transforms below.
+                .then(
+                    if (screenState.isLargeScreen) {
+                        Modifier
+                            .graphicsLayer {
+                                renderEffect = hingeScreenEffect.renderEffectFor(
+                                    transition = transitionState,
+                                    size = size,
+                                    maxRadiusPx = FoldTunables.HINGE_MAX_BLUR_DP.dp.toPx(),
+                                )
+                            }
+                            .hingeFoldFallbackShade(transitionState)
+                    } else {
+                        Modifier
+                    },
+                )
                 .then(
                     if (needHomeHazeSource && isHomeHazeConsumerActive) {
                         Modifier.hazeSource(state = homeHazeState)

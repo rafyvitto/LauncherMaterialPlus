@@ -86,6 +86,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -148,6 +150,9 @@ import com.rafyvitto.MotoFoldcher.ui.theme.resolveCustomSurfaceColor
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
+
+/** How long the drawer waits after scrolling stops before fading the search pill back in. */
+private const val SEARCH_PILL_SHOW_DELAY_MS = 450L
 
 /**
  * Stutter-free Expressive / Liquid Glass / Lite App Drawer:
@@ -709,6 +714,32 @@ fun LawnchairAppDrawer(
         suggestionApps.isNotEmpty()
     // Chips are pinned in the header strip (under the search pill), so the app list reserves their height.
     val chipsBarDp = if (showCategoryChips) 52.dp else 0.dp
+
+    // The search pill fades out while the apps scroll and fades back in shortly after scrolling stops.
+    // The list only counts once it has left the top, so a pull-down-to-close never hides the pill;
+    // while searching (query typed or keyboard up) the pill always stays visible.
+    // Only the vertical list counts: in the two-pages drawer the pages swipe sideways under the pill,
+    // so it never needs to get out of the way there.
+    val appsScrolling = gridState.isScrollInProgress && gridState.canScrollBackward
+    val searchingNow = query.isNotBlank() || imeBottomDp > 0.dp
+    var hideSearchForScroll by remember { mutableStateOf(false) }
+    LaunchedEffect(appsScrolling, searchingNow) {
+        if (appsScrolling && !searchingNow) {
+            hideSearchForScroll = true
+        } else {
+            // Restarted (and so cancelled) if scrolling resumes before the pill is back.
+            if (hideSearchForScroll && !searchingNow) delay(SEARCH_PILL_SHOW_DELAY_MS)
+            hideSearchForScroll = false
+        }
+    }
+    val searchPillAlpha by animateFloatAsState(
+        targetValue = if (hideSearchForScroll) 0f else 1f,
+        animationSpec = tween(durationMillis = if (hideSearchForScroll) 160 else 260),
+        label = "DrawerSearchPillScrollFade",
+    )
+    val fadingSearchPill: @Composable () -> Unit = {
+        Box(modifier = Modifier.graphicsLayer { alpha = searchPillAlpha }) { searchPill() }
+    }
     val categoryChipsBlock: @Composable () -> Unit = {
         // Chips follow the drawer's look (the Design System when the drawer is "Match theme"),
         // exactly like the search pill: glass / frosted chips blur the app grid scrolling underneath.
@@ -1128,7 +1159,7 @@ fun LawnchairAppDrawer(
                     )
                     if (!isSearchAtBottom) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        searchPill()
+                        fadingSearchPill()
                     } else {
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -1156,7 +1187,7 @@ fun LawnchairAppDrawer(
                                 bottom = 12.dp + animatedImePadding,
                             ),
                     ) {
-                        searchPill()
+                        fadingSearchPill()
                     }
                 }
 
