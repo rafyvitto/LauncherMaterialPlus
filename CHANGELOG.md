@@ -2,6 +2,17 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.4] - 2026-12-26
+
+### Added
+- **Support development card** in **Settings → About**: a scalloped heart badge, a short note, and a **Support me on Ko-fi** button that opens [ko-fi.com/rafyvitto](https://ko-fi.com/rafyvitto). It follows your Material You colours and gets the glass look with Frosted / Liquid Glass.
+
+### Changed
+- **Credits** now open as their own page from a single row in About, like the other settings sub-menus.
+- The in-app credits now match the README: added QWEA0 Liquid-Glass-Android, marodriguezd material-3-frosted, Chris Banes Haze 2, tanujnotes Supernova, joeconsorti duo-fold-live and chuspeeism iphone-duo (10 entries).
+- The GitHub button in About now shows and opens `rafyvitto/LauncherMaterialPlus`.
+- Settings search finds About for "ko-fi", "donate", "support" and "tip".
+
 ## [v1.7.3] - 2026-12-25
 
 ### Added
