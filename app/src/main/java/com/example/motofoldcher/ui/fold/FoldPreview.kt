@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberReducedMotion
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +82,9 @@ private fun seg(t: Float, start: Float, end: Float): Float =
 
 @Composable
 fun rememberFoldPreviewTime(): State<Float> {
+    if (rememberReducedMotion()) {
+        return remember { mutableFloatStateOf(0.5f) }
+    }
     val transition = rememberInfiniteTransition(label = "FoldPreviewLoop")
     return transition.animateFloat(
         initialValue = 0f,

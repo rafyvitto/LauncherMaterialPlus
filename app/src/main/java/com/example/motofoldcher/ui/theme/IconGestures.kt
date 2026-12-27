@@ -57,7 +57,7 @@ fun Modifier.iconGesture(
     staggerMs: Int = 160,
     cycleMs: Int = 5200,
 ): Modifier {
-    if (gesture == null) return this
+    if (gesture == null || rememberReducedMotion()) return this
     val phase by rememberInfiniteTransition(label = "iconGesture").animateFloat(
         initialValue = 0f,
         targetValue = 1f,

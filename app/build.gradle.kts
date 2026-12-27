@@ -20,8 +20,8 @@ android {
         applicationId = "com.rafyvitto.MotoFoldcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 36
-        versionName = "1.7.6"
+        versionCode = 37
+        versionName = "1.7.7"
     }
 
     flavorDimensions += "distribution"

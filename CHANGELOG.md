@@ -2,6 +2,19 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.7] - 2026-12-26
+
+### Improved
+- **Material 3 Expressive Accessibility, Reduced Motion & RTL Support (`M3ExpressiveMotion.kt`, `M3ExpressiveComponents.kt`, `WelcomeFeatureShowcase.kt`, `FoldPreview.kt`, `IconGestures.kt`, `LawnchairHomeComponents.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Added `rememberReducedMotion()` (`ANIMATOR_DURATION_SCALE == 0f`) and semantic `ExpressiveHaptic` / `rememberHaptics()`, gating infinite showcase loops, auto-advance sliding, `FoldPreview` loops, `IconGestures`, and button bounce/haptics when system animations are disabled.
+  - Added TalkBack roles, state semantics, and keyboard stepping (`Role.Switch` on `ExpressiveSwitch`, `selectableGroup()` / `Role.RadioButton` on `ExpressiveConnectedButtonGroup`, `ProgressBarRangeInfo` + `setProgress` + arrow/page keys on `ExpressiveSlider`), full RTL track/handle mirroring on `ExpressiveSlider`, and `Icons.AutoMirrored.*` directional chevrons across Settings and folder menus.
+  - Updated text-bearing buttons and toolbar controls from fixed heights to `heightIn(min = ...)` for large font scaling, expanded compact showcase chips and play/pause hitboxes to `>= 48dp`, and preserved `MaterialExpressiveTheme` + `PredictiveBackHandler` (`android:enableOnBackInvokedCallback="true"`) inside Settings.
+  - Added Material 3 `1.5.0` `*Emphasized` typography roles and `withTabularNumerals()` (`tnum`) support.
+
+### Fixed
+- **Dark-mode / Glass Settings button contrast (`M3ExpressiveComponents.kt`, `BackupRestoreScreen.kt`, `FrostedWallpaperSourceCard.kt`)**:
+  - Fixed black/low-contrast text inside filled Settings controls—including **"Follow system"** (`ExpressiveConnectedButtonGroup`), **"Save .lawnchair backup"** and **"Restore"** (`BackupRestoreScreen`), **"Pick wallpaper image"** / **"Change image"** (`FrostedWallpaperSourceCard`), and Glass Settings filled `ExpressiveButton` actions—by using `primaryContainer` / `onPrimaryContainer` with a subtle `primary` outline and clearing inherited glass text shadow halos on solid buttons.
+
 ## [v1.7.6] - 2026-12-26
 
 ### Added

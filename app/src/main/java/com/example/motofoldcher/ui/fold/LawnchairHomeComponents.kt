@@ -88,10 +88,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CenterFocusWeak
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DevicesFold
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -5769,7 +5769,7 @@ fun HomeFolderPopupOverlay(
                             if (onBack != null) {
                                 IconButton(onClick = onBack, modifier = Modifier.size(32.dp)) {
                                     Icon(
-                                        imageVector = Icons.Outlined.ChevronLeft,
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                                         contentDescription = "Back to parent folder",
                                         tint = headerActionTint,
                                     )
@@ -6569,7 +6569,7 @@ private fun NestedFolderTile(
                 }
                 onMoveOut?.let { moveOut ->
                     ThemedContextMenuRow(
-                        icon = Icons.Outlined.ChevronLeft,
+                        icon = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                         label = "Move out to Home",
                         onClick = {
                             showMenu = false
@@ -6611,7 +6611,7 @@ private fun FolderContextDropdown(
             )
             if (settings.allowMovableItems) {
                 ThemedContextMenuRow(
-                    icon = Icons.Outlined.ChevronRight,
+                    icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                     label = "Move to next page",
                     onClick = {
                         onDismiss()
@@ -6620,7 +6620,7 @@ private fun FolderContextDropdown(
                 )
                 if (folder.pageIndex > 0) {
                     ThemedContextMenuRow(
-                        icon = Icons.Outlined.ChevronLeft,
+                        icon = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                         label = "Move to previous page",
                         onClick = {
                             onDismiss()

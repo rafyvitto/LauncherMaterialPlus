@@ -1,12 +1,16 @@
 package com.rafyvitto.MotoFoldcher.ui.theme
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,18 +19,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +43,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,18 +67,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
@@ -106,6 +123,7 @@ enum class ExpressiveButtonVariant {
  * - Pressed: morphs corner radius crisply toward a rounded square on `fastSpatial` (`0.6 / 800`)
  *   with tactile spring scale + haptic click, while container color responds on `fastEffects`.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveButton(
     onClick: () -> Unit,
@@ -115,32 +133,37 @@ fun ExpressiveButton(
     variant: ExpressiveButtonVariant = ExpressiveButtonVariant.FILLED,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val spatialSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val scaleSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val effectsColorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
 
     val restingCorner = size.containerHeight / 2f
     val cornerRadius by animateDpAsState(
         targetValue = if (pressed) size.pressedCorner else restingCorner,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        animationSpec = spatialSpec,
         label = "ExpressiveButtonCorner",
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        targetValue = if (!reducedMotion && pressed) 0.97f else 1f,
+        animationSpec = scaleSpec,
         label = "ExpressiveButtonScale",
     )
 
     val cs = MaterialTheme.colorScheme
+    val settingsGlass = LocalSettingsGlass.current
+    val useGlassContainer = variant == ExpressiveButtonVariant.FILLED && settingsGlass.active
     val targetBg = when (variant) {
-        ExpressiveButtonVariant.FILLED -> cs.primary
+        ExpressiveButtonVariant.FILLED -> if (useGlassContainer) cs.primaryContainer else cs.primary
         ExpressiveButtonVariant.TONAL -> cs.secondaryContainer
         ExpressiveButtonVariant.OUTLINED -> Color.Transparent
         ExpressiveButtonVariant.ELEVATED -> cs.surfaceContainerLow
         ExpressiveButtonVariant.DESTRUCTIVE -> cs.errorContainer
     }
     val targetFg = when (variant) {
-        ExpressiveButtonVariant.FILLED -> cs.onPrimary
+        ExpressiveButtonVariant.FILLED -> if (useGlassContainer) cs.onPrimaryContainer else cs.onPrimary
         ExpressiveButtonVariant.TONAL -> cs.onSecondaryContainer
         ExpressiveButtonVariant.OUTLINED -> cs.primary
         ExpressiveButtonVariant.ELEVATED -> cs.primary
@@ -148,12 +171,12 @@ fun ExpressiveButton(
     }
     val bg by animateColorAsState(
         targetValue = if (enabled) targetBg else cs.onSurface.copy(alpha = 0.12f),
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = effectsColorSpec,
         label = "ExpressiveButtonBg",
     )
     val fg by animateColorAsState(
         targetValue = if (enabled) targetFg else cs.onSurface.copy(alpha = 0.38f),
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = effectsColorSpec,
         label = "ExpressiveButtonFg",
     )
     val shape = RoundedCornerShape(cornerRadius)
@@ -163,14 +186,16 @@ fun ExpressiveButton(
         color = bg,
         contentColor = fg,
         shadowElevation = if (variant == ExpressiveButtonVariant.ELEVATED && enabled) 3.dp else 0.dp,
-        border = if (variant == ExpressiveButtonVariant.OUTLINED) {
-            BorderStroke(1.dp, if (enabled) cs.outline else cs.onSurface.copy(alpha = 0.12f))
-        } else {
-            null
+        border = when {
+            variant == ExpressiveButtonVariant.OUTLINED ->
+                BorderStroke(1.dp, if (enabled) cs.outline else cs.onSurface.copy(alpha = 0.12f))
+            useGlassContainer && enabled ->
+                BorderStroke(1.dp, cs.primary.copy(alpha = 0.65f))
+            else -> null
         },
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .height(size.containerHeight)
+            .heightIn(min = size.containerHeight)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -181,18 +206,24 @@ fun ExpressiveButton(
                 role = Role.Button,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
+                onClick = onClick,
             ),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = size.horizontalPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            content = content,
-        )
+        val clearSolidShadow = variant != ExpressiveButtonVariant.OUTLINED
+        CompositionLocalProvider(
+            LocalTextStyle provides if (clearSolidShadow) {
+                LocalTextStyle.current.copy(shadow = null)
+            } else {
+                LocalTextStyle.current
+            },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = size.horizontalPadding, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                content = content,
+            )
+        }
     }
 }
 
@@ -207,9 +238,10 @@ data class ExpressiveButtonGroupItem<T>(
  * - `2dp` inner gap between connected segments
  * - Outer ends stay full pill (`height / 2`)
  * - Inner corners sit at `8dp`, morph to `4dp` when pressed, and morph to full pill when selected
- * - Pressed segment expands slightly (`weight` bump) on `fastSpatial` (`0.6 / 800`) while selection
- *   colors land crisply on `fastEffects` (`1.0 / 3800`) with haptic click feedback!
+ * - Uses `selectableGroup()` and `Role.RadioButton` for TalkBack & keyboard navigation, and
+ *   grows vertically with font scale via `IntrinsicSize.Min` + `heightIn(min = height)`.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun <T> ExpressiveConnectedButtonGroup(
     items: List<ExpressiveButtonGroupItem<T>>,
@@ -219,28 +251,42 @@ fun <T> ExpressiveConnectedButtonGroup(
     height: Dp = 44.dp,
 ) {
     if (items.isEmpty()) return
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
+    val reducedMotion = rememberReducedMotion()
+    val weightSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val cornerSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     var pressedIndex by remember { mutableIntStateOf(-1) }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(height),
+            .height(IntrinsicSize.Min)
+            .heightIn(min = height)
+            .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ExpressiveShapeMath.CONNECTED_GROUP_GAP_DP.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEachIndexed { index, item ->
             val checked = item.value == selectedValue
-            val pressed = pressedIndex == index
+            val interactionSource = remember { MutableInteractionSource() }
+            val isItemPressed by interactionSource.collectIsPressedAsState()
+            if (isItemPressed && pressedIndex != index) {
+                pressedIndex = index
+            } else if (!isItemPressed && pressedIndex == index) {
+                pressedIndex = -1
+            }
+
             val targetWeight = when {
-                pressed -> 1.14f
+                reducedMotion -> 1f
+                isItemPressed -> 1.14f
                 pressedIndex >= 0 -> 0.96f
                 checked -> 1.06f
                 else -> 1f
             }
             val animatedWeight by animateFloatAsState(
                 targetValue = targetWeight,
-                animationSpec = M3ExpressiveMotion.fastSpatial(),
+                animationSpec = weightSpec,
                 label = "ConnectedBtnWeight_$index",
             )
             val corners = ExpressiveShapeMath.connectedButtonCorners(
@@ -248,34 +294,34 @@ fun <T> ExpressiveConnectedButtonGroup(
                 count = items.size,
                 heightDp = height.value,
                 checked = checked,
-                pressed = pressed,
+                pressed = isItemPressed,
             )
             val startCorner by animateDpAsState(
                 targetValue = corners.startDp.dp,
-                animationSpec = M3ExpressiveMotion.fastSpatial(),
+                animationSpec = cornerSpec,
                 label = "ConnectedBtnStart_$index",
             )
             val endCorner by animateDpAsState(
                 targetValue = corners.endDp.dp,
-                animationSpec = M3ExpressiveMotion.fastSpatial(),
+                animationSpec = cornerSpec,
                 label = "ConnectedBtnEnd_$index",
             )
             val bg by animateColorAsState(
                 targetValue = if (checked) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
-                animationSpec = M3ExpressiveMotion.fastEffects(),
+                animationSpec = effectsSpec,
                 label = "ConnectedBtnBg_$index",
             )
             val fg by animateColorAsState(
                 targetValue = if (checked) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                animationSpec = M3ExpressiveMotion.fastEffects(),
+                animationSpec = effectsSpec,
                 label = "ConnectedBtnFg_$index",
             )
             val shape = RoundedCornerShape(
@@ -292,21 +338,30 @@ fun <T> ExpressiveConnectedButtonGroup(
                     .minimumInteractiveComponentSize()
                     .clip(shape)
                     .background(bg)
-                    .semantics { selected = checked }
-                    .pointerInput(item.value, index) {
-                        detectTapGestures(
-                            onPress = {
-                                pressedIndex = index
-                                val released = tryAwaitRelease()
-                                pressedIndex = -1
-                                if (released) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelect(item.value)
-                                }
-                            },
-                        )
-                    }
-                    .padding(horizontal = 8.dp),
+                    .then(
+                        if (checked) {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                shape = shape,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .selectable(
+                        selected = checked,
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.RadioButton,
+                        onClick = {
+                            if (!checked) {
+                                haptics(ExpressiveHaptic.Tap)
+                            }
+                            onSelect(item.value)
+                        },
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
@@ -323,10 +378,14 @@ fun <T> ExpressiveConnectedButtonGroup(
                     }
                     Text(
                         text = item.label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = if (checked) {
+                            MaterialTheme.typography.labelLarge.copy(shadow = null)
+                        } else {
+                            MaterialTheme.typography.labelLarge
+                        },
                         fontWeight = if (checked) FontWeight.Bold else FontWeight.SemiBold,
                         color = fg,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -342,6 +401,7 @@ fun <T> ExpressiveConnectedButtonGroup(
  *   with crisp embedded Check / Close glyph
  * - Geometry animates on `fastSpatial` (`0.6 / 800`); track & thumb colors land on `fastEffects` (`1.0 / 3800`)
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveSwitch(
     checked: Boolean,
@@ -349,42 +409,61 @@ fun ExpressiveSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
-    var pressed by remember { mutableStateOf(false) }
+    val haptics = rememberHaptics()
+    val reducedMotion = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val dpSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val floatSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
 
     val thumbSize by animateDpAsState(
         targetValue = when {
-            pressed -> 28.dp
+            pressed && enabled -> 28.dp
             checked -> 24.dp
             else -> 16.dp
         },
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        animationSpec = dpSpec,
         label = "ExpressiveSwitchThumbSize",
     )
     val thumbProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        animationSpec = floatSpec,
         label = "ExpressiveSwitchThumbPos",
     )
     val cs = MaterialTheme.colorScheme
     val trackColor by animateColorAsState(
-        targetValue = if (checked) cs.primary else cs.surfaceContainerHighest,
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        targetValue = when {
+            !enabled && checked -> cs.onSurface.copy(alpha = 0.12f)
+            !enabled -> cs.surfaceContainerHighest.copy(alpha = 0.12f)
+            checked -> cs.primary
+            else -> cs.surfaceContainerHighest
+        },
+        animationSpec = colorSpec,
         label = "ExpressiveSwitchTrack",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (checked) Color.Transparent else cs.outline,
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        targetValue = when {
+            checked -> Color.Transparent
+            !enabled -> cs.onSurface.copy(alpha = 0.12f)
+            else -> cs.outline
+        },
+        animationSpec = colorSpec,
         label = "ExpressiveSwitchBorder",
     )
     val thumbColor by animateColorAsState(
-        targetValue = if (checked) cs.onPrimary else cs.outline,
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        targetValue = when {
+            !enabled && checked -> cs.surface
+            !enabled -> cs.onSurface.copy(alpha = 0.38f)
+            checked -> cs.onPrimary
+            else -> cs.outline
+        },
+        animationSpec = colorSpec,
         label = "ExpressiveSwitchThumb",
     )
     val iconColor by animateColorAsState(
         targetValue = if (checked) cs.primary else cs.surfaceContainerHighest,
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = colorSpec,
         label = "ExpressiveSwitchIcon",
     )
 
@@ -401,20 +480,17 @@ fun ExpressiveSwitch(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .pointerInput(enabled, checked) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        val ok = tryAwaitRelease()
-                        pressed = false
-                        if (ok) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onCheckedChange(!checked)
-                        }
-                    },
-                )
-            },
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = interactionSource,
+                indication = null,
+                onValueChange = { next ->
+                    haptics(ExpressiveHaptic.Tap)
+                    onCheckedChange(next)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -442,7 +518,7 @@ fun ExpressiveSwitch(
                             tint = iconColor,
                             modifier = Modifier.size(16.dp),
                         )
-                    } else if (pressed) {
+                    } else if (pressed && enabled) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = null,
@@ -460,8 +536,10 @@ fun ExpressiveSwitch(
  * Authentic Material 3 Expressive Slider (`ExpressiveSliderGeometry.swift` spec):
  * - Thick `16dp` rounded active & inactive tracks split cleanly by a `6dp` handle gap
  * - Crisp `4dp × 38dp` vertical pill handle that narrows subtly (`2.5dp`) while dragging on `fastSpatial`
- * - End stop indicator dot & discrete step ticks + tactile haptic step feedback
+ * - End stop indicator dot, discrete step ticks with `ExpressiveHaptic.Tick`, RTL mirroring,
+ *   `progressBarRangeInfo` / `setProgress` TalkBack semantics, and arrow/page keyboard stepping.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveSlider(
     value: Float,
@@ -469,8 +547,11 @@ fun ExpressiveSlider(
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
+    enabled: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberHaptics()
+    val reducedMotion = rememberReducedMotion()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val cs = MaterialTheme.colorScheme
     var isDragging by remember { mutableStateOf(false) }
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
@@ -478,23 +559,28 @@ fun ExpressiveSlider(
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestRange by rememberUpdatedState(valueRange)
     val latestSteps by rememberUpdatedState(steps)
+    val latestValue by rememberUpdatedState(value)
 
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val fraction = ((clampedValue - valueRange.start) / span).coerceIn(0f, 1f)
+    val dpSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
 
     val handleWidthDp by animateDpAsState(
-        targetValue = if (isDragging) 2.5.dp else 4.dp,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        targetValue = if (isDragging && enabled) 2.5.dp else 4.dp,
+        animationSpec = dpSpec,
         label = "ExpressiveSliderHandleW",
     )
     val handleHeightDp by animateDpAsState(
-        targetValue = if (isDragging) 42.dp else 36.dp,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        targetValue = if (isDragging && enabled) 42.dp else 36.dp,
+        animationSpec = dpSpec,
         label = "ExpressiveSliderHandleH",
     )
 
     fun updateFromX(xPx: Float) {
-        val rawFrac = (xPx / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        if (!enabled) return
+        val rawLinear = (xPx / trackWidthPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val rawFrac = if (isRtl) 1f - rawLinear else rawLinear
         val range = latestRange
         val stepCount = latestSteps
         val snappedFrac = if (stepCount > 0) {
@@ -502,7 +588,7 @@ fun ExpressiveSlider(
             val idx = (rawFrac * intervals).roundToInt().coerceIn(0, intervals)
             if (idx != lastSnappedStep) {
                 lastSnappedStep = idx
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics(ExpressiveHaptic.Tick)
             }
             idx.toFloat() / intervals.toFloat()
         } else {
@@ -512,23 +598,71 @@ fun ExpressiveSlider(
         latestOnChange(nextVal)
     }
 
-    val activeColor = cs.primary
-    val inactiveColor = cs.secondaryContainer
-    val stopDotColor = cs.primary.copy(alpha = 0.65f)
+    fun stepByDirection(deltaSign: Int, multiplier: Float = 1f) {
+        if (!enabled) return
+        val range = latestRange
+        val rangeSpan = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+        val delta = if (latestSteps > 0) {
+            rangeSpan / (latestSteps + 1).toFloat()
+        } else {
+            rangeSpan * 0.05f * multiplier
+        }
+        val next = (latestValue + deltaSign * delta).coerceIn(range.start, range.endInclusive)
+        if (next != latestValue) {
+            haptics(ExpressiveHaptic.Tick)
+            latestOnChange(next)
+        }
+    }
+
+    val activeColor = if (enabled) cs.primary else cs.onSurface.copy(alpha = 0.38f)
+    val inactiveColor = if (enabled) cs.secondaryContainer else cs.onSurface.copy(alpha = 0.12f)
+    val stopDotColor = activeColor.copy(alpha = 0.65f)
     val activeTickColor = cs.onPrimary.copy(alpha = 0.45f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
+            .focusable(enabled = enabled)
+            .semantics(mergeDescendants = true) {
+                if (!enabled) disabled()
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = clampedValue,
+                    range = valueRange,
+                    steps = steps,
+                )
+                setProgress { targetValue ->
+                    if (!enabled) return@setProgress false
+                    val clamped = targetValue.coerceIn(valueRange.start, valueRange.endInclusive)
+                    latestOnChange(clamped)
+                    true
+                }
+            }
+            .onKeyEvent { event ->
+                if (!enabled || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val dirMultiplier = if (isRtl) -1 else 1
+                when (event.key) {
+                    Key.DirectionRight -> { stepByDirection(+1 * dirMultiplier); true }
+                    Key.DirectionLeft -> { stepByDirection(-1 * dirMultiplier); true }
+                    Key.DirectionUp, Key.Plus, Key.Equals -> { stepByDirection(+1); true }
+                    Key.DirectionDown, Key.Minus -> { stepByDirection(-1); true }
+                    Key.PageUp -> { stepByDirection(+1, multiplier = 2f); true }
+                    Key.PageDown -> { stepByDirection(-1, multiplier = 2f); true }
+                    Key.MoveHome -> { latestOnChange(latestRange.start); true }
+                    Key.MoveEnd -> { latestOnChange(latestRange.endInclusive); true }
+                    else -> false
+                }
+            }
             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(Unit) {
+            .pointerInput(enabled, isRtl) {
+                if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics(ExpressiveHaptic.Tick)
                     updateFromX(offset.x)
                 }
             }
-            .pointerInput(Unit) {
+            .pointerInput(enabled, isRtl) {
+                if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
@@ -544,7 +678,7 @@ fun ExpressiveSlider(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
             val trackH = 16.dp.toPx()
             val trackY = (size.height - trackH) / 2f
             val handleW = handleWidthDp.toPx()
@@ -552,28 +686,32 @@ fun ExpressiveSlider(
             val gapPx = 6.dp.toPx()
             val padX = handleW / 2f + 2.dp.toPx()
             val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-            val handleCenterX = padX + usableW * fraction
+            val visualFrac = if (isRtl) 1f - fraction else fraction
+            val handleCenterX = padX + usableW * visualFrac
             val outerCorner = CornerRadius(trackH / 2f, trackH / 2f)
 
-            // Active track (left of handle gap)
-            val activeEnd = (handleCenterX - handleW / 2f - gapPx).coerceAtLeast(0f)
-            if (activeEnd > 2f) {
+            val leftSegmentW = (handleCenterX - handleW / 2f - gapPx).coerceAtLeast(0f)
+            val rightSegmentStart = (handleCenterX + handleW / 2f + gapPx).coerceAtMost(size.width)
+            val rightSegmentW = (size.width - rightSegmentStart).coerceAtLeast(0f)
+
+            val activeSegmentStart = if (isRtl) rightSegmentStart else 0f
+            val activeSegmentW = if (isRtl) rightSegmentW else leftSegmentW
+            val inactiveSegmentStart = if (isRtl) 0f else rightSegmentStart
+            val inactiveSegmentW = if (isRtl) leftSegmentW else rightSegmentW
+
+            if (activeSegmentW > 2f) {
                 drawRoundRect(
                     color = activeColor,
-                    topLeft = Offset(0f, trackY),
-                    size = Size(activeEnd, trackH),
+                    topLeft = Offset(activeSegmentStart, trackY),
+                    size = Size(activeSegmentW, trackH),
                     cornerRadius = outerCorner,
                 )
             }
-
-            // Inactive track (right of handle gap)
-            val inactiveStart = (handleCenterX + handleW / 2f + gapPx).coerceAtMost(size.width)
-            val inactiveW = (size.width - inactiveStart).coerceAtLeast(0f)
-            if (inactiveW > 2f) {
+            if (inactiveSegmentW > 2f) {
                 drawRoundRect(
                     color = inactiveColor,
-                    topLeft = Offset(inactiveStart, trackY),
-                    size = Size(inactiveW, trackH),
+                    topLeft = Offset(inactiveSegmentStart, trackY),
+                    size = Size(inactiveSegmentW, trackH),
                     cornerRadius = outerCorner,
                 )
             }
@@ -583,20 +721,24 @@ fun ExpressiveSlider(
             if (steps > 0) {
                 val intervals = steps + 1
                 for (i in 0..intervals) {
-                    val tx = padX + usableW * (i.toFloat() / intervals.toFloat())
+                    val stepFrac = i.toFloat() / intervals.toFloat()
+                    val vStepFrac = if (isRtl) 1f - stepFrac else stepFrac
+                    val tx = padX + usableW * vStepFrac
                     if (kotlin.math.abs(tx - handleCenterX) > handleW / 2f + gapPx + dotRadius) {
+                        val isActiveTick = if (isRtl) tx > handleCenterX else tx < handleCenterX
                         drawCircle(
-                            color = if (tx < handleCenterX) activeTickColor else stopDotColor,
+                            color = if (isActiveTick) activeTickColor else stopDotColor,
                             radius = dotRadius,
                             center = Offset(tx, size.height / 2f),
                         )
                     }
                 }
-            } else if (inactiveW > trackH * 0.6f) {
+            } else if (inactiveSegmentW > trackH * 0.6f) {
+                val stopDotX = if (isRtl) trackH / 2f else size.width - trackH / 2f
                 drawCircle(
                     color = stopDotColor,
                     radius = dotRadius,
-                    center = Offset(size.width - trackH / 2f, size.height / 2f),
+                    center = Offset(stopDotX, size.height / 2f),
                 )
             }
 
@@ -617,19 +759,23 @@ fun ExpressiveSlider(
  * - Selected rows morph cleanly to full `24dp` rounded pills with vibrant `secondaryContainer` /
  *   `primaryContainer` highlight on `fastSpatial` + `fastEffects`!
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveSegmentedRow(
     index: Int,
     count: Int,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    isSelectable: Boolean = selected,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val cornerSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
 
     val corners = ExpressiveShapeMath.settingsRowCorners(
         index = index,
@@ -638,23 +784,23 @@ fun ExpressiveSegmentedRow(
     )
     val topCorner by animateDpAsState(
         targetValue = if (pressed) 14.dp else corners.topDp.dp,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        animationSpec = cornerSpec,
         label = "SegmentedRowTop_$index",
     )
     val bottomCorner by animateDpAsState(
         targetValue = if (pressed) 14.dp else corners.bottomDp.dp,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        animationSpec = cornerSpec,
         label = "SegmentedRowBottom_$index",
     )
     val cs = MaterialTheme.colorScheme
     val bg by animateColorAsState(
         targetValue = if (selected) cs.secondaryContainer else cs.surfaceContainerLow,
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = colorSpec,
         label = "SegmentedRowBg_$index",
     )
     val fg by animateColorAsState(
         targetValue = if (selected) cs.onSecondaryContainer else cs.onSurface,
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = colorSpec,
         label = "SegmentedRowFg_$index",
     )
     val shape = RoundedCornerShape(
@@ -673,6 +819,7 @@ fun ExpressiveSegmentedRow(
         border = if (selected) null else settingsGlassBorder(settingsGlass),
         modifier = modifier
             .fillMaxWidth()
+            .then(if (isSelectable) Modifier.semantics { this.selected = selected } else Modifier)
             .clip(shape)
             .then(if (selected) Modifier else Modifier.settingsGlassSheen(settingsGlass))
             .then(
@@ -680,10 +827,7 @@ fun ExpressiveSegmentedRow(
                     Modifier.clickable(
                         interactionSource = interactionSource,
                         indication = null,
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onClick()
-                        },
+                        onClick = onClick,
                     )
                 } else {
                     Modifier
@@ -751,6 +895,7 @@ fun ExpressiveFloatingToolbar(
  * Action button designed for [ExpressiveFloatingToolbar] (`48dp` interactive touch target, morphing
  * pill selection container & `fastSpatial` press bounce).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveToolbarActionButton(
     icon: ImageVector,
@@ -761,12 +906,16 @@ fun ExpressiveToolbarActionButton(
     vibrantToolbar: Boolean = true,
     showLabel: Boolean = true,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val scaleSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val dpSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val colorSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        targetValue = if (!reducedMotion && pressed) 0.92f else 1f,
+        animationSpec = scaleSpec,
         label = "ToolbarBtnScale",
     )
     val cs = MaterialTheme.colorScheme
@@ -777,7 +926,7 @@ fun ExpressiveToolbarActionButton(
             pressed -> LocalContentColor.current.copy(alpha = 0.12f)
             else -> Color.Transparent
         },
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = colorSpec,
         label = "ToolbarBtnBg",
     )
     val fg by animateColorAsState(
@@ -786,19 +935,19 @@ fun ExpressiveToolbarActionButton(
             selected -> cs.onSecondaryContainer
             else -> LocalContentColor.current
         },
-        animationSpec = M3ExpressiveMotion.fastEffects(),
+        animationSpec = colorSpec,
         label = "ToolbarBtnFg",
     )
     val corner by animateDpAsState(
         targetValue = if (pressed) 14.dp else 24.dp,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
+        animationSpec = dpSpec,
         label = "ToolbarBtnCorner",
     )
     val shape = RoundedCornerShape(corner)
 
     Box(
         modifier = modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .minimumInteractiveComponentSize()
             .graphicsLayer {
                 scaleX = scale
@@ -806,15 +955,16 @@ fun ExpressiveToolbarActionButton(
             }
             .clip(shape)
             .background(bg)
+            .semantics {
+                if (selected) this.selected = true
+            }
             .clickable(
+                role = Role.Button,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
+                onClick = onClick,
             )
-            .padding(horizontal = if (showLabel) 14.dp else 12.dp),
+            .padding(horizontal = if (showLabel) 14.dp else 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides fg) {
@@ -824,7 +974,7 @@ fun ExpressiveToolbarActionButton(
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = label,
+                    contentDescription = if (showLabel) null else label,
                     modifier = Modifier.size(22.dp),
                 )
                 if (showLabel) {
@@ -832,7 +982,8 @@ fun ExpressiveToolbarActionButton(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

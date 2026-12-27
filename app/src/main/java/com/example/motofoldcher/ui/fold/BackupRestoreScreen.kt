@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.rafyvitto.MotoFoldcher.BuildConfig
 import com.rafyvitto.MotoFoldcher.ui.theme.WallpaperFrostCache
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.FolderSpecial
 import androidx.compose.material.icons.outlined.RestorePage
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -521,19 +523,32 @@ fun BackupRestoreContent(
                     createSelection.includeWidgets ||
                     createSelection.includeWallpaper
 
+                val saveEnabled = anythingSelected && !isWorking
                 Button(
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
                         createDocumentLauncher.launch("LauncherMaterialPlus-$stamp.lawnchair")
                     },
-                    enabled = anythingSelected && !isWorking,
+                    enabled = saveEnabled,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
+                    border = if (saveEnabled) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                    } else {
+                        null
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isWorking) {
                         ExpressiveLoadingIndicator(size = 24.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Text("Save .lawnchair backup")
+                    Text(
+                        text = "Save .lawnchair backup",
+                        style = MaterialTheme.typography.labelLarge.copy(shadow = null),
+                    )
                 }
             }
         }
@@ -677,6 +692,12 @@ fun BackupRestoreContent(
                                 ) {
                                     Text("Cancel")
                                 }
+                                val restoreEnabled = !isWorking && (
+                                    restoreSelection.includeSettings ||
+                                        restoreSelection.includeLayoutAndIcons ||
+                                        restoreSelection.includeWidgets ||
+                                        restoreSelection.includeWallpaper
+                                    )
                                 Button(
                                     onClick = {
                                         scope.launch {
@@ -728,15 +749,22 @@ fun BackupRestoreContent(
                                             }
                                         }
                                     },
-                                    enabled = !isWorking && (
-                                        restoreSelection.includeSettings ||
-                                            restoreSelection.includeLayoutAndIcons ||
-                                            restoreSelection.includeWidgets ||
-                                            restoreSelection.includeWallpaper
-                                        ),
+                                    enabled = restoreEnabled,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
+                                    border = if (restoreEnabled) {
+                                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                                    } else {
+                                        null
+                                    },
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Text("Restore")
+                                    Text(
+                                        text = "Restore",
+                                        style = MaterialTheme.typography.labelLarge.copy(shadow = null),
+                                    )
                                 }
                             }
                         }

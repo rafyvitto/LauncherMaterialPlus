@@ -6,12 +6,14 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import com.rafyvitto.MotoFoldcher.ui.theme.IconGesture
 import com.rafyvitto.MotoFoldcher.ui.theme.iconGesture
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberReducedMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalSettingsGlass
@@ -75,6 +77,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -84,7 +87,6 @@ import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DevicesFold
@@ -107,10 +109,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -118,6 +122,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.material3.TopAppBarDefaults
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButton
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveButtonGroupItem
@@ -294,7 +301,7 @@ private fun SettingsDestination.iconGesture(): IconGesture = when (this) {
     SettingsDestination.ABOUT -> IconGesture.NOD
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LawnchairSettingsOverlay(
     settings: LauncherSettings,
@@ -327,14 +334,24 @@ fun LawnchairSettingsOverlay(
     // Second-level menus (sections with more than 3 options open as their own page)
     val subPage = remember { SettingsSubPageController() }
     LaunchedEffect(activeDestination) { subPage.close() }
+    val reducedMotion = rememberReducedMotion()
+    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
 
-    BackHandler {
-        if (subPage.isOpen) {
-            subPage.close()
-        } else if (!isTwoPane && activeDestination != null) {
-            activeDestination = null
-        } else {
-            onClose()
+    PredictiveBackHandler(enabled = true) { progress ->
+        try {
+            progress.collect { backEvent ->
+                predictiveBackProgress = if (reducedMotion) 0f else backEvent.progress
+            }
+            predictiveBackProgress = 0f
+            if (subPage.isOpen) {
+                subPage.close()
+            } else if (!isTwoPane && activeDestination != null) {
+                activeDestination = null
+            } else {
+                onClose()
+            }
+        } catch (_: CancellationException) {
+            predictiveBackProgress = 0f
         }
     }
 
@@ -365,10 +382,23 @@ fun LawnchairSettingsOverlay(
     val fullScreenShape = remember { RoundedCornerShape(0.dp) }
 
     CompositionLocalProvider(LocalSettingsGlass provides settingsGlass, LocalSettingsSubPage provides subPage) {
-    MaterialTheme(colorScheme = glassScheme, typography = glassTypography, shapes = MaterialTheme.shapes) {
+    MaterialExpressiveTheme(
+        colorScheme = glassScheme,
+        motionScheme = MaterialTheme.motionScheme,
+        typography = glassTypography,
+        shapes = MaterialTheme.shapes,
+    ) {
     Surface(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                if (predictiveBackProgress > 0f) {
+                    val s = 1f - 0.08f * predictiveBackProgress
+                    scaleX = s
+                    scaleY = s
+                    translationX = predictiveBackProgress * 20.dp.toPx()
+                }
+            }
             .frostedWallpaperBackdrop(
                 shape = fullScreenShape,
                 enabled = settingsGlass.active,
@@ -773,7 +803,7 @@ private fun SettingsDashboardList(
                         )
                     }
                     Icon(
-                        imageVector = Icons.Default.ChevronRight,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1328,7 +1358,7 @@ private fun ThemeDesignSettingsContent(
                         )
                     }
                     Icon(
-                        imageVector = Icons.Default.ChevronRight,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Select Icon Pack",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1470,7 +1500,7 @@ private fun SubMenuOptionRow(
                         fontWeight = FontWeight.Bold,
                     )
                     Icon(
-                        imageVector = Icons.Default.ChevronRight,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(16.dp),

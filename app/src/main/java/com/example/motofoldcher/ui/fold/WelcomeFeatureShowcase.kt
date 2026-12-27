@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,11 +53,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,15 +84,24 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveHeroBadge
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
+import com.rafyvitto.MotoFoldcher.ui.theme.rememberReducedMotion
+import com.rafyvitto.MotoFoldcher.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -200,7 +213,7 @@ internal object WelcomeFeatureShowcaseCatalog {
  * Auto-advances smoothly through all major launcher capabilities, supports swipe & chip jumps,
  * and pauses automatically when the user taps pause or interacts manually.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WelcomeFeatureShowcaseCard(
     isFoldableDevice: Boolean,
@@ -212,27 +225,38 @@ fun WelcomeFeatureShowcaseCard(
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { features.size })
     val scope = rememberCoroutineScope()
-    var autoPlay by remember { mutableStateOf(true) }
+    val reducedMotion = rememberReducedMotion()
+    var autoPlay by remember(reducedMotion) { mutableStateOf(!reducedMotion) }
 
     // Shared 0..1 sawtooth phase for silky continuous Compose animations inside whichever page is visible
-    val infiniteTransition = rememberInfiniteTransition(label = "WelcomeShowcaseClock")
-    val loopPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "WelcomeShowcasePhase",
-    )
+    val loopPhase = if (reducedMotion) {
+        0.28f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "WelcomeShowcaseClock")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "WelcomeShowcasePhase",
+        ).value
+    }
+
+    val spatialSlowSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.slowSpatialSpec()
+    val spatialDefaultSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.defaultSpatialSpec()
+    val cornerChipSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    val contentFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     // Auto-advance slides cleanly every ~4.0 seconds while autoPlay is on and user isn't dragging
-    LaunchedEffect(autoPlay, pagerState.currentPage, pagerState.isScrollInProgress, features.size) {
-        if (!autoPlay || pagerState.isScrollInProgress) return@LaunchedEffect
+    LaunchedEffect(reducedMotion, autoPlay, pagerState.currentPage, pagerState.isScrollInProgress, features.size) {
+        if (reducedMotion || !autoPlay || pagerState.isScrollInProgress) return@LaunchedEffect
         delay(4000L)
         if (!pagerState.isScrollInProgress && autoPlay) {
             val next = (pagerState.currentPage + 1) % features.size
-            pagerState.animateScrollToPage(next, animationSpec = M3ExpressiveMotion.slowSpatial())
+            pagerState.animateScrollToPage(next, animationSpec = spatialSlowSpec)
         }
     }
 
@@ -247,9 +271,9 @@ fun WelcomeFeatureShowcaseCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Top bar: slide counter pill + horizontal quick-jump M3E chips + pause/play toggle
+            // Top bar: horizontal quick-jump M3E chips (48dp touch target) + pause/play toggle (48dp touch target)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -263,71 +287,102 @@ fun WelcomeFeatureShowcaseCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     features.forEachIndexed { idx, feature ->
-                        val selected = pagerState.currentPage == idx
+                        val isSelected = pagerState.currentPage == idx
                         val chipBg by animateColorAsState(
-                            targetValue = if (selected) cs.primary else cs.surfaceContainerHigh,
-                            animationSpec = M3ExpressiveMotion.fastEffects(),
+                            targetValue = if (isSelected) cs.primary else cs.surfaceContainerHigh,
+                            animationSpec = effectsSpec,
                             label = "TourChipBg_$idx",
                         )
                         val chipFg by animateColorAsState(
-                            targetValue = if (selected) cs.onPrimary else cs.onSurfaceVariant,
-                            animationSpec = M3ExpressiveMotion.fastEffects(),
+                            targetValue = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
+                            animationSpec = effectsSpec,
                             label = "TourChipFg_$idx",
                         )
                         val corner by animateDpAsState(
-                            targetValue = if (selected) 16.dp else 10.dp,
-                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                            targetValue = if (isSelected) 16.dp else 10.dp,
+                            animationSpec = cornerChipSpec,
                             label = "TourChipCorner_$idx",
                         )
-                        Surface(
-                            shape = RoundedCornerShape(corner),
-                            color = chipBg,
-                            contentColor = chipFg,
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(corner))
-                                .clickable {
-                                    autoPlay = false
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(
-                                            idx,
-                                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
-                                        )
-                                    }
-                                },
+                                .minimumInteractiveComponentSize()
+                                .semantics { selected = isSelected }
+                                .clickable(
+                                    role = Role.Tab,
+                                    onClick = {
+                                        autoPlay = false
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(
+                                                idx,
+                                                animationSpec = spatialDefaultSpec,
+                                            )
+                                        }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = feature.chipLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(corner),
+                                color = chipBg,
+                                contentColor = chipFg,
+                                modifier = Modifier.clip(RoundedCornerShape(corner)),
+                            ) {
+                                Text(
+                                    text = feature.chipLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 IconButton(
-                    onClick = { autoPlay = !autoPlay },
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(cs.surfaceContainerHigh),
+                    onClick = { if (!reducedMotion) autoPlay = !autoPlay },
+                    enabled = !reducedMotion,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
                 ) {
-                    Icon(
-                        imageVector = if (autoPlay) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (autoPlay) "Pause showcase" else "Play showcase",
-                        tint = cs.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(cs.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (autoPlay && !reducedMotion) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (autoPlay && !reducedMotion) "Pause showcase" else "Play showcase",
+                            tint = if (!reducedMotion) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.38f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
-            // Animated M3 Expressive Render Stage inside HorizontalPager
+            // Animated M3 Expressive Render Stage inside HorizontalPager with screen-reader actions
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isLargeScreen) 236.dp else 214.dp),
+                    .height(if (isLargeScreen) 236.dp else 214.dp)
+                    .semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Previous feature") {
+                                autoPlay = false
+                                val prev = (pagerState.currentPage - 1 + features.size) % features.size
+                                scope.launch { pagerState.animateScrollToPage(prev, animationSpec = spatialDefaultSpec) }
+                                true
+                            },
+                            CustomAccessibilityAction("Next feature") {
+                                autoPlay = false
+                                val next = (pagerState.currentPage + 1) % features.size
+                                scope.launch { pagerState.animateScrollToPage(next, animationSpec = spatialDefaultSpec) }
+                                true
+                            },
+                        )
+                    },
                 pageSpacing = 12.dp,
             ) { page ->
                 val feature = features[page]
@@ -364,8 +419,7 @@ fun WelcomeFeatureShowcaseCard(
             AnimatedContent(
                 targetState = activeFeature,
                 transitionSpec = {
-                    fadeIn(M3ExpressiveMotion.fastEffects()) togetherWith
-                        fadeOut(M3ExpressiveMotion.fastEffects())
+                    fadeIn(contentFadeSpec) togetherWith fadeOut(contentFadeSpec)
                 },
                 label = "ShowcaseFeatureCopy",
             ) { feature ->
@@ -385,7 +439,7 @@ fun WelcomeFeatureShowcaseCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "${pagerState.currentPage + 1}/${features.size} • ${feature.eyebrow}",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
                                 color = cs.primary,
@@ -429,9 +483,13 @@ fun WelcomeFeatureShowcaseCard(
                 }
             }
 
-            // M3E ExpressivePageDot row
+            // M3E ExpressivePageDot indicator row (visual state mirrored for TalkBack; quick-jump chips handle single-tap)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "Feature ${pagerState.currentPage + 1} of ${features.size}: ${activeFeature.title}"
+                    },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -443,12 +501,6 @@ fun WelcomeFeatureShowcaseCard(
                         activeWidthDp = 22.dp,
                         inactiveWidthDp = 7.dp,
                         dotHeightDp = 7.dp,
-                        modifier = Modifier.clickable {
-                            autoPlay = false
-                            scope.launch {
-                                pagerState.animateScrollToPage(idx, animationSpec = M3ExpressiveMotion.fastSpatial())
-                            }
-                        },
                     )
                 }
             }
@@ -1446,9 +1498,12 @@ private fun M3ExpressiveControlsRender(phase: Float) {
                     contentColor = if (sel) cs.onPrimary else cs.onSurfaceVariant,
                     modifier = Modifier
                         .weight(weight)
-                        .height(34.dp),
+                        .heightIn(min = 34.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
                         Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }

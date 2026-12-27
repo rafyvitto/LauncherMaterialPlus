@@ -1,5 +1,9 @@
 package com.rafyvitto.MotoFoldcher.ui.theme
 
+import android.os.Build
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +21,8 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -101,6 +107,62 @@ object M3ExpressiveMotion {
             stiffness = SLOW_EFFECTS_STIFFNESS,
             visibilityThreshold = visibilityThreshold,
         )
+}
+
+/**
+ * True when the user has turned off system animations (Settings > Accessibility > Remove animations,
+ * which sets [Settings.Global.ANIMATOR_DURATION_SCALE] to 0). Screens and components should drop
+ * continuous loops, rotation, and travel when true.
+ */
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) == 0f
+    }
+}
+
+/** Semantic Material 3 Expressive haptic kinds (reserved for detents and outcomes). */
+enum class ExpressiveHaptic {
+    Tick,
+    Tap,
+    Confirm,
+    Reject,
+    LongPress,
+    Start,
+    Stop,
+}
+
+fun View.expressiveHaptic(kind: ExpressiveHaptic) {
+    val api30 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val constant = when (kind) {
+        ExpressiveHaptic.Tick -> HapticFeedbackConstants.CLOCK_TICK
+        ExpressiveHaptic.Tap -> HapticFeedbackConstants.KEYBOARD_TAP
+        ExpressiveHaptic.LongPress -> HapticFeedbackConstants.LONG_PRESS
+        ExpressiveHaptic.Confirm -> if (api30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
+        ExpressiveHaptic.Reject -> if (api30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+        ExpressiveHaptic.Start -> if (api30) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.KEYBOARD_TAP
+        ExpressiveHaptic.Stop -> if (api30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.KEYBOARD_TAP
+    }
+    performHapticFeedback(constant)
+}
+
+/** Returns a semantic haptic dispatcher that stays silent when Reduced Motion is active. */
+@Composable
+fun rememberHaptics(): (ExpressiveHaptic) -> Unit {
+    val view = LocalView.current
+    val reducedMotion = rememberReducedMotion()
+    return remember(view, reducedMotion) {
+        { kind ->
+            if (!reducedMotion) {
+                view.expressiveHaptic(kind)
+            }
+        }
+    }
 }
 
 /**
@@ -279,11 +341,15 @@ object M3ExpressivePolygons {
     }
 }
 
+/** Applies tabular numerals (`tnum`) so changing percentages and counts never jitter horizontally. */
+fun TextStyle.withTabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 /**
  * Editorial Material 3 Expressive typography scale following `DESIGN.md`:
  * Emphasized high-weight, tightened tracking for Display/Headline/Title/Label roles with generous
- * readable 1.45×–1.5× line heights for Body copy.
+ * readable 1.45×–1.5× line heights for Body copy, plus official `*Emphasized` Material 3 1.5.0 tokens.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun buildM3ExpressiveTypography(): Typography = Typography(
     displayLarge = TextStyle(
         fontSize = 57.sp,
@@ -373,6 +439,96 @@ fun buildM3ExpressiveTypography(): Typography = Typography(
         fontSize = 11.sp,
         lineHeight = 15.sp,
         fontWeight = FontWeight.Medium,
+        letterSpacing = 0.3.sp,
+    ),
+    displayLargeEmphasized = TextStyle(
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.5).sp,
+    ),
+    displayMediumEmphasized = TextStyle(
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.35).sp,
+    ),
+    displaySmallEmphasized = TextStyle(
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.25).sp,
+    ),
+    headlineLargeEmphasized = TextStyle(
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.3).sp,
+    ),
+    headlineMediumEmphasized = TextStyle(
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.25).sp,
+    ),
+    headlineSmallEmphasized = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.2).sp,
+    ),
+    titleLargeEmphasized = TextStyle(
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.15).sp,
+    ),
+    titleMediumEmphasized = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.sp,
+    ),
+    titleSmallEmphasized = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.05.sp,
+    ),
+    bodyLargeEmphasized = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.15.sp,
+    ),
+    bodyMediumEmphasized = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.15.sp,
+    ),
+    bodySmallEmphasized = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.2.sp,
+    ),
+    labelLargeEmphasized = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.05.sp,
+    ),
+    labelMediumEmphasized = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.25.sp,
+    ),
+    labelSmallEmphasized = TextStyle(
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.3.sp,
     ),
 )
