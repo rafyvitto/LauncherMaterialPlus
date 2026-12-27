@@ -10,12 +10,15 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import com.rafyvitto.MotoFoldcher.BuildConfig
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -169,15 +172,55 @@ object TaskbarRecentsResolver {
     }
 
     /**
-     * Reads live physical panel mode + display metrics directly from [Display.DEFAULT_DISPLAY]
-     * so folding/unfolding a Galaxy Z Fold updates accurately inside background & Accessibility
-     * Services without stale cached `Resources`.
+     * Conservative foldable posture classifier that cross-checks BOTH active window metrics
+     * ([windowWidthPx]×[windowHeightPx] at [density]) AND physical display mode
+     * ([modeWidthPx]×[modeHeightPx]).
+     *
+     * During a fold transition on devices like Galaxy Z Fold, `Display.Mode` and
+     * `WindowManager.maximumWindowMetrics` can briefly disagree for 100–350 ms. Requiring BOTH
+     * available measurements to confirm a wide unfolded screen prevents the floating taskbar from
+     * leaking onto the outer cover screen when "Enable in the outer screen" is OFF.
+     */
+    fun classifyLargeScreenConservative(
+        windowWidthPx: Int,
+        windowHeightPx: Int,
+        density: Float,
+        modeWidthPx: Int,
+        modeHeightPx: Int,
+    ): Boolean {
+        val safeDensity = density.coerceAtLeast(1f)
+        val hasWindow = windowWidthPx > 0 && windowHeightPx > 0
+        val hasMode = modeWidthPx > 0 && modeHeightPx > 0
+        if (!hasWindow && !hasMode) return false
+
+        if (hasWindow) {
+            val winWidthDp = (windowWidthPx / safeDensity).roundToInt()
+            val winHeightDp = (windowHeightPx / safeDensity).roundToInt()
+            if (!classifyLargeScreen(winWidthDp, winHeightDp, windowWidthPx, windowHeightPx)) {
+                return false
+            }
+        }
+        if (hasMode) {
+            val modeWidthDp = (modeWidthPx / safeDensity).roundToInt()
+            val modeHeightDp = (modeHeightPx / safeDensity).roundToInt()
+            if (!classifyLargeScreen(modeWidthDp, modeHeightDp, modeWidthPx, modeHeightPx)) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Reads live physical panel mode + `WindowManager.maximumWindowMetrics` directly from
+     * [Display.DEFAULT_DISPLAY] so folding/unfolding a Galaxy Z Fold updates accurately inside
+     * background & Accessibility Services without stale cached `Resources`.
      * Returns `null` if the display transiently reports invalid/zero bounds (e.g. mid LTPO refresh switch)
      * so callers keep the last known valid display posture instead of randomly hiding the taskbar.
      */
     fun getLiveDisplayInfo(context: Context): LiveDisplayInfo? {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+
         if (display != null) {
             val mode = runCatching { display.mode }.getOrNull()
             val physW = mode?.physicalWidth ?: 0
@@ -188,20 +231,45 @@ object TaskbarRecentsResolver {
             val gotReal = runCatching { display.getRealMetrics(realMetrics) }.isSuccess
             val displayCtx = runCatching { context.createDisplayContext(display) }.getOrNull()
             val ctxMetrics = displayCtx?.resources?.displayMetrics
+            // Obtain WindowManager from the live DisplayContext so maximumWindowMetrics always
+            // tracks the active panel rather than a stale Service creation context.
+            val wm = (displayCtx?.getSystemService(Context.WINDOW_SERVICE)
+                ?: context.getSystemService(Context.WINDOW_SERVICE)) as? WindowManager
+            val maxBounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
+                runCatching { wm.maximumWindowMetrics.bounds }.getOrNull()
+            } else {
+                null
+            }
+            val winW = maxBounds?.width() ?: 0
+            val winH = maxBounds?.height() ?: 0
 
-            val density = (if (gotReal && realMetrics.density > 0f) realMetrics.density else ctxMetrics?.density ?: context.resources.displayMetrics.density)
-                .coerceAtLeast(1f)
-            val wPx = if (gotReal && realMetrics.widthPixels > 0) realMetrics.widthPixels else ctxMetrics?.widthPixels ?: physW
-            val hPx = if (gotReal && realMetrics.heightPixels > 0) realMetrics.heightPixels else ctxMetrics?.heightPixels ?: physH
-            if (wPx <= 0 || hPx <= 0) return null
+            val density = (
+                ctxMetrics?.density?.takeIf { it > 0f }
+                    ?: if (gotReal && realMetrics.density > 0f) realMetrics.density else context.resources.displayMetrics.density
+                ).coerceAtLeast(1f)
 
-            val widthDp = (wPx / density).roundToInt()
-            val heightDp = (hPx / density).roundToInt()
-            val isLarge = classifyLargeScreen(
-                widthDp = widthDp,
-                heightDp = heightDp,
-                physicalWidthPx = if (physW > 0) physW else wPx,
-                physicalHeightPx = if (physH > 0) physH else hPx,
+            val activeWPx = when {
+                winW > 0 && winH > 0 -> winW
+                gotReal && realMetrics.widthPixels > 0 -> realMetrics.widthPixels
+                ctxMetrics != null && ctxMetrics.widthPixels > 0 -> ctxMetrics.widthPixels
+                else -> physW
+            }
+            val activeHPx = when {
+                winW > 0 && winH > 0 -> winH
+                gotReal && realMetrics.heightPixels > 0 -> realMetrics.heightPixels
+                ctxMetrics != null && ctxMetrics.heightPixels > 0 -> ctxMetrics.heightPixels
+                else -> physH
+            }
+            if (activeWPx <= 0 || activeHPx <= 0) return null
+
+            val widthDp = (activeWPx / density).roundToInt()
+            val heightDp = (activeHPx / density).roundToInt()
+            val isLarge = classifyLargeScreenConservative(
+                windowWidthPx = activeWPx,
+                windowHeightPx = activeHPx,
+                density = density,
+                modeWidthPx = physW,
+                modeHeightPx = physH,
             )
             return LiveDisplayInfo(
                 widthDp = widthDp,
@@ -212,11 +280,17 @@ object TaskbarRecentsResolver {
 
         val cfg = context.resources.configuration
         if (cfg.screenWidthDp <= 0 || cfg.screenHeightDp <= 0) return null
+        val fallbackWm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        val fallbackBounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && fallbackWm != null) {
+            runCatching { fallbackWm.maximumWindowMetrics.bounds }.getOrNull()
+        } else {
+            null
+        }
         val isLarge = classifyLargeScreen(
             widthDp = cfg.screenWidthDp,
             heightDp = cfg.screenHeightDp,
-            physicalWidthPx = 0,
-            physicalHeightPx = 0,
+            physicalWidthPx = fallbackBounds?.width() ?: 0,
+            physicalHeightPx = fallbackBounds?.height() ?: 0,
         )
         return LiveDisplayInfo(
             widthDp = cfg.screenWidthDp,
@@ -400,6 +474,7 @@ object TaskbarRecentsResolver {
         Settings.canDrawOverlays(context)
 
     fun isAccessibilityTaskbarEnabled(context: Context): Boolean {
+        if (!BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) return false
         if (TaskbarAccessibilityService.isRunning) return true
         val expectedComponent = ComponentName(context, TaskbarAccessibilityService::class.java)
         val enabledServices = runCatching {
@@ -444,6 +519,7 @@ object TaskbarRecentsResolver {
     }
 
     fun openAccessibilitySettings(context: Context) {
+        if (!BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) return
         val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -467,7 +543,8 @@ object TaskbarRecentsResolver {
 
 object PersistentTaskbarController {
     fun syncServiceState(context: Context, settings: LauncherSettings) {
-        val accessibilityActive = TaskbarAccessibilityService.isRunning
+        val accessibilityActive = BuildConfig.ENABLE_ACCESSIBILITY_FEATURES &&
+            TaskbarAccessibilityService.isRunning
         val shouldRunFallbackService = settings.taskbarEnabled &&
             !accessibilityActive &&
             TaskbarRecentsResolver.hasOverlayPermission(context)

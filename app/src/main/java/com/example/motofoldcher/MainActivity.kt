@@ -2048,9 +2048,18 @@ fun ExpressiveFoldableHome(
                                         }
                                         SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
                                         SwipeUpAction.LOCK_SCREEN -> {
-                                            val locked = TaskbarAccessibilityService.performLockScreen()
+                                            val locked = BuildConfig.ENABLE_ACCESSIBILITY_FEATURES &&
+                                                TaskbarAccessibilityService.performLockScreen()
                                             if (!locked) {
-                                                Toast.makeText(context, "Enable Taskbar Accessibility Service to support Lock Screen gesture", Toast.LENGTH_LONG).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                                                        "Enable Taskbar Accessibility Service to support Lock Screen gesture"
+                                                    } else {
+                                                        "Lock Screen gesture is unavailable in the Google Play edition"
+                                                    },
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
                                             }
                                         }
                                         SwipeUpAction.APP_PAIR -> latestTriggerAppPair()
@@ -2073,9 +2082,18 @@ fun ExpressiveFoldableHome(
                                         }
                                         SwipeUpAction.NOTIFICATIONS -> expandNotificationShade(context)
                                         SwipeUpAction.LOCK_SCREEN -> {
-                                            val locked = TaskbarAccessibilityService.performLockScreen()
+                                            val locked = BuildConfig.ENABLE_ACCESSIBILITY_FEATURES &&
+                                                TaskbarAccessibilityService.performLockScreen()
                                             if (!locked) {
-                                                Toast.makeText(context, "Enable Taskbar Accessibility Service to support Lock Screen gesture", Toast.LENGTH_LONG).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                                                        "Enable Taskbar Accessibility Service to support Lock Screen gesture"
+                                                    } else {
+                                                        "Lock Screen gesture is unavailable in the Google Play edition"
+                                                    },
+                                                    Toast.LENGTH_LONG,
+                                                ).show()
                                             }
                                         }
                                         SwipeUpAction.APP_PAIR -> latestTriggerAppPair()
@@ -2142,9 +2160,18 @@ fun ExpressiveFoldableHome(
                                 if (drawerAllowed(settings.doubleTapAction == DoubleTapAction.SEARCH)) isDrawerOpen = true
                             }
                             DoubleTapAction.LOCK_SCREEN -> {
-                                val locked = TaskbarAccessibilityService.performLockScreen()
+                                val locked = BuildConfig.ENABLE_ACCESSIBILITY_FEATURES &&
+                                    TaskbarAccessibilityService.performLockScreen()
                                 if (!locked) {
-                                    Toast.makeText(context, "Enable Taskbar Accessibility Service to support Lock Screen gesture", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(
+                                        context,
+                                        if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                                            "Enable Taskbar Accessibility Service to support Lock Screen gesture"
+                                        } else {
+                                            "Lock Screen gesture is unavailable in the Google Play edition"
+                                        },
+                                        Toast.LENGTH_LONG,
+                                    ).show()
                                 }
                             }
                             DoubleTapAction.APP_PAIR -> triggerAppPair()
@@ -2964,7 +2991,7 @@ private object WallpaperZoomReflection {
 private fun expandNotificationShade(context: Context) {
     // Public accessibility action first (reliable on newer Android when the Taskbar service runs),
     // then the hidden StatusBarManager call (needs EXPAND_STATUS_BAR, declared in the manifest).
-    if (TaskbarAccessibilityService.performOpenNotifications()) return
+    if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES && TaskbarAccessibilityService.performOpenNotifications()) return
     try {
         val statusBarService = context.getSystemService("statusbar") ?: return
         val statusBarClass = Class.forName("android.app.StatusBarManager")
@@ -2976,7 +3003,7 @@ private fun expandNotificationShade(context: Context) {
 
 @SuppressLint("WrongConstant")
 private fun expandQuickSettingsPanel(context: Context) {
-    if (TaskbarAccessibilityService.performOpenQuickSettings()) return
+    if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES && TaskbarAccessibilityService.performOpenQuickSettings()) return
     try {
         val statusBarService = context.getSystemService("statusbar") ?: return
         val statusBarClass = Class.forName("android.app.StatusBarManager")

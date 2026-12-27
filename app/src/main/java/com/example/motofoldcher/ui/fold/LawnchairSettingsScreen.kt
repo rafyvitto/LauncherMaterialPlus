@@ -164,6 +164,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rafyvitto.MotoFoldcher.BuildConfig
 import com.rafyvitto.MotoFoldcher.fold.AccentColorOption
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
@@ -266,9 +267,17 @@ enum class SettingsDestination(
     ),
     ABOUT(
         title = "About",
-        subtitle = "App updates, GitHub repository, Ko-fi support & credits",
+        subtitle = if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+            "App updates, GitHub repository, Ko-fi support & credits"
+        } else {
+            "GitHub repository, Ko-fi support & credits"
+        },
         icon = Icons.Default.Info,
-        keywords = "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive supernova haze repo source version ko-fi kofi support donate tip",
+        keywords = if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+            "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive supernova haze repo source version ko-fi kofi support donate tip"
+        } else {
+            "about github rafyvitto credits lawnchair joc kotlolipapos expressive supernova haze repo source version ko-fi kofi support donate tip"
+        },
     ),
 }
 
@@ -2809,7 +2818,10 @@ private fun GesturesAndAppPairContent(
             OptionSelectorCard(
                 title = "1-Finger swipe up action",
                 subtitle = "Choose 1-finger swipe up action",
-                options = SwipeUpAction.entries.filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR },
+                options = SwipeUpAction.entries.filter {
+                    (isFoldableDevice || it != SwipeUpAction.APP_PAIR) &&
+                        (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES || it != SwipeUpAction.LOCK_SCREEN)
+                },
                 selectedOption = settings.swipeUpAction,
                 getLabel = { it.label },
                 getDescription = { "" },
@@ -2832,7 +2844,10 @@ private fun GesturesAndAppPairContent(
             OptionSelectorCard(
                 title = "2-Finger swipe up action",
                 subtitle = "Choose 2-finger swipe up action",
-                options = SwipeUpAction.entries.filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR },
+                options = SwipeUpAction.entries.filter {
+                    (isFoldableDevice || it != SwipeUpAction.APP_PAIR) &&
+                        (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES || it != SwipeUpAction.LOCK_SCREEN)
+                },
                 selectedOption = settings.twoFingerSwipeUpAction,
                 getLabel = { it.label },
                 getDescription = { "" },
@@ -2855,7 +2870,10 @@ private fun GesturesAndAppPairContent(
             OptionSelectorCard(
                 title = "2-Finger swipe down action",
                 subtitle = "Choose 2-finger swipe down action",
-                options = SwipeUpAction.entries.filter { isFoldableDevice || it != SwipeUpAction.APP_PAIR },
+                options = SwipeUpAction.entries.filter {
+                    (isFoldableDevice || it != SwipeUpAction.APP_PAIR) &&
+                        (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES || it != SwipeUpAction.LOCK_SCREEN)
+                },
                 selectedOption = settings.twoFingerSwipeDownAction,
                 getLabel = { it.label },
                 getDescription = { "" },
@@ -2878,7 +2896,10 @@ private fun GesturesAndAppPairContent(
             OptionSelectorCard(
                 title = "Double tap action",
                 subtitle = "Choose double tap action",
-                options = DoubleTapAction.entries.filter { isFoldableDevice || it != DoubleTapAction.APP_PAIR },
+                options = DoubleTapAction.entries.filter {
+                    (isFoldableDevice || it != DoubleTapAction.APP_PAIR) &&
+                        (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES || it != DoubleTapAction.LOCK_SCREEN)
+                },
                 selectedOption = settings.doubleTapAction,
                 getLabel = { it.label },
                 getDescription = { "" },
@@ -3219,7 +3240,7 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
     }
 
     LaunchedEffect(versionName) {
-        if (updateStatus is ReleaseUpdateStatus.Idle) {
+        if (BuildConfig.ENABLE_GITHUB_UPDATER && updateStatus is ReleaseUpdateStatus.Idle) {
             updateStatus = ReleaseUpdateStatus.Checking
             updateStatus = GitHubUpdateChecker.checkForUpdates(
                 installedVersion = versionName,
@@ -3367,12 +3388,14 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
             }
         }
 
-        AboutUpdateCard(
-            installedVersion = versionName,
-            status = updateStatus,
-            onCheckForUpdates = { runUpdateCheck(forceRefresh = true) },
-            onOpenUrl = { url -> openExternalUrl(url) },
-        )
+        if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+            AboutUpdateCard(
+                installedVersion = versionName,
+                status = updateStatus,
+                onCheckForUpdates = { runUpdateCheck(forceRefresh = true) },
+                onOpenUrl = { url -> openExternalUrl(url) },
+            )
+        }
 
         AboutSupportCard(onSupport = { openExternalUrl(KOFI_URL) })
 
@@ -3934,19 +3957,32 @@ private fun TaskbarSettingsContent(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
-                    text = if (isFoldableDevice) {
-                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable LauncherMaterialPlus Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays."
+                    text = if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                        if (isFoldableDevice) {
+                            "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable LauncherMaterialPlus Taskbar in Accessibility so it stays visible even inside Phone Settings, hides automatically on any Home screen, and switches cleanly between unfolded & cover displays."
+                        } else {
+                            "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable LauncherMaterialPlus Taskbar in Accessibility so it stays visible even inside Phone Settings and hides automatically on Home & the Lock Screen."
+                        }
                     } else {
-                        "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar. Enable LauncherMaterialPlus Taskbar in Accessibility so it stays visible even inside Phone Settings and hides automatically on Home & the Lock Screen."
+                        if (isFoldableDevice) {
+                            "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar across apps, hiding automatically on Home and switching cleanly between unfolded & cover displays."
+                        } else {
+                            "Shows a floating row of recent apps, pinned dock apps, and an in-app App Drawer cleanly above the navigation bar across apps, hiding automatically on Home & the Lock Screen."
+                        }
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
                 )
                 val activeModeText = when {
                     !settings.taskbarEnabled -> "Status: Disabled"
-                    accessibilityGranted -> "Active engine: Accessibility Overlay (works inside Phone Settings • no notification)"
-                    overlayGranted -> "Active engine: Standard Overlay (hidden by Android inside Phone Settings)"
-                    else -> "Status: Grant Accessibility or Overlay permission below"
+                    BuildConfig.ENABLE_ACCESSIBILITY_FEATURES && accessibilityGranted ->
+                        "Active engine: Accessibility Overlay (works inside Phone Settings • no notification)"
+                    overlayGranted ->
+                        "Active engine: Standard Overlay (hidden by Android inside Phone Settings)"
+                    BuildConfig.ENABLE_ACCESSIBILITY_FEATURES ->
+                        "Status: Grant Accessibility or Overlay permission below"
+                    else ->
+                        "Status: Grant Display over other apps permission below"
                 }
                 Text(
                     text = activeModeText,
@@ -3964,24 +4000,38 @@ private fun TaskbarSettingsContent(
             fontWeight = FontWeight.SemiBold,
         )
 
-        TaskbarPermissionCard(
-            title = "Accessibility service (Recommended)",
-            subtitle = if (accessibilityGranted) {
-                "Enabled — stays visible inside Phone Settings, hides on any Home screen, instant recents, no notification"
-            } else {
-                "Enable \"LauncherMaterialPlus Taskbar\" in Installed apps so the taskbar stays visible in Phone Settings (does not read screen content)"
-            },
-            granted = accessibilityGranted,
-            actionLabel = "Enable",
-            onAction = { TaskbarRecentsResolver.openAccessibilitySettings(context) },
-        )
+        if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+            TaskbarPermissionCard(
+                title = "Accessibility service (Recommended)",
+                subtitle = if (accessibilityGranted) {
+                    "Enabled — stays visible inside Phone Settings, hides on any Home screen, instant recents, no notification"
+                } else {
+                    "Enable \"LauncherMaterialPlus Taskbar\" in Installed apps so the taskbar stays visible in Phone Settings (does not read screen content)"
+                },
+                granted = accessibilityGranted,
+                actionLabel = "Enable",
+                onAction = { TaskbarRecentsResolver.openAccessibilitySettings(context) },
+            )
+        }
 
         TaskbarPermissionCard(
-            title = "Display over other apps (Fallback)",
-            subtitle = if (overlayGranted) {
-                "Granted — fallback overlay ready if Accessibility service is turned off"
+            title = if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                "Display over other apps (Fallback)"
             } else {
-                "Optional fallback if you prefer not to use Accessibility (Android hides standard overlays inside Phone Settings)"
+                "Display over other apps (Required)"
+            },
+            subtitle = if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                if (overlayGranted) {
+                    "Granted — fallback overlay ready if Accessibility service is turned off"
+                } else {
+                    "Optional fallback if you prefer not to use Accessibility (Android hides standard overlays inside Phone Settings)"
+                }
+            } else {
+                if (overlayGranted) {
+                    "Granted — floating taskbar overlay is ready"
+                } else {
+                    "Required to display the floating taskbar over other apps"
+                }
             },
             granted = overlayGranted,
             actionLabel = "Grant",
@@ -4028,12 +4078,21 @@ private fun TaskbarSettingsContent(
                 checked = settings.taskbarEnabled && hasAnyHostPermission,
                 onCheckedChange = { wantEnable ->
                     if (wantEnable && !TaskbarRecentsResolver.hasAnyTaskbarPermission(context)) {
-                        Toast.makeText(
-                            context,
-                            "Enable LauncherMaterialPlus Taskbar in Accessibility (or Display over other apps) first",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        TaskbarRecentsResolver.openAccessibilitySettings(context)
+                        if (BuildConfig.ENABLE_ACCESSIBILITY_FEATURES) {
+                            Toast.makeText(
+                                context,
+                                "Enable LauncherMaterialPlus Taskbar in Accessibility (or Display over other apps) first",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            TaskbarRecentsResolver.openAccessibilitySettings(context)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Grant Display over other apps permission first",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                            TaskbarRecentsResolver.openOverlayPermissionSettings(context)
+                        }
                     } else {
                         onUpdate { it.copy(taskbarEnabled = wantEnable) }
                     }

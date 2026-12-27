@@ -12,7 +12,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import androidx.core.graphics.drawable.toBitmap
+import com.rafyvitto.MotoFoldcher.BuildConfig
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
+import com.rafyvitto.MotoFoldcher.ui.theme.WallpaperFrostCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -1142,25 +1144,49 @@ object LauncherBackupManager {
             var wallpaperNote: String? = null
 
             if (selection.includeWallpaper) {
-                val wm = WallpaperManager.getInstance(context)
-                if (wm.wallpaperInfo != null) {
-                    wallpaperNote = "Live wallpaper active; static image skipped"
+                if (!BuildConfig.ALLOW_STORAGE_WALLPAPER_READ) {
+                    val cached = WallpaperFrostCache.loadCachedBitmap(context)
+                    if (cached != null) {
+                        val scaled = scaleDownBitmap(cached, maxSide = 2560)
+                        val bos = ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.PNG, 95, bos)
+                        wallpaperBytes = bos.toByteArray()
+                        if (scaled !== cached) scaled.recycle()
+                        cached.recycle()
+                    } else {
+                        wallpaperNote = "No picked wallpaper image saved; skipped"
+                    }
                 } else {
-                    try {
-                        val drawable = wm.drawable
-                        if (drawable != null) {
-                            val rawBitmap = drawable.toBitmap()
-                            val scaled = scaleDownBitmap(rawBitmap, maxSide = 2560)
-                            val bos = ByteArrayOutputStream()
-                            scaled.compress(Bitmap.CompressFormat.PNG, 95, bos)
-                            wallpaperBytes = bos.toByteArray()
-                        } else {
-                            wallpaperNote = "System wallpaper unavailable"
+                    val wm = WallpaperManager.getInstance(context)
+                    if (wm.wallpaperInfo != null) {
+                        wallpaperNote = "Live wallpaper active; static image skipped"
+                    } else {
+                        try {
+                            val drawable = wm.drawable
+                            if (drawable != null) {
+                                val rawBitmap = drawable.toBitmap()
+                                val scaled = scaleDownBitmap(rawBitmap, maxSide = 2560)
+                                val bos = ByteArrayOutputStream()
+                                scaled.compress(Bitmap.CompressFormat.PNG, 95, bos)
+                                wallpaperBytes = bos.toByteArray()
+                            } else {
+                                wallpaperNote = "System wallpaper unavailable"
+                            }
+                        } catch (_: SecurityException) {
+                            val cached = WallpaperFrostCache.loadCachedBitmap(context)
+                            if (cached != null) {
+                                val scaled = scaleDownBitmap(cached, maxSide = 2560)
+                                val bos = ByteArrayOutputStream()
+                                scaled.compress(Bitmap.CompressFormat.PNG, 95, bos)
+                                wallpaperBytes = bos.toByteArray()
+                                if (scaled !== cached) scaled.recycle()
+                                cached.recycle()
+                            } else {
+                                wallpaperNote = "Wallpaper read restricted by Android storage permissions"
+                            }
+                        } catch (_: Exception) {
+                            wallpaperNote = "Unable to capture system wallpaper"
                         }
-                    } catch (_: SecurityException) {
-                        wallpaperNote = "Wallpaper read restricted by Android storage permissions"
-                    } catch (_: Exception) {
-                        wallpaperNote = "Unable to capture system wallpaper"
                     }
                 }
             }
@@ -1333,6 +1359,7 @@ object LauncherBackupManager {
                 )
                 if (bmp != null) {
                     WallpaperManager.getInstance(context).setBitmap(bmp)
+                    WallpaperFrostCache.saveWallpaperBytes(context, payload.wallpaperBytes)
                     restoredWallpaper = true
                 }
             } catch (_: Exception) {

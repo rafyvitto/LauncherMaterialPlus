@@ -1072,6 +1072,37 @@ class FoldableLogicTest {
             ),
         )
 
+        // Conservative cross-check: if EITHER maximumWindowMetrics OR Display.Mode reports the
+        // narrow Z Fold outer cover screen during a fold switch, classify as outer screen (false)
+        // so the floating taskbar never leaks onto the cover display.
+        assertFalse(
+            TaskbarRecentsResolver.classifyLargeScreenConservative(
+                windowWidthPx = 968,
+                windowHeightPx = 2376,
+                density = 2.625f,
+                modeWidthPx = 1856,
+                modeHeightPx = 2160,
+            ),
+        )
+        assertFalse(
+            TaskbarRecentsResolver.classifyLargeScreenConservative(
+                windowWidthPx = 1856,
+                windowHeightPx = 2160,
+                density = 2.625f,
+                modeWidthPx = 968,
+                modeHeightPx = 2376,
+            ),
+        )
+        assertTrue(
+            TaskbarRecentsResolver.classifyLargeScreenConservative(
+                windowWidthPx = 1856,
+                windowHeightPx = 2160,
+                density = 2.625f,
+                modeWidthPx = 1856,
+                modeHeightPx = 2160,
+            ),
+        )
+
         // Dock + Recents resolution deduplicates dock apps, excludes self & hidden apps, and falls back smoothly
         val resolved = TaskbarRecentsResolver.resolveTaskbarApps(
             pinnedDockPackages = listOf("com.phone", "", "com.msg", "com.hidden"),

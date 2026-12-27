@@ -13,7 +13,10 @@ import android.os.Environment
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.rafyvitto.MotoFoldcher.BuildConfig
+import com.rafyvitto.MotoFoldcher.ui.theme.WallpaperFrostCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,8 +109,14 @@ fun BackupRestoreContent(
     var isWorking by remember { mutableStateOf(false) }
 
     var permissionTrigger by remember { mutableStateOf(0) }
-    val hasStorageAccess = remember(context, isWorking, permissionTrigger) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    val frostCacheVersion by WallpaperFrostCache.versionFlow.collectAsState()
+    val hasCachedWallpaper = remember(context, frostCacheVersion) {
+        WallpaperFrostCache.hasCachedCustomWallpaper(context)
+    }
+    val hasStorageAccess = remember(context, isWorking, permissionTrigger, hasCachedWallpaper) {
+        if (!BuildConfig.ALLOW_STORAGE_WALLPAPER_READ) {
+            hasCachedWallpaper
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager() ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
         } else {
@@ -118,6 +128,24 @@ fun BackupRestoreContent(
         contract = ActivityResultContracts.RequestPermission(),
     ) {
         permissionTrigger++
+    }
+
+    val pickWallpaperLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val saved = WallpaperFrostCache.saveCustomWallpaperFromUri(
+                context = context,
+                uri = uri,
+                alsoApplyAsSystemWallpaper = false,
+            )
+            Toast.makeText(
+                context,
+                if (saved) "Wallpaper image selected for backup" else "Couldn't load selected image",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
     }
 
     var pendingRestorePayload by remember { mutableStateOf<BackupPayload?>(null) }
@@ -400,10 +428,15 @@ fun BackupRestoreContent(
                 )
                 BackupCheckboxRow(
                     title = "Wallpaper",
-                    subtitle = if (hasLiveWallpaper) {
-                        "Live wallpaper active (static image backup unavailable)"
-                    } else {
-                        "Current static home wallpaper (if readable by system permissions)"
+                    subtitle = when {
+                        !BuildConfig.ALLOW_STORAGE_WALLPAPER_READ && hasCachedWallpaper ->
+                            "Includes your picked wallpaper image"
+                        !BuildConfig.ALLOW_STORAGE_WALLPAPER_READ ->
+                            "Pick a wallpaper image below to include it in this backup"
+                        hasLiveWallpaper ->
+                            "Live wallpaper active (static image backup unavailable)"
+                        else ->
+                            "Current static home wallpaper (if readable by system permissions)"
                     },
                     checked = createSelection.includeWallpaper,
                     onCheckedChange = { createSelection = createSelection.copy(includeWallpaper = it) },
@@ -427,20 +460,32 @@ fun BackupRestoreContent(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Storage access needed for wallpaper",
+                                    text = if (BuildConfig.ALLOW_STORAGE_WALLPAPER_READ) {
+                                        "Storage access needed for wallpaper"
+                                    } else {
+                                        "Pick wallpaper image to back up"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                                 Text(
-                                    text = "Grant storage/media permission to capture system wallpaper image",
+                                    text = if (BuildConfig.ALLOW_STORAGE_WALLPAPER_READ) {
+                                        "Grant storage/media permission to capture system wallpaper image"
+                                    } else {
+                                        "Choose your wallpaper via Android Photo Picker (no storage permission required)"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f),
                                 )
                             }
                             TextButton(
                                 onClick = {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    if (!BuildConfig.ALLOW_STORAGE_WALLPAPER_READ) {
+                                        pickWallpaperLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                         val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
                                             data = Uri.parse("package:${context.packageName}")
                                         }
@@ -456,7 +501,7 @@ fun BackupRestoreContent(
                                     }
                                 },
                             ) {
-                                Text("Grant")
+                                Text(if (BuildConfig.ALLOW_STORAGE_WALLPAPER_READ) "Grant" else "Pick image")
                             }
                         }
                     }

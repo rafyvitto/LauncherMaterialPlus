@@ -64,7 +64,9 @@ class PersistentTaskbarService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        overlayHost?.refreshLockState()
         overlayHost?.refreshDisplayMetrics()
+        overlayHost?.scheduleDisplaySettleCheck()
     }
 
     override fun onDestroy() {

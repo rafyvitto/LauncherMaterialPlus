@@ -2,6 +2,19 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.5] - 2026-12-26
+
+### Added
+- **Separate `github` and `play` Gradle flavors (`app/build.gradle.kts`, `app/src/play/AndroidManifest.xml`)**:
+  - `github` remains the default flavor with all sideload capabilities enabled (GitHub Releases updater in **Settings → About**, Accessibility-based floating taskbar & Lock Screen gesture, and storage/media wallpaper backup reads).
+  - `play` targets SDK 36, removes `MANAGE_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE`, and `TaskbarAccessibilityService` from the merged manifest, hides the GitHub updater and Accessibility-only Lock Screen gesture, and uses Android's permissionless Photo Picker for wallpaper backups while keeping **Support me on Ko-fi** enabled.
+
+### Fixed
+- **Persistent Taskbar outer cover screen leak (`TaskbarLogic.kt`, `TaskbarOverlayHost.kt`, `TaskbarAccessibilityService.kt`, `PersistentTaskbarService.kt`)**:
+  - Cross-checks both `DisplayContext`-backed `WindowManager.maximumWindowMetrics` and `Display.Mode` physical panel bounds (`classifyLargeScreenConservative`) so mid-fold transitions never leave the floating taskbar visible on the narrow outer cover screen when **Enable in the outer screen** is off.
+  - Performs synchronous display posture checks immediately before attaching the taskbar window, detaches immediately on fold-to-cover, listens across all display IDs, and runs event-driven settle rechecks (`+150 ms` / `+450 ms`) after fold, unlock, and configuration changes.
+- **Backup wallpaper frost sync (`LauncherBackupManager.kt`)**: Restoring a wallpaper from backup also updates `WallpaperFrostCache`.
+
 ## [v1.7.4] - 2026-12-26
 
 ### Added

@@ -213,6 +213,7 @@ class TaskbarOverlayHost(
     private var drawerContainerView: FrameLayout? = null
     private var drawerParams: WindowManager.LayoutParams? = null
     private var pendingHideJob: Job? = null
+    private var displaySettleJob: Job? = null
     private var isStarted: Boolean = false
 
     private var launcherAppsService: LauncherApps? = null
@@ -228,16 +229,19 @@ class TaskbarOverlayHost(
         override fun onDisplayAdded(displayId: Int) {
             refreshLockState()
             refreshDisplayMetrics()
+            scheduleDisplaySettleCheck()
         }
         override fun onDisplayRemoved(displayId: Int) {
             refreshLockState()
             refreshDisplayMetrics()
+            scheduleDisplaySettleCheck()
         }
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == Display.DEFAULT_DISPLAY) {
-                refreshLockState()
-                refreshDisplayMetrics()
-            }
+            // React to ALL display IDs (Samsung Fold cover/inner switches can fire non-default IDs
+            // or complete Display.Mode transition ~150-400ms after the initial callback).
+            refreshLockState()
+            refreshDisplayMetrics()
+            scheduleDisplaySettleCheck()
         }
     }
 
@@ -254,10 +258,12 @@ class TaskbarOverlayHost(
                         applyHiddenState(settingsFlow.value)
                     }
                     refreshDisplayMetrics()
+                    scheduleDisplaySettleCheck()
                 }
                 Intent.ACTION_USER_PRESENT, Intent.ACTION_DREAMING_STOPPED -> {
                     refreshLockState()
                     refreshDisplayMetrics()
+                    scheduleDisplaySettleCheck()
                 }
             }
         }
@@ -320,6 +326,8 @@ class TaskbarOverlayHost(
         runCatching { hostContext.unregisterReceiver(lockScreenReceiver) }
         runCatching { hostContext.contentResolver.unregisterContentObserver(navModeObserver) }
         runCatching { launcherAppsService?.unregisterCallback(launcherAppsCallback) }
+        displaySettleJob?.cancel()
+        pendingHideJob?.cancel()
         detachDrawerWindow()
         detachBarWindow()
         scope.cancel()
@@ -329,11 +337,46 @@ class TaskbarOverlayHost(
         store.clear()
     }
 
+    private fun isFoldableHardware(): Boolean =
+        LauncherForegroundTracker.detectedFoldableHardware.value ||
+            detectFoldableHardware(hostContext)
+
+    private fun isBlockedOnOuterScreen(
+        info: LiveDisplayInfo,
+        settings: LauncherSettings = settingsFlow.value,
+    ): Boolean = isFoldableHardware() && !info.isLargeUnfoldedScreen && !settings.taskbarEnableOnOuterScreen
+
     fun refreshDisplayMetrics() {
         // Ignore transient invalid/zero display frames (e.g. during Fold LTPO refresh-rate switches)
         val info = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext) ?: return
+        if (info.isLargeUnfoldedScreen) {
+            LauncherForegroundTracker.reportFoldableHardware(true)
+        }
         if (displayInfoFlow.value != info) {
             displayInfoFlow.value = info
+        }
+        // Immediately detach synchronously on fold-to-cover so the bar never lingers on the outer screen
+        if (isBlockedOnOuterScreen(info)) {
+            pendingHideJob?.cancel()
+            applyHiddenState(settingsFlow.value)
+        }
+    }
+
+    /**
+     * Re-checks live display posture shortly after screen-on, unlock, configuration, or display
+     * change events because foldable panel switches (`Display.Mode` vs `WindowMetrics`) can settle
+     * 150–450 ms after the initial system callback.
+     */
+    fun scheduleDisplaySettleCheck() {
+        if (!isStarted) return
+        displaySettleJob?.cancel()
+        displaySettleJob = scope.launch {
+            delay(150L)
+            refreshLockState()
+            refreshDisplayMetrics()
+            delay(300L)
+            refreshLockState()
+            refreshDisplayMetrics()
         }
     }
 
@@ -400,8 +443,9 @@ class TaskbarOverlayHost(
                 LauncherForegroundTracker.isLauncherForeground,
                 LauncherForegroundTracker.isAnyHomeLauncherForeground,
                 isLockedFlow,
-            ) { motoForeground, anyHomeForeground, locked ->
-                Triple(motoForeground, anyHomeForeground, locked)
+                LauncherForegroundTracker.detectedFoldableHardware,
+            ) { motoForeground, anyHomeForeground, locked, detectedFoldable ->
+                Triple(motoForeground || anyHomeForeground, motoForeground, locked to detectedFoldable)
             }
             combine(
                 settingsFlow,
@@ -409,10 +453,9 @@ class TaskbarOverlayHost(
                 displayInfoFlow,
                 isButtonNavFlow,
             ) { settings, fgAndLock, displayInfo, isButtonNav ->
-                val (motoForeground, anyHomeForeground, locked) = fgAndLock
-                val onHomeScreen = motoForeground || anyHomeForeground
-                val isFoldableDevice = LauncherForegroundTracker.detectedFoldableHardware.value ||
-                    detectFoldableHardware(hostContext)
+                val (onHomeScreen, motoForeground, lockAndFold) = fgAndLock
+                val (locked, detectedFoldable) = lockAndFold
+                val isFoldableDevice = detectedFoldable || detectFoldableHardware(hostContext)
                 val visible = TaskbarRecentsResolver.shouldShowTaskbarOverlay(
                     enabled = settings.taskbarEnabled,
                     isLauncherForeground = onHomeScreen,
@@ -452,19 +495,33 @@ class TaskbarOverlayHost(
                 } else {
                     pendingHideJob?.cancel()
                     pendingHideJob = null
-                    // Final synchronous lock check before attaching so the bar never flashes on Keyguard
+                    // Final synchronous lock & live-display checks before attaching so the bar
+                    // never flashes on Keyguard or leaks onto the outer cover screen on fold!
                     if (TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)) {
                         isLockedFlow.value = true
                         applyHiddenState(settings)
                         return@collect
                     }
+                    val liveDisplay = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext)
+                    if (liveDisplay != null) {
+                        if (liveDisplay.isLargeUnfoldedScreen) {
+                            LauncherForegroundTracker.reportFoldableHardware(true)
+                        }
+                        if (displayInfoFlow.value != liveDisplay) {
+                            displayInfoFlow.value = liveDisplay
+                        }
+                        if (isBlockedOnOuterScreen(liveDisplay, settings)) {
+                            applyHiddenState(settings)
+                            return@collect
+                        }
+                    }
+                    val effectiveLarge = liveDisplay?.isLargeUnfoldedScreen ?: isLargeUnfoldedScreen
                     isBarVisibleFlow.value = true
-                    refreshDisplayMetrics()
                     refreshNavigationMode()
                     if (!wasVisible || modeChanged) {
                         isExpandedFlow.value = settings.taskbarDisplayMode == TaskbarDisplayMode.ALWAYS_VISIBLE
                     }
-                    val dockInButtonBar = isButtonNav && isLargeUnfoldedScreen
+                    val dockInButtonBar = isButtonNav && effectiveLarge
                     if (barComposeView != null && lastBarDockedInButtonBar != null && lastBarDockedInButtonBar != dockInButtonBar) {
                         detachBarWindow()
                     }
@@ -499,6 +556,7 @@ class TaskbarOverlayHost(
                     delay(5_000L)
                     tick++
                     refreshLockState()
+                    refreshDisplayMetrics()
                     if (!isBarVisibleFlow.value) break
                     if (isExpandedFlow.value || isDrawerOpenFlow.value) {
                         val recentsEveryTicks = if (TaskbarAccessibilityService.isRunning) 3 else 1
@@ -591,6 +649,12 @@ class TaskbarOverlayHost(
     private fun attachBarWindow(dockInButtonBar: Boolean) {
         if (TaskbarRecentsResolver.isDeviceLockedOrScreenOff(hostContext)) {
             isLockedFlow.value = true
+            return
+        }
+        val liveDisplay = TaskbarRecentsResolver.getLiveDisplayInfo(hostContext)
+        if (liveDisplay != null && isBlockedOnOuterScreen(liveDisplay)) {
+            displayInfoFlow.value = liveDisplay
+            applyHiddenState(settingsFlow.value)
             return
         }
         if (barComposeView != null) {

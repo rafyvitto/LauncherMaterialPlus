@@ -109,9 +109,10 @@ class TaskbarAccessibilityService : AccessibilityService() {
         val pkg = event.packageName?.toString().orEmpty()
         val cls = event.className?.toString().orEmpty()
 
-        // Always re-evaluate Keyguard / AOD / display state BEFORE filtering system packages so
-        // Samsung One UI Lock Screen & AOD windows immediately hide TYPE_ACCESSIBILITY_OVERLAY!
+        // Always re-evaluate Keyguard / AOD / display posture BEFORE filtering system packages so
+        // Samsung One UI Lock Screen, AOD, and fold-to-cover transitions immediately hide the bar!
         overlayHost?.refreshLockState()
+        overlayHost?.refreshDisplayMetrics()
         if (pkg == "com.samsung.android.app.aodservice" ||
             (pkg == "com.android.systemui" && KEYGUARD_CLASS_KEYWORDS.any { cls.contains(it, ignoreCase = true) })
         ) {
@@ -152,6 +153,7 @@ class TaskbarAccessibilityService : AccessibilityService() {
         super.onConfigurationChanged(newConfig)
         overlayHost?.refreshLockState()
         overlayHost?.refreshDisplayMetrics()
+        overlayHost?.scheduleDisplaySettleCheck()
         overlayHost?.refreshNavigationMode()
     }
 

@@ -20,8 +20,26 @@ android {
         applicationId = "com.rafyvitto.MotoFoldcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 34
-        versionName = "1.7.4"
+        versionCode = 35
+        versionName = "1.7.5"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "true")
+            buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "true")
+            buildConfigField("boolean", "ALLOW_STORAGE_WALLPAPER_READ", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            targetSdk = 36
+            buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "false")
+            buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "false")
+            buildConfigField("boolean", "ALLOW_STORAGE_WALLPAPER_READ", "false")
+        }
     }
 
     signingConfigs {
@@ -53,6 +71,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
