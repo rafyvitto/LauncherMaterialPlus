@@ -15,6 +15,10 @@
 
 A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style customization, hardware-accelerated **Liquid Glass** (AGSL refraction & tilt-reactive specular rims) and **Material 3 Frosted** (Haze 2 real-time blur & wallpaper blur), **Material 3 Expressive**, **Material You Lite**, and **first-class foldable support** powered by Jetpack WindowManager (`androidx.window`).
 
+<p align="center">
+  <img src="docs/feature-showcase.gif" width="880" alt="LauncherMaterialPlus Feature Showcase" />
+</p>
+
 ---
 
 ## Download
