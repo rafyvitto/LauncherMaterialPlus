@@ -1,6 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Blue-to-green gradient matching the edges of the LauncherMaterialPlus icon artwork, so the thin
-     ring around the artwork blends in under any launcher mask shape. -->
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 Expressive deep aubergine-indigo surface with rotated 10-lobe scalloped Cookie medallion -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
@@ -10,13 +9,29 @@
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="51"
+                android:gradientRadius="56"
+                android:startColor="#FF2A2146"
+                android:endColor="#FF211A36" />
+        </aapt:attr>
+    </path>
+
+    <!-- Soft scalloped M3E tonal medallion -->
+    <path
+        android:strokeColor="#594A3E73"
+        android:strokeWidth="0.45"
+        android:pathData="M 80.39,59.61 L 79.94,60.74 L 79.14,61.76 L 78.1,62.63 L 76.95,63.41 L 75.86,64.13 L 74.94,64.87 L 74.28,65.71 L 73.88,66.7 L 73.7,67.87 L 73.62,69.17 L 73.53,70.55 L 73.29,71.9 L 72.81,73.1 L 72.06,74.05 L 71.03,74.71 L 69.78,75.05 L 68.42,75.15 L 67.04,75.1 L 65.73,75.04 L 64.55,75.1 L 63.52,75.39 L 62.62,75.96 L 61.79,76.8 L 60.96,77.81 L 60.07,78.87 L 59.08,79.82 L 58,80.51 L 56.82,80.84 L 55.6,80.76 L 54.39,80.31 L 53.23,79.59 L 52.15,78.73 L 51.12,77.92 L 50.13,77.27 L 49.13,76.91 L 48.06,76.83 L 46.9,77.02 L 45.63,77.35 L 44.29,77.68 L 42.94,77.87 L 41.65,77.79 L 40.51,77.37 L 39.57,76.59 L 38.85,75.52 L 38.34,74.25 L 37.96,72.92 L 37.62,71.66 L 37.19,70.56 L 36.6,69.67 L 35.78,68.98 L 34.73,68.45 L 33.51,67.97 L 32.23,67.46 L 31.02,66.81 L 30.03,65.99 L 29.35,64.97 L 29.05,63.79 L 29.1,62.5 L 29.43,61.18 L 29.9,59.88 L 30.37,58.66 L 30.67,57.52 L 30.71,56.45 L 30.45,55.41 L 29.91,54.36 L 29.21,53.26 L 28.47,52.09 L 27.88,50.86 L 27.56,49.61 L 27.61,48.39 L 28.06,47.26 L 28.86,46.24 L 29.9,45.37 L 31.05,44.59 L 32.14,43.87 L 33.06,43.13 L 33.72,42.29 L 34.12,41.3 L 34.3,40.13 L 34.38,38.83 L 34.47,37.45 L 34.71,36.1 L 35.19,34.9 L 35.94,33.95 L 36.97,33.29 L 38.22,32.95 L 39.58,32.85 L 40.96,32.9 L 42.27,32.96 L 43.45,32.9 L 44.48,32.61 L 45.38,32.04 L 46.21,31.2 L 47.04,30.19 L 47.93,29.13 L 48.92,28.18 L 50,27.49 L 51.18,27.16 L 52.4,27.24 L 53.61,27.69 L 54.77,28.41 L 55.85,29.27 L 56.88,30.08 L 57.87,30.73 L 58.87,31.09 L 59.94,31.17 L 61.1,30.98 L 62.37,30.65 L 63.71,30.32 L 65.06,30.13 L 66.35,30.21 L 67.49,30.63 L 68.43,31.41 L 69.15,32.48 L 69.66,33.75 L 70.04,35.08 L 70.38,36.34 L 70.81,37.44 L 71.4,38.33 L 72.22,39.02 L 73.27,39.55 L 74.49,40.03 L 75.77,40.54 L 76.98,41.19 L 77.97,42.01 L 78.65,43.03 L 78.95,44.21 L 78.9,45.5 L 78.57,46.82 L 78.1,48.12 L 77.63,49.34 L 77.33,50.48 L 77.29,51.55 L 77.55,52.59 L 78.09,53.64 L 78.79,54.74 L 79.53,55.91 L 80.12,57.14 L 80.44,58.39 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
                 android:type="linear"
-                android:startX="0"
-                android:startY="0"
-                android:endX="108"
-                android:endY="108"
-                android:startColor="#FF44537A"
-                android:endColor="#FF266A57" />
+                android:startX="30"
+                android:startY="28"
+                android:endX="78"
+                android:endY="80"
+                android:startColor="#FF3C3161"
+                android:endColor="#FF31274E" />
         </aapt:attr>
     </path>
 </vector>
