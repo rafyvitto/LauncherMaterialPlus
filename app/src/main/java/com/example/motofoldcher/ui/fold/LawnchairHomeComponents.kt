@@ -3088,13 +3088,20 @@ fun ExpressivePageDot(
         label = "M3EPageDotColor",
     )
 
+    val isAurora = LocalThemeSpec.current.aurora
     Box(
         modifier = modifier
             .padding(horizontal = 3.dp)
             .height(dotHeightDp)
             .width(widthDp)
             .clip(CircleShape)
-            .background(color),
+            .then(
+                if (isAurora && selected) {
+                    Modifier.background(com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette.accentTrackBrush())
+                } else {
+                    Modifier.background(color)
+                },
+            ),
     )
 }
 

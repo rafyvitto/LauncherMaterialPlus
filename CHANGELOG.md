@@ -2,6 +2,19 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.8] - 2026-12-27
+
+### Added
+- **Aurora Expressive Design System (`FoldPreferences.kt`, `ExpressiveTheme.kt`, `M3ExpressiveComponents.kt`, `LawnchairSettingsScreen.kt`, `WelcomeOnboardingScreen.kt`, `LauncherBackupManager.kt`)**:
+  - Added **Aurora Expressive** as a 5th signature design system in **Theme & Icon Pack → Launcher design system** and Welcome Onboarding, built directly around the new app icon's palette: velvet aubergine surfaces (`#181326` / `#211A36` / `#352B56`) with matching lavender-mist light mode, luminous **orchid → iris → cyan** gradient rims across the Dock, Search Bar, Folders, Widgets, Context Popups, App Drawer, Taskbar, and Backup/Settings controls, plus orchid→cyan gradient active tracks on `ExpressiveSlider`, `ExpressiveSwitch`, and active page dots.
+  - Added `M3ExpressivePolygons.Cookie10Sided` 10-lobe scalloped medallions for Settings category badges and the App Drawer scroll bubble when Aurora Expressive is active.
+  - Added an **Aurora rim glow** slider (`0%–120%`) under **Aurora Expressive options** with full `.lawnchair` backup/restore serialization.
+- **New Material 3 Expressive App Icon (`ic_launcher_background.xml`, `ic_launcher_monochrome.xml`, `mipmap-*/ic_launcher*.png`, `docs/app-icon-m3e.png`)**:
+  - Replaced the legacy icon with a clean text-free M3 Expressive icon featuring a deep aubergine-indigo background, a rotated 10-lobe scalloped Cookie medallion, a luminous pink-to-cyan gradient house foreground with adaptive parallax, and a two-tone Android 13+ Material You monochrome themed icon.
+
+### Tests
+- Added `auroraExpressiveDesignSystem_roundTripsThemeTokensAndBackup` in `FoldableLogicTest.kt` (**165 unit tests passing** on both `github` and `play` flavors).
+
 ## [v1.7.7] - 2026-12-26
 
 ### Improved

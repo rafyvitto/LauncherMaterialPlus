@@ -16,7 +16,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.rafyvitto.MotoFoldcher.BuildConfig
+import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalAuroraGlow
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.WallpaperFrostCache
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -524,6 +528,9 @@ fun BackupRestoreContent(
                     createSelection.includeWallpaper
 
                 val saveEnabled = anythingSelected && !isWorking
+                val isAurora = LocalThemeSpec.current.aurora
+                val auroraGlow = LocalAuroraGlow.current
+                val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 Button(
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -534,10 +541,10 @@ fun BackupRestoreContent(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ),
-                    border = if (saveEnabled) {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-                    } else {
-                        null
+                    border = when {
+                        !saveEnabled -> null
+                        isAurora -> AuroraPalette.rimBorder(glow = auroraGlow, dark = isDark, width = 1.3.dp)
+                        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -692,6 +699,9 @@ fun BackupRestoreContent(
                                 ) {
                                     Text("Cancel")
                                 }
+                                val isAurora = LocalThemeSpec.current.aurora
+                                val auroraGlow = LocalAuroraGlow.current
+                                val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                                 val restoreEnabled = !isWorking && (
                                     restoreSelection.includeSettings ||
                                         restoreSelection.includeLayoutAndIcons ||
@@ -754,10 +764,10 @@ fun BackupRestoreContent(
                                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ),
-                                    border = if (restoreEnabled) {
-                                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-                                    } else {
-                                        null
+                                    border = when {
+                                        !restoreEnabled -> null
+                                        isAurora -> AuroraPalette.rimBorder(glow = auroraGlow, dark = isDark, width = 1.3.dp)
+                                        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) {

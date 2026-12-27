@@ -291,6 +291,17 @@ object M3ExpressivePolygons {
         )
     }
 
+    /** 10-lobe scalloped medallion matching LauncherMaterialPlus's Aurora Expressive app icon. */
+    val Cookie10Sided: Shape by lazy {
+        RoundedPolygonShape(
+            RoundedPolygon.star(
+                numVerticesPerRadius = 10,
+                innerRadius = 0.86f,
+                rounding = CornerRounding(radius = 0.26f),
+            ).normalized(),
+        )
+    }
+
     val Cookie12Sided: Shape by lazy {
         RoundedPolygonShape(
             RoundedPolygon.star(

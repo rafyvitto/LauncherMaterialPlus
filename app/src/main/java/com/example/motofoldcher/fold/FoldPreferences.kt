@@ -20,12 +20,17 @@ import kotlinx.coroutines.flow.map
 
 val Context.launcherDataStore by preferencesDataStore(name = "lawnchair_fold_prefs")
 
-/** Visual design theme from expressive-launcher. */
+/** Visual design theme from expressive-launcher & LauncherMaterialPlus Aurora Expressive. */
 enum class LauncherStyle(
     val key: String,
     val label: String,
     val tagline: String,
 ) {
+    AURORA_EXPRESSIVE(
+        key = "aurora_expressive",
+        label = "Aurora Expressive",
+        tagline = "Velvet aubergine surfaces, scalloped M3E badges, and luminous orchid-to-cyan rims",
+    ),
     LIQUID_GLASS(
         key = "liquid_glass",
         label = "Liquid Glass",
@@ -730,6 +735,7 @@ object PrefKeys {
     val LIQUID_REFRACTION_STRENGTH = floatPreferencesKey("exp_liquid_refraction")
     val FROSTED_REDUCE_TRANSPARENCY = booleanPreferencesKey("exp_frosted_reduce_transparency")
     val GLASS_SETTINGS_SCREEN = booleanPreferencesKey("exp_glass_settings_screen")
+    val AURORA_RIM_GLOW = floatPreferencesKey("exp_aurora_rim_glow")
     val DRAWER_REMEMBER_SCROLL = booleanPreferencesKey("lc_drawer_remember_scroll")
     val DRAWER_SCROLL_BAR = booleanPreferencesKey("lc_drawer_scroll_bar")
     val DRAWER_ICON_SCALE = floatPreferencesKey("lc_drawer_icon_scale")
@@ -1051,6 +1057,8 @@ data class LauncherSettings(
     val frostedReduceTransparency: Boolean = false,
     /** Liquid Glass / Material 3 Frosted look for the launcher settings screen itself. */
     val glassSettingsScreen: Boolean = true,
+    /** Luminous orchid-to-cyan gradient rim intensity for the Aurora Expressive design system (0f..1.2f). */
+    val auroraRimGlow: Float = 0.72f,
     /** App drawer reopens where it was last scrolled instead of at the top. */
     val drawerRememberScroll: Boolean = false,
     /** Thin draggable scroll bar on the scrolling app drawer. */
@@ -1242,20 +1250,22 @@ data class LauncherSettings(
         val nextSearchLook = when (newStyle) {
             LauncherStyle.LIQUID_GLASS -> SearchBarLook.LIQUID_GLASS
             LauncherStyle.FROSTED_GLASS -> SearchBarLook.FROSTED_GLASS
-            LauncherStyle.EXPRESSIVE, LauncherStyle.LITE -> SearchBarLook.MATERIAL_YOU
+            LauncherStyle.AURORA_EXPRESSIVE, LauncherStyle.EXPRESSIVE, LauncherStyle.LITE -> SearchBarLook.MATERIAL_YOU
         }
         val nextSearchCorner = when (newStyle) {
             LauncherStyle.LIQUID_GLASS -> SearchBarCornerStyle.GLASS
-            LauncherStyle.FROSTED_GLASS, LauncherStyle.EXPRESSIVE -> SearchBarCornerStyle.PILL
+            LauncherStyle.AURORA_EXPRESSIVE, LauncherStyle.FROSTED_GLASS, LauncherStyle.EXPRESSIVE -> SearchBarCornerStyle.PILL
             LauncherStyle.LITE -> SearchBarCornerStyle.ROUNDED
         }
         val nextDockAlpha = when (newStyle) {
+            LauncherStyle.AURORA_EXPRESSIVE -> 0.88f
             LauncherStyle.LIQUID_GLASS -> 0.36f
             LauncherStyle.FROSTED_GLASS -> 0.54f
             LauncherStyle.EXPRESSIVE -> 0.94f
             LauncherStyle.LITE -> 0.98f
         }
         val nextDrawerAlpha = when (newStyle) {
+            LauncherStyle.AURORA_EXPRESSIVE -> 0.94f
             LauncherStyle.LIQUID_GLASS -> 0.42f
             LauncherStyle.FROSTED_GLASS -> 0.52f
             LauncherStyle.EXPRESSIVE -> 0.94f
@@ -1530,6 +1540,7 @@ private fun parseLauncherSettings(
             liquidRefractionStrength = (prefs[PrefKeys.LIQUID_REFRACTION_STRENGTH] ?: 0.72f).coerceIn(0f, 1f),
             frostedReduceTransparency = prefs[PrefKeys.FROSTED_REDUCE_TRANSPARENCY] ?: false,
         glassSettingsScreen = prefs[PrefKeys.GLASS_SETTINGS_SCREEN] ?: true,
+        auroraRimGlow = (prefs[PrefKeys.AURORA_RIM_GLOW] ?: 0.72f).coerceIn(0f, 1.2f),
         drawerRememberScroll = prefs[PrefKeys.DRAWER_REMEMBER_SCROLL] ?: false,
         drawerShowScrollBar = prefs[PrefKeys.DRAWER_SCROLL_BAR] ?: false,
         drawerIconScale = (prefs[PrefKeys.DRAWER_ICON_SCALE] ?: 1f).coerceIn(0.8f, 1.3f),
@@ -1682,6 +1693,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.LIQUID_REFRACTION_STRENGTH] = updated.liquidRefractionStrength
         prefs[PrefKeys.FROSTED_REDUCE_TRANSPARENCY] = updated.frostedReduceTransparency
         prefs[PrefKeys.GLASS_SETTINGS_SCREEN] = updated.glassSettingsScreen
+        prefs[PrefKeys.AURORA_RIM_GLOW] = updated.auroraRimGlow
         prefs[PrefKeys.DRAWER_REMEMBER_SCROLL] = updated.drawerRememberScroll
         prefs[PrefKeys.DRAWER_SCROLL_BAR] = updated.drawerShowScrollBar
         prefs[PrefKeys.DRAWER_ICON_SCALE] = updated.drawerIconScale

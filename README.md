@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/rafyvitto/LauncherMaterialPlus/releases/latest"><img src="https://img.shields.io/github/v/release/rafyvitto/LauncherMaterialPlus?label=release&color=007ec6" alt="Latest release" /></a>
-  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-164%20passing-brightgreen" alt="Unit tests: 164 passing" /></a>
+  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-165%20passing-brightgreen" alt="Unit tests: 165 passing" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rafyvitto/LauncherMaterialPlus?color=007ec6" alt="License: GPL-3.0" /></a>
   <a href="https://github.com/rafyvitto/LauncherMaterialPlus/stargazers"><img src="https://img.shields.io/github/stars/rafyvitto/LauncherMaterialPlus?style=social" alt="GitHub stars" /></a>
 </p>
@@ -23,7 +23,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.7.7`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.7.apk`](releases/LauncherMaterialPlus-v1.7.7.apk).
+- **Latest Release (`v1.7.8`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.8.apk`](releases/LauncherMaterialPlus-v1.7.8.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -32,7 +32,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 - **Built 100% in Jetpack Compose** with O(1) asynchronous LRU icon caching (`AppIconCache`), live newly-installed app updates via `LauncherApps.Callback`, DataStore preferences (`launcherDataStore`), and 60–120 FPS Draw-phase animations.
 - **First-Class Foldable & Adaptive Support**: dual-pane book spreads, synchronized unfold animations, and split-screen App Pairs for book-style foldables (Galaxy Z Fold, Pixel Fold, etc.), tall single-pane conformance for clamshell foldables (Galaxy Z Flip 5+), and automatic hiding of foldable-only menus on standard non-foldable phones.
-- **Four Unified Design Systems & Full Material 3 `1.5.0` Expressive UI**: powered by `MaterialExpressiveTheme`, `MotionScheme.expressive()` canonical 6-spring Spatial/Effects physics, `RoundedPolygon` contrasting shapes (`Cookie9Sided`, `Clover4Leaf`, `SoftBurst`, `Sunny`, `Gem`), `ExpressiveSwitch`, `ExpressiveSlider`, `ExpressiveConnectedButtonGroup`, `ExpressiveFloatingToolbar`, segmented Settings cards & menus, and morphing `ContainedLoadingIndicator` — paired seamlessly with **Liquid Glass** (QWEA0 API 33+ AGSL SDF optical refraction & tilt-reactive specular rims), **Material 3 Frosted** (Haze 2 `hazeBlur` & Android 12+ wallpaper blur), **Material 3 Expressive**, and **Material You Lite**.
+- **Five Unified Design Systems & Full Material 3 `1.5.0` Expressive UI**: powered by `MaterialExpressiveTheme`, `MotionScheme.expressive()` canonical 6-spring Spatial/Effects physics, `RoundedPolygon` contrasting shapes (`Cookie9Sided`, `Cookie10Sided`, `Clover4Leaf`, `SoftBurst`, `Sunny`, `Gem`), `ExpressiveSwitch`, `ExpressiveSlider`, `ExpressiveConnectedButtonGroup`, `ExpressiveFloatingToolbar`, segmented Settings cards & menus, and morphing `ContainedLoadingIndicator` — paired seamlessly with **Aurora Expressive** (signature velvet aubergine surfaces, scalloped medallions, and orchid-to-cyan gradient rims matching the new icon), **Liquid Glass** (QWEA0 API 33+ AGSL SDF optical refraction & tilt-reactive specular rims), **Material 3 Frosted** (Haze 2 `hazeBlur` & Android 12+ wallpaper blur), **Material 3 Expressive**, and **Material You Lite**.
 - **Interactive Grid-Snapped Home & Lawnchair 16-dev Experience**: GPU spring-loaded drag zoom-out with adjacent page peeks, dual **`× Remove`** / **`⚙ Widget settings`** top drop pills, 3-tier app long-press menus with real Android App Shortcuts + app-filtered Widgets + Open in Store, collision-aware non-crushing widget resizing with crisp white circular handles, anchored in-place 3×3 folder morphing with bottom title & pill page dots, and customizable swipe/folder/popup/app opening animations.
 - **Free-Placement Home Grid & Folder Drag-and-Drop**: icons and folders stay in the exact cell you drop them in (empty gaps kept, rows added on top of bottom-aligned pages), apps drag in and out of folders with live in-folder reordering and folder page flipping, and folders morph straight out of their icon when opened.
 - **Expressive Micro-Motion Everywhere**: four distinct Home ↔ App Drawer transitions (**Supernova Depth & Blur**, **M3 Expressive Spring**, **OneUI Depth Slide**, **Classic Vertical Slide**) for both the Home and the floating taskbar drawers, edge-to-edge page swipes, and subtle Material 3 Expressive hint animations on settings and long-press menu icons.

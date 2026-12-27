@@ -1114,7 +1114,7 @@ fun LawnchairAppDrawer(
 
                         activeLetter?.let { letter ->
                             Surface(
-                                shape = M3ExpressivePolygons.Cookie9Sided,
+                                shape = if (spec.aurora) M3ExpressivePolygons.Cookie10Sided else M3ExpressivePolygons.Cookie9Sided,
                                 color = if (spec.accentChrome) accent.thumb else MaterialTheme.colorScheme.primaryContainer,
                                 tonalElevation = 6.dp,
                                 shadowElevation = 6.dp,

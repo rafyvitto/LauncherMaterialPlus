@@ -385,7 +385,14 @@ class MainActivity : ComponentActivity() {
                 DarkThemeOption.LIGHT -> false
             }
 
-            val colorScheme = remember(context, settings.accentColor, settings.colorStyle, settings.useDynamicColors, useDark) {
+            val colorScheme = remember(
+                context,
+                settings.launcherStyle,
+                settings.accentColor,
+                settings.colorStyle,
+                settings.useDynamicColors,
+                useDark,
+            ) {
                 buildLauncherColorScheme(
                     context = context,
                     settings = settings,

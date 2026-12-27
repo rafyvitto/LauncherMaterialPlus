@@ -66,6 +66,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -154,16 +155,19 @@ fun ExpressiveButton(
 
     val cs = MaterialTheme.colorScheme
     val settingsGlass = LocalSettingsGlass.current
-    val useGlassContainer = variant == ExpressiveButtonVariant.FILLED && settingsGlass.active
+    val themeSpec = LocalThemeSpec.current
+    val auroraGlow = LocalAuroraGlow.current
+    val isDark = cs.surface.luminance() < 0.5f
+    val useTonalContainer = variant == ExpressiveButtonVariant.FILLED && (settingsGlass.active || themeSpec.aurora)
     val targetBg = when (variant) {
-        ExpressiveButtonVariant.FILLED -> if (useGlassContainer) cs.primaryContainer else cs.primary
+        ExpressiveButtonVariant.FILLED -> if (useTonalContainer) cs.primaryContainer else cs.primary
         ExpressiveButtonVariant.TONAL -> cs.secondaryContainer
         ExpressiveButtonVariant.OUTLINED -> Color.Transparent
         ExpressiveButtonVariant.ELEVATED -> cs.surfaceContainerLow
         ExpressiveButtonVariant.DESTRUCTIVE -> cs.errorContainer
     }
     val targetFg = when (variant) {
-        ExpressiveButtonVariant.FILLED -> if (useGlassContainer) cs.onPrimaryContainer else cs.onPrimary
+        ExpressiveButtonVariant.FILLED -> if (useTonalContainer) cs.onPrimaryContainer else cs.onPrimary
         ExpressiveButtonVariant.TONAL -> cs.onSecondaryContainer
         ExpressiveButtonVariant.OUTLINED -> cs.primary
         ExpressiveButtonVariant.ELEVATED -> cs.primary
@@ -189,7 +193,9 @@ fun ExpressiveButton(
         border = when {
             variant == ExpressiveButtonVariant.OUTLINED ->
                 BorderStroke(1.dp, if (enabled) cs.outline else cs.onSurface.copy(alpha = 0.12f))
-            useGlassContainer && enabled ->
+            themeSpec.aurora && variant == ExpressiveButtonVariant.FILLED && enabled ->
+                AuroraPalette.rimBorder(glow = auroraGlow, dark = isDark, width = 1.25.dp)
+            useTonalContainer && enabled ->
                 BorderStroke(1.dp, cs.primary.copy(alpha = 0.65f))
             else -> null
         },
@@ -331,6 +337,10 @@ fun <T> ExpressiveConnectedButtonGroup(
                 bottomEnd = endCorner,
             )
 
+            val isAurora = LocalThemeSpec.current.aurora
+            val auroraGlow = LocalAuroraGlow.current
+            val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
             Box(
                 modifier = Modifier
                     .weight(animatedWeight.coerceAtLeast(0.5f))
@@ -340,11 +350,19 @@ fun <T> ExpressiveConnectedButtonGroup(
                     .background(bg)
                     .then(
                         if (checked) {
-                            Modifier.border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                                shape = shape,
-                            )
+                            if (isAurora && auroraGlow > 0.02f) {
+                                Modifier.border(
+                                    width = 1.3.dp,
+                                    brush = AuroraPalette.rimBrush(glow = auroraGlow, dark = isDark),
+                                    shape = shape,
+                                )
+                            } else {
+                                Modifier.border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                    shape = shape,
+                                )
+                            }
                         } else {
                             Modifier
                         },
@@ -451,10 +469,13 @@ fun ExpressiveSwitch(
         animationSpec = colorSpec,
         label = "ExpressiveSwitchBorder",
     )
+    val isAurora = LocalThemeSpec.current.aurora
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val thumbColor by animateColorAsState(
         targetValue = when {
             !enabled && checked -> cs.surface
             !enabled -> cs.onSurface.copy(alpha = 0.38f)
+            isAurora && checked -> Color(0xFF1B142E)
             checked -> cs.onPrimary
             else -> cs.outline
         },
@@ -462,7 +483,11 @@ fun ExpressiveSwitch(
         label = "ExpressiveSwitchThumb",
     )
     val iconColor by animateColorAsState(
-        targetValue = if (checked) cs.primary else cs.surfaceContainerHighest,
+        targetValue = when {
+            isAurora && checked -> AuroraPalette.CyanSoft
+            checked -> cs.primary
+            else -> cs.surfaceContainerHighest
+        },
         animationSpec = colorSpec,
         label = "ExpressiveSwitchIcon",
     )
@@ -495,9 +520,19 @@ fun ExpressiveSwitch(
     ) {
         Surface(
             shape = CircleShape,
-            color = trackColor,
+            color = if (isAurora && checked && enabled) Color.Transparent else trackColor,
             border = if (checked) null else BorderStroke(2.dp, borderColor),
-            modifier = Modifier.size(width = trackWidth, height = trackHeight),
+            modifier = Modifier
+                .size(width = trackWidth, height = trackHeight)
+                .then(
+                    if (isAurora && checked && enabled) {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(AuroraPalette.accentTrackBrush(isRtl = isRtl))
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -619,6 +654,11 @@ fun ExpressiveSlider(
     val stopDotColor = activeColor.copy(alpha = 0.65f)
     val activeTickColor = cs.onPrimary.copy(alpha = 0.45f)
 
+    val isAuroraSlider = LocalThemeSpec.current.aurora && enabled
+    val auroraSliderBrush = remember(isRtl) { AuroraPalette.accentTrackBrush(isRtl = isRtl) }
+    val sliderHandleColor = if (isAuroraSlider && cs.surface.luminance() < 0.5f) Color(0xFFF6F0FF) else activeColor
+    val sliderStopColor = if (isAuroraSlider) AuroraPalette.CyanSoft else stopDotColor
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -700,12 +740,21 @@ fun ExpressiveSlider(
             val inactiveSegmentW = if (isRtl) leftSegmentW else rightSegmentW
 
             if (activeSegmentW > 2f) {
-                drawRoundRect(
-                    color = activeColor,
-                    topLeft = Offset(activeSegmentStart, trackY),
-                    size = Size(activeSegmentW, trackH),
-                    cornerRadius = outerCorner,
-                )
+                if (isAuroraSlider) {
+                    drawRoundRect(
+                        brush = auroraSliderBrush,
+                        topLeft = Offset(activeSegmentStart, trackY),
+                        size = Size(activeSegmentW, trackH),
+                        cornerRadius = outerCorner,
+                    )
+                } else {
+                    drawRoundRect(
+                        color = activeColor,
+                        topLeft = Offset(activeSegmentStart, trackY),
+                        size = Size(activeSegmentW, trackH),
+                        cornerRadius = outerCorner,
+                    )
+                }
             }
             if (inactiveSegmentW > 2f) {
                 drawRoundRect(
@@ -727,7 +776,7 @@ fun ExpressiveSlider(
                     if (kotlin.math.abs(tx - handleCenterX) > handleW / 2f + gapPx + dotRadius) {
                         val isActiveTick = if (isRtl) tx > handleCenterX else tx < handleCenterX
                         drawCircle(
-                            color = if (isActiveTick) activeTickColor else stopDotColor,
+                            color = if (isActiveTick) activeTickColor else sliderStopColor,
                             radius = dotRadius,
                             center = Offset(tx, size.height / 2f),
                         )
@@ -736,7 +785,7 @@ fun ExpressiveSlider(
             } else if (inactiveSegmentW > trackH * 0.6f) {
                 val stopDotX = if (isRtl) trackH / 2f else size.width - trackH / 2f
                 drawCircle(
-                    color = stopDotColor,
+                    color = sliderStopColor,
                     radius = dotRadius,
                     center = Offset(stopDotX, size.height / 2f),
                 )
@@ -744,7 +793,7 @@ fun ExpressiveSlider(
 
             // Crisp vertical M3E pill handle
             drawRoundRect(
-                color = activeColor,
+                color = sliderHandleColor,
                 topLeft = Offset(handleCenterX - handleW / 2f, (size.height - handleH) / 2f),
                 size = Size(handleW, handleH),
                 cornerRadius = CornerRadius(handleW / 2f, handleW / 2f),
@@ -812,11 +861,18 @@ fun ExpressiveSegmentedRow(
 
     // Glass launcher settings: cheap edge + sheen on the translucent row (no per-row blur).
     val settingsGlass = LocalSettingsGlass.current
+    val isAurora = LocalThemeSpec.current.aurora
+    val auroraGlow = LocalAuroraGlow.current
+    val isDark = cs.surface.luminance() < 0.5f
     Surface(
         shape = shape,
         color = bg,
         contentColor = fg,
-        border = if (selected) null else settingsGlassBorder(settingsGlass),
+        border = when {
+            selected && isAurora -> AuroraPalette.rimBorder(glow = auroraGlow, dark = isDark, width = 1.25.dp)
+            selected -> null
+            else -> settingsGlassBorder(settingsGlass)
+        },
         modifier = modifier
             .fillMaxWidth()
             .then(if (isSelectable) Modifier.semantics { this.selected = selected } else Modifier)

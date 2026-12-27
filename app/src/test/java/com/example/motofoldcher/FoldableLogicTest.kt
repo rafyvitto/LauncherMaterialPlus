@@ -1802,4 +1802,29 @@ class FoldableLogicTest {
         assertTrue(foldableFeatures.all { it.highlights.isNotEmpty() && it.title.isNotBlank() })
         assertTrue(phoneFeatures.all { it.highlights.isNotEmpty() && it.title.isNotBlank() })
     }
+
+    @Test
+    fun auroraExpressiveDesignSystem_roundTripsThemeTokensAndBackup() {
+        assertEquals(LauncherStyle.AURORA_EXPRESSIVE, LauncherStyle.fromKey("aurora_expressive"))
+
+        val auroraSpec = com.rafyvitto.MotoFoldcher.ui.theme.LauncherThemes.of(LauncherStyle.AURORA_EXPRESSIVE)
+        assertTrue(auroraSpec.aurora)
+        assertFalse(auroraSpec.glass)
+        assertFalse(auroraSpec.frosted)
+        assertTrue(auroraSpec.accentChrome)
+
+        val settings = LauncherSettings()
+            .withLauncherStyle(LauncherStyle.AURORA_EXPRESSIVE)
+            .copy(auroraRimGlow = 0.92f)
+        assertEquals(LauncherStyle.AURORA_EXPRESSIVE, settings.launcherStyle)
+        assertEquals(SearchBarLook.MATERIAL_YOU, settings.searchBarLook)
+        assertEquals(SearchBarCornerStyle.PILL, settings.searchBarCornerStyle)
+        assertEquals(0.88f, settings.dockBackgroundAlpha, 0.001f)
+        assertEquals(0.94f, settings.drawerBackgroundAlpha, 0.001f)
+
+        val json = LauncherBackupManager.encodeSettingsJson(settings)
+        val restored = LauncherBackupManager.applySettingsJson(LauncherSettings(), json)
+        assertEquals(LauncherStyle.AURORA_EXPRESSIVE, restored.launcherStyle)
+        assertEquals(0.92f, restored.auroraRimGlow, 0.001f)
+    }
 }

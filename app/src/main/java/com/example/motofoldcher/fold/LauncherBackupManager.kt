@@ -207,6 +207,7 @@ object LauncherBackupManager {
         put("liquidRefractionStrength", settings.liquidRefractionStrength.toDouble())
         put("frostedReduceTransparency", settings.frostedReduceTransparency)
         put("glassSettingsScreen", settings.glassSettingsScreen)
+        put("auroraRimGlow", settings.auroraRimGlow.toDouble())
         put("drawerRememberScroll", settings.drawerRememberScroll)
         put("drawerShowScrollBar", settings.drawerShowScrollBar)
         put("drawerIconScale", settings.drawerIconScale.toDouble())
@@ -308,6 +309,7 @@ object LauncherBackupManager {
         liquidRefractionStrength = json.optDouble("liquidRefractionStrength", base.liquidRefractionStrength.toDouble()).toFloat().coerceIn(0f, 1f),
         frostedReduceTransparency = json.optBoolean("frostedReduceTransparency", base.frostedReduceTransparency),
         glassSettingsScreen = json.optBoolean("glassSettingsScreen", base.glassSettingsScreen),
+        auroraRimGlow = json.optDouble("auroraRimGlow", base.auroraRimGlow.toDouble()).toFloat().coerceIn(0f, 1.2f),
         drawerRememberScroll = json.optBoolean("drawerRememberScroll", base.drawerRememberScroll),
         drawerShowScrollBar = json.optBoolean("drawerShowScrollBar", base.drawerShowScrollBar),
         drawerIconScale = json.optDouble("drawerIconScale", base.drawerIconScale.toDouble()).toFloat().coerceIn(0.8f, 1.3f),

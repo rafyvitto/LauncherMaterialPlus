@@ -11,12 +11,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
 import com.rafyvitto.MotoFoldcher.ui.theme.IconGesture
 import com.rafyvitto.MotoFoldcher.ui.theme.iconGesture
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberReducedMotion
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalAuroraGlow
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeHazeState
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalSettingsGlass
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.SettingsGlass
 import com.rafyvitto.MotoFoldcher.ui.theme.SettingsGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.SettingsGlassMode
@@ -769,7 +772,11 @@ private fun SettingsDashboardList(
                 } else {
                     dest.title
                 }
-                val badgeShape = badgeShapes[dest.ordinal % badgeShapes.size]
+                val badgeShape = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+                    M3ExpressivePolygons.Cookie10Sided
+                } else {
+                    badgeShapes[dest.ordinal % badgeShapes.size]
+                }
                 ExpressiveSegmentedRow(
                     index = idx,
                     count = filtered.size,
@@ -1011,22 +1018,30 @@ private fun ThemeDesignSettingsContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
         Text("Launcher design system", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         LauncherStyle.entries.forEach { style ->
             val selected = settings.launcherStyle == style
             val styleIcon = when (style) {
+                LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
                 LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
                 LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
                 LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
                 LauncherStyle.LITE -> Icons.Default.Bolt
             }
+            val cardBorder = when {
+                selected && style == LauncherStyle.AURORA_EXPRESSIVE ->
+                    AuroraPalette.rimBorder(glow = settings.auroraRimGlow.coerceAtLeast(0.55f), dark = isDarkTheme, width = 1.5.dp)
+                selected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                else -> null
+            }
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (style == LauncherStyle.AURORA_EXPRESSIVE) 0.92f else 0.65f)
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerLow
                 },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                border = cardBorder,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onUpdate { it.withLauncherStyle(style) } },
@@ -1035,11 +1050,22 @@ private fun ThemeDesignSettingsContent(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = styleIcon,
-                        contentDescription = null,
-                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (style == LauncherStyle.AURORA_EXPRESSIVE) {
+                        ExpressiveHeroBadge(
+                            icon = styleIcon,
+                            shape = M3ExpressivePolygons.Cookie10Sided,
+                            size = 38.dp,
+                            iconSize = 20.dp,
+                            containerColor = if (selected) Color(0xFF211A36) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (selected) AuroraPalette.CyanSoft else MaterialTheme.colorScheme.primary,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = styleIcon,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(style.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -1053,7 +1079,27 @@ private fun ThemeDesignSettingsContent(
             }
         }
 
-        if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
+        if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+            HorizontalDivider()
+            Text("Aurora Expressive options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Aurora rim glow: ${(settings.auroraRimGlow * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.auroraRimGlow,
+                onValueChange = { v -> onUpdate { it.copy(auroraRimGlow = v) } },
+                valueRange = 0f..1.2f,
+            )
+            Text("Spring bounce intensity: ${(settings.expressiveBounce * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+            Slider(
+                value = settings.expressiveBounce,
+                onValueChange = { v -> onUpdate { it.copy(expressiveBounce = v) } },
+                valueRange = 0f..1f,
+            )
+            Text(
+                text = "Aurora Expressive uses your icon's signature aubergine, orchid, and cyan palette in both dark and light modes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
             SettingsCategoryCard(
                 title = "Liquid Glass options",
                 icon = Icons.Default.Palette,

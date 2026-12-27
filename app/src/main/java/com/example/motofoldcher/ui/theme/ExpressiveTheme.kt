@@ -58,14 +58,15 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Design tokens separating Liquid Glass, Material 3 Expressive, and Material You Lite
- * (ported from kotlalipopus/expressive-launcher's ThemeSpec & Specular system).
+ * Design tokens separating Aurora Expressive, Liquid Glass, Material 3 Frosted, Material 3 Expressive,
+ * and Material You Lite.
  */
 @Immutable
 data class ThemeSpec(
     val style: LauncherStyle,
     val glass: Boolean,
     val frosted: Boolean = false,
+    val aurora: Boolean = false,
     val outlineAlpha: Float,
     val sheenAlpha: Float,
     val morph: Boolean,
@@ -80,7 +81,116 @@ data class ThemeSpec(
     val isTranslucent: Boolean get() = glass || frosted
 }
 
+/**
+ * Signature color palette & gradient brushes derived directly from the LauncherMaterialPlus
+ * M3 Expressive app icon (velvet aubergine surfaces, scalloped Cookie medallions, and luminous
+ * orchid → periwinkle → cyan rims).
+ */
+object AuroraPalette {
+    val Orchid = Color(0xFFFF78FA)
+    val OrchidSoft = Color(0xFFD29AF7)
+    val Iris = Color(0xFF9BA8F8)
+    val Cyan = Color(0xFF2AE3FF)
+    val CyanSoft = Color(0xFF5ED0FC)
+
+    val DarkColorScheme = darkColorScheme(
+        primary = OrchidSoft,
+        onPrimary = Color(0xFF240D3A),
+        primaryContainer = Color(0xFF3C3161),
+        onPrimaryContainer = Color(0xFFF2ECFF),
+        secondary = Iris,
+        onSecondary = Color(0xFF151C48),
+        secondaryContainer = Color(0xFF2C3159),
+        onSecondaryContainer = Color(0xFFE2E7FF),
+        tertiary = CyanSoft,
+        onTertiary = Color(0xFF002A3A),
+        tertiaryContainer = Color(0xFF1B3B52),
+        onTertiaryContainer = Color(0xFFD6F3FF),
+        background = Color(0xFF141022),
+        onBackground = Color(0xFFF2ECFF),
+        surface = Color(0xFF181326),
+        onSurface = Color(0xFFF2ECFF),
+        surfaceVariant = Color(0xFF2B2347),
+        onSurfaceVariant = Color(0xFFC7BFE0),
+        surfaceContainerLowest = Color(0xFF120E1D),
+        surfaceContainerLow = Color(0xFF211A36),
+        surfaceContainer = Color(0xFF2A2146),
+        surfaceContainerHigh = Color(0xFF352B56),
+        surfaceContainerHighest = Color(0xFF42366A),
+        outline = Color(0xFF6B5E94),
+        outlineVariant = Color(0xFF433769),
+    )
+
+    val LightColorScheme = lightColorScheme(
+        primary = Color(0xFF6F3DB8),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFEAD9FF),
+        onPrimaryContainer = Color(0xFF250B4E),
+        secondary = Color(0xFF3E55B8),
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFDCE2FF),
+        onSecondaryContainer = Color(0xFF131E54),
+        tertiary = Color(0xFF006786),
+        onTertiary = Color.White,
+        tertiaryContainer = Color(0xFFCBEFFF),
+        onTertiaryContainer = Color(0xFF002330),
+        background = Color(0xFFF9F6FF),
+        onBackground = Color(0xFF1C172B),
+        surface = Color(0xFFF8F4FF),
+        onSurface = Color(0xFF1C172B),
+        surfaceVariant = Color(0xFFE5DCFA),
+        onSurfaceVariant = Color(0xFF4D4466),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFF1EAFF),
+        surfaceContainer = Color(0xFFEAE0FF),
+        surfaceContainerHigh = Color(0xFFE0D3FA),
+        surfaceContainerHighest = Color(0xFFD5C5F4),
+        outline = Color(0xFF7C709B),
+        outlineVariant = Color(0xFFC9BEE3),
+    )
+
+    fun rimBrush(glow: Float = 0.72f, dark: Boolean = true): androidx.compose.ui.graphics.Brush {
+        val g = glow.coerceIn(0f, 1.2f)
+        val peak = if (dark) (0.85f * g).coerceIn(0f, 1f) else (0.72f * g).coerceIn(0f, 0.92f)
+        val mid = if (dark) (0.58f * g).coerceIn(0f, 0.9f) else (0.52f * g).coerceIn(0f, 0.85f)
+        return androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                Orchid.copy(alpha = peak),
+                Iris.copy(alpha = mid),
+                Cyan.copy(alpha = peak),
+            ),
+        )
+    }
+
+    fun accentTrackBrush(isRtl: Boolean = false): androidx.compose.ui.graphics.Brush =
+        androidx.compose.ui.graphics.Brush.horizontalGradient(
+            colors = if (isRtl) listOf(Cyan, Iris, Orchid) else listOf(Orchid, Iris, Cyan),
+        )
+
+    fun rimBorder(glow: Float = 0.72f, dark: Boolean = true, width: Dp = 1.3.dp): BorderStroke? {
+        if (glow <= 0.02f) return null
+        return BorderStroke(width = width, brush = rimBrush(glow = glow, dark = dark))
+    }
+}
+
 object LauncherThemes {
+    val AuroraExpressive = ThemeSpec(
+        style = LauncherStyle.AURORA_EXPRESSIVE,
+        glass = false,
+        frosted = false,
+        aurora = true,
+        outlineAlpha = 0.78f,
+        sheenAlpha = 0.24f,
+        morph = true,
+        boldHeadlines = true,
+        uniformCorner = null,
+        shadows = true,
+        lite = false,
+        accentChrome = true,
+        dockRadius = 32.dp,
+        cardRadius = 26.dp,
+    )
+
     val LiquidGlass = ThemeSpec(
         style = LauncherStyle.LIQUID_GLASS,
         glass = true,
@@ -146,6 +256,7 @@ object LauncherThemes {
     )
 
     fun of(style: LauncherStyle): ThemeSpec = when (style) {
+        LauncherStyle.AURORA_EXPRESSIVE -> AuroraExpressive
         LauncherStyle.LIQUID_GLASS -> LiquidGlass
         LauncherStyle.FROSTED_GLASS -> FrostedGlass
         LauncherStyle.EXPRESSIVE -> Expressive
@@ -154,6 +265,7 @@ object LauncherThemes {
 }
 
 val LocalThemeSpec = compositionLocalOf { LauncherThemes.Expressive }
+val LocalAuroraGlow = compositionLocalOf { 0.72f }
 
 @Immutable
 class AccentColors(
@@ -501,6 +613,37 @@ fun ThemedPanel(
                 }
             }
         }
+        spec.aurora -> {
+            val alpha = when {
+                alphaOverride != null && alphaOverride <= 0.01f -> 0f
+                else -> (alphaOverride ?: 0.90f).coerceIn(0.20f, 1f)
+            }
+            val auroraPlate = if (dark) {
+                lerp(Color(0xFF211A36), expressiveColor, 0.35f)
+            } else {
+                lerp(Color(0xFFF1EAFF), expressiveColor, 0.40f)
+            }
+            val rimBorder = if (alpha > 0.01f) {
+                AuroraPalette.rimBorder(
+                    glow = settings.auroraRimGlow,
+                    dark = dark,
+                    width = 1.3.dp,
+                )
+            } else {
+                null
+            }
+            Surface(
+                shape = shape,
+                color = auroraPlate.copy(alpha = alpha),
+                contentColor = contentColor,
+                tonalElevation = if (alpha > 0.01f) 4.dp else 0.dp,
+                shadowElevation = if (alpha > 0.01f) 8.dp else 0.dp,
+                border = rimBorder,
+                modifier = modifier,
+            ) {
+                Box(content = content)
+            }
+        }
         else -> {
             val alpha = when {
                 alphaOverride != null && alphaOverride <= 0.01f -> 0f
@@ -552,6 +695,7 @@ fun ProvideExpressiveTheme(
     }
     CompositionLocalProvider(
         LocalThemeSpec provides spec,
+        LocalAuroraGlow provides settings.auroraRimGlow,
         LocalGlassAvailable provides inAppGlassAvailable,
         LocalSystemWindowBlurEnabled provides systemWindowBlurEnabled,
         LocalLiquidLightState provides lightState,
@@ -622,6 +766,10 @@ fun buildLauncherColorScheme(
     settings: LauncherSettings,
     useDark: Boolean,
 ): ColorScheme {
+    if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+        return if (useDark) AuroraPalette.DarkColorScheme else AuroraPalette.LightColorScheme
+    }
+
     val useWallpaperDynamic = settings.accentColor == AccentColorOption.WALLPAPER &&
         settings.useDynamicColors &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

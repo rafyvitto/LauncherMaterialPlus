@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DevicesFold
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -547,6 +548,7 @@ private fun WelcomeStyleStep(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val activeStyleTitle = when (settings.launcherStyle) {
+        LauncherStyle.AURORA_EXPRESSIVE -> "Aurora Expressive"
         LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
         LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
         LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
@@ -566,7 +568,11 @@ private fun WelcomeStyleStep(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+                    M3ExpressivePolygons.Cookie10Sided
+                } else {
+                    RoundedCornerShape(16.dp)
+                },
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(46.dp),
@@ -574,6 +580,7 @@ private fun WelcomeStyleStep(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = when (settings.launcherStyle) {
+                            LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
                             LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
                             LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
                             else -> Icons.Default.Palette
@@ -603,12 +610,14 @@ private fun WelcomeStyleStep(
     LauncherStyle.entries.forEach { style ->
         val selected = settings.launcherStyle == style
         val icon = when (style) {
+            LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
             LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
             LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
             LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
             LauncherStyle.LITE -> Icons.Default.Bolt
         }
         val title = when (style) {
+            LauncherStyle.AURORA_EXPRESSIVE -> "Aurora Expressive"
             LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
             LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
             LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
