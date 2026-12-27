@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/app-icon.png" width="160" alt="LauncherMaterialPlus app icon" />
+  <img src="docs/app-icon-m3e.png" width="160" alt="LauncherMaterialPlus app icon" />
 </p>
 
 <p align="center">
