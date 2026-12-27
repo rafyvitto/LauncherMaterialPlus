@@ -2,6 +2,17 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.6] - 2026-12-26
+
+### Added
+- **Interactive Material 3 Expressive Welcome Feature Tour (`WelcomeFeatureShowcase.kt`, `WelcomeOnboardingScreen.kt`)**:
+  - Added an animated opening showcase (`Step 1 of 5 • Tour`, **"Get Started"**) inside the Welcome setup screen with auto-cycling `HorizontalPager` slides, quick-jump M3E chips, play/pause toggle, `ExpressiveHeroBadge` (`M3ExpressivePolygons`), and animated `ExpressivePageDot` indicators.
+  - Showcases 6 live Compose renders themed with your active Material 3 `colorScheme` and `MotionScheme.expressive()` springs: **Liquid Glass & M3 Frosted**, **Dual-Pane & Hinge Blur** *(automatically adapting to **Tight Glass & Live Resize** on standard non-foldable phones)*, **Supernova Folders & Free Grid**, **Categorized Drawer & Glass UI**, **One UI-Style Floating Taskbar**, and **M3 Expressive Controls & Physics**.
+- **README Animated Feature Banner (`docs/feature-showcase.gif`, `README.md`)**: Added a looping 6-scene animated feature showcase at the top of the repository README.
+
+### Tests
+- Added `welcomeShowcaseCatalog_adaptsFoldableVsStandardPhoneFeatures` in `FoldableLogicTest.kt` (**164 unit tests passing** on both `github` and `play` flavors).
+
 ## [v1.7.5] - 2026-12-26
 
 ### Added

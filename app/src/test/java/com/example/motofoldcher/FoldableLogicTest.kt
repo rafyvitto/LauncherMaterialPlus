@@ -2,6 +2,7 @@ package com.rafyvitto.MotoFoldcher
 
 import android.view.Surface
 import androidx.window.layout.FoldingFeature
+import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeFeatureShowcaseCatalog
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveShapeMath
 import com.rafyvitto.MotoFoldcher.ui.theme.FrostedGlassMath
 import com.rafyvitto.MotoFoldcher.ui.theme.LiquidLightMath
@@ -1788,5 +1789,17 @@ class FoldableLogicTest {
                 targetY = 0.497f,
             ),
         )
+    }
+
+    @Test
+    fun welcomeShowcaseCatalog_adaptsFoldableVsStandardPhoneFeatures() {
+        val foldableFeatures = WelcomeFeatureShowcaseCatalog.buildFeatures(isFoldableDevice = true)
+        val phoneFeatures = WelcomeFeatureShowcaseCatalog.buildFeatures(isFoldableDevice = false)
+        assertEquals(6, foldableFeatures.size)
+        assertEquals(6, phoneFeatures.size)
+        assertEquals("Foldable", foldableFeatures[1].chipLabel)
+        assertEquals("Widgets", phoneFeatures[1].chipLabel)
+        assertTrue(foldableFeatures.all { it.highlights.isNotEmpty() && it.title.isNotBlank() })
+        assertTrue(phoneFeatures.all { it.highlights.isNotEmpty() && it.title.isNotBlank() })
     }
 }

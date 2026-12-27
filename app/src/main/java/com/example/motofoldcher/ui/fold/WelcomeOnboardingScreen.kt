@@ -83,27 +83,32 @@ import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 
 private enum class WelcomeStep(
-    val badge: String,
+    val tag: String,
     val title: String,
     val subtitle: String,
 ) {
-    VISUAL_STYLE(
-        badge = "Step 1 of 4 • Style",
+    FEATURE_TOUR(
+        tag = "Tour",
         title = "Welcome to LauncherMaterialPlus",
+        subtitle = "Swipe through what makes your new home screen tick — or jump straight into setup.",
+    ),
+    VISUAL_STYLE(
+        tag = "Style",
+        title = "Pick your design system",
         subtitle = "Pick a visual style for your launcher. You can change this anytime in Settings.",
     ),
     ICON_PACK(
-        badge = "Step 2 of 4 • Icons",
+        tag = "Icons",
         title = "Choose your icon style",
         subtitle = "Match your wallpaper with Material You icons, use original app icons, or apply an installed icon pack.",
     ),
     DRAWER_LAYOUT(
-        badge = "Step 3 of 4 • App Drawer",
+        tag = "App Drawer",
         title = "Set up your App Drawer",
         subtitle = "Choose how apps arrange when your foldable screen opens, plus search and suggestion controls.",
     ),
     FOLDABLE_HOME(
-        badge = "Step 4 of 4 • Home & Search",
+        tag = "Home & Search",
         title = "Foldable Home & Search Bar",
         subtitle = "Pick your unfolded home layout and choose Google Search or Launcher search for your home screen.",
     ),
@@ -166,7 +171,7 @@ fun WelcomeOnboardingScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = currentStep.badge,
+                                text = "Step ${stepIndex + 1} of ${steps.size} • ${currentStep.tag}",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -233,6 +238,12 @@ fun WelcomeOnboardingScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         when (step) {
+                            WelcomeStep.FEATURE_TOUR -> {
+                                WelcomeFeatureShowcaseCard(
+                                    isFoldableDevice = isFoldableDevice,
+                                    isLargeScreen = screenState.isLargeScreen,
+                                )
+                            }
                             WelcomeStep.VISUAL_STYLE -> WelcomeStyleStep(settings = settings, onUpdate = onUpdate)
                             WelcomeStep.ICON_PACK -> WelcomeIconPackStep(settings = settings, apps = apps, onUpdate = onUpdate)
                             WelcomeStep.DRAWER_LAYOUT -> {
@@ -414,7 +425,11 @@ fun WelcomeOnboardingScreen(
                             size = ExpressiveButtonSize.L,
                             variant = ExpressiveButtonVariant.FILLED,
                         ) {
-                            Text("Continue", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (stepIndex == 0) "Get Started" else "Continue",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowForward,
