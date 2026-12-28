@@ -64,6 +64,10 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 <table>
   <tr>
     <td align="center">
+      <img src="docs/screenshots/16-home-aurora-expressive.jpg" width="240" alt="Aurora Expressive Home" /><br />
+      <sub><b>Aurora Expressive Home</b><br />Velvet aubergine surfaces &amp; orchid-to-cyan gradient rims</sub>
+    </td>
+    <td align="center">
       <img src="docs/screenshots/01-home-liquid-glass-widgets.jpg" width="240" alt="Liquid Glass Home" /><br />
       <sub><b>Liquid Glass Home</b><br />Glass widget frame, folders, Dock &amp; Pixel Search bar</sub>
     </td>
@@ -71,12 +75,12 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
       <img src="docs/screenshots/02-home-frosted-glass.jpg" width="240" alt="Material 3 Frosted Home" /><br />
       <sub><b>Material 3 Frosted Home</b><br />Milky frosted widget frame, folders &amp; Dock</sub>
     </td>
+  </tr>
+  <tr>
     <td align="center">
       <img src="docs/screenshots/15-home-expressive.jpg" width="240" alt="Material 3 Expressive Home" /><br />
       <sub><b>Material 3 Expressive Home</b><br />Solid tonal Dock, folders &amp; search bar</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center">
       <img src="docs/screenshots/03-home-longpress-popup.jpg" width="240" alt="Segmented Home Long-Press Menu" /><br />
       <sub><b>Segmented Long-Press Menu</b><br />M3 Expressive segmented rows on frosted glass</sub>
@@ -109,7 +113,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
   <tr>
     <td align="center">
       <img src="docs/screenshots/05-theme-design-system.jpg" width="240" alt="Theme &amp; Design Systems" /><br />
-      <sub><b>Theme &amp; Design Systems</b><br />4 design systems, color mode &amp; dynamic colors</sub>
+      <sub><b>Theme &amp; Design Systems</b><br />5 design systems, color mode &amp; dynamic colors</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/06-home-search-bar-settings.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
