@@ -33,6 +33,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
@@ -81,6 +84,8 @@ object AppIconCache {
     private val parsedPacks = ConcurrentHashMap<String, ParsedIconPack>()
     private val failedPacks = ConcurrentHashMap.newKeySet<String>()
     private val packageToActivity = ConcurrentHashMap<String, String>()
+    private val _packageChangeVersion = MutableStateFlow(0L)
+    val packageChangeVersion: StateFlow<Long> = _packageChangeVersion.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dispatcher = Dispatchers.IO.limitedParallelism(6)
@@ -108,18 +113,32 @@ object AppIconCache {
         cache.remove(packageName)
         val snapshot = cache.snapshot()
         for (key in snapshot.keys) {
-            if (key.endsWith("::$packageName")) {
+            if (key.endsWith("::$packageName") || key.startsWith("$packageName::")) {
                 cache.remove(key)
             }
         }
         parsedPacks.remove(packageName)
         failedPacks.remove(packageName)
+        _packageChangeVersion.value += 1L
+    }
+
+    fun notifyPackagesChanged() {
+        _packageChangeVersion.value += 1L
+    }
+
+    fun clearAll() {
+        cache.evictAll()
+        parsedPacks.clear()
+        failedPacks.clear()
+        packageToActivity.clear()
+        _packageChangeVersion.value += 1L
     }
 
     suspend fun discoverInstalledIconPacks(context: Context): List<InstalledIconPack> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val themeActions = listOf(
             "org.adw.launcher.THEMES",
+            "org.adw.launcher.icons.ACTION_PICK_ICON",
             "com.novalauncher.THEME",
             "com.anddoes.launcher.THEME",
             "com.dlto.atom.launcher.THEME",
@@ -129,6 +148,8 @@ object AppIconCache {
             "com.teslacoilsw.launcher.THEME",
             "com.enum.launcher.theme",
             "com.actionlauncher.THEME",
+            "ginlemon.smartlauncher.THEMES",
+            "com.phonemetra.turbo.launcher.icons.ACTION_PICK_ICON",
         )
         val iconPx = targetIconPx(context)
         themeActions

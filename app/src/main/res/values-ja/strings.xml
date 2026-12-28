@@ -217,4 +217,6 @@
     <string name="about_credits_title">クレジット</string>
     <string name="about_credits_summary">LauncherMaterialPlus の開発を支え、着想を与えてくれたプロジェクトと開発者</string>
     <string name="about_open_link_error">リンクを開けませんでした</string>
+    <string name="about_more_options_cd">その他のオプション</string>
+    <string name="about_restart_launcher">ランチャーを再起動</string>
 </resources>

@@ -257,19 +257,29 @@ object ExpressiveShapeMath {
 class RoundedPolygonShape(
     private val polygon: RoundedPolygon,
 ) : Shape {
-    private val matrix = Matrix()
-    private val path = android.graphics.Path()
+    private val bounds: FloatArray = FloatArray(4).also { polygon.calculateBounds(it) }
 
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
-        path.reset()
-        polygon.toPath(path)
-        val composePath = path.asComposePath()
-        matrix.reset()
-        matrix.scale(size.width, size.height)
+        // Allocate a fresh Path per outline so singleton shapes (e.g. Cookie10Sided used at
+        // 38dp, 44dp, and 72dp across outer/inner displays) never overwrite each other's clip path.
+        val androidPath = android.graphics.Path()
+        polygon.toPath(androidPath)
+        val composePath = androidPath.asComposePath()
+
+        val boundsW = (bounds[2] - bounds[0]).coerceAtLeast(1e-4f)
+        val boundsH = (bounds[3] - bounds[1]).coerceAtLeast(1e-4f)
+        val scale = minOf(size.width / boundsW, size.height / boundsH)
+        val dx = (size.width - boundsW * scale) / 2f - bounds[0] * scale
+        val dy = (size.height - boundsH * scale) / 2f - bounds[1] * scale
+
+        val matrix = Matrix().apply {
+            translate(dx, dy)
+            scale(scale, scale)
+        }
         composePath.transform(matrix)
         return Outline.Generic(composePath)
     }

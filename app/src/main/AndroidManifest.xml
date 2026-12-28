@@ -46,10 +46,40 @@
             <action android:name="org.adw.launcher.THEMES" />
         </intent>
         <intent>
+            <action android:name="org.adw.launcher.icons.ACTION_PICK_ICON" />
+        </intent>
+        <intent>
             <action android:name="com.novalauncher.THEME" />
         </intent>
         <intent>
             <action android:name="com.anddoes.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.dlto.atom.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.gau.go.launcherex.theme" />
+        </intent>
+        <intent>
+            <action android:name="com.solo.launcher.free.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.fede.launcher.THEME_PACKAGE" />
+        </intent>
+        <intent>
+            <action android:name="com.teslacoilsw.launcher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.enum.launcher.theme" />
+        </intent>
+        <intent>
+            <action android:name="com.actionlauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="ginlemon.smartlauncher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.phonemetra.turbo.launcher.icons.ACTION_PICK_ICON" />
         </intent>
         <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.google.android.apps.bard" />

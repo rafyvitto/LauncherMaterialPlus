@@ -2,6 +2,25 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.10] - 2026-12-28
+
+### Added
+- **Restart Launcher in About (`LawnchairSettingsScreen.kt`, `values*/strings.xml`)**:
+  - Added a top-right 3-dot overflow menu (`⋮`) in **Settings → About** with a **Restart launcher** action (localized across all 10 supported languages) that clears in-memory icon/pack caches, relaunches `MainActivity`, and recycles the launcher process cleanly.
+- **Manual Icon Pack Rescan (`LawnchairSettingsScreen.kt`)**:
+  - Added a **Rescan icon packs** button inside **Theme & Icon Pack → Icon pack** alongside automatic live detection.
+
+### Fixed
+- **Outer-Screen Settings Icon Alignment (`M3ExpressiveMotion.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Fixed `RoundedPolygonShape` reusing a single mutable `android.graphics.Path` across singleton polygon shapes (`Cookie10Sided`, `Cookie9Sided`, etc.), which caused different badge sizes (`38dp`, `44dp`, `72dp`) and outer/inner display density switches to overwrite each other's clip paths and shift icons off-center. Each outline now allocates a fresh `Path` and centers its exact `calculateBounds()`.
+  - Unified all 5 **Launcher design system** cards to use consistent `38.dp` centered icon slots.
+- **Live Third-Party Icon Pack Detection (`AndroidManifest.xml`, `AppIconCache.kt`, `SettingsActivity.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Added all 13 standard Play Store icon-pack `<intent>` actions to `AndroidManifest.xml` `<queries>` and `AppIconCache.discoverInstalledIconPacks()` so Android 11+ package visibility never hides newly installed icon packs.
+  - Replaced the stale process-lifetime icon pack cache with reactive `AppIconCache.packageChangeVersion`, a live `LauncherApps.Callback` in `SettingsActivity`, and automatic `ON_RESUME` re-scanning when returning from the Play Store.
+
+### Tests
+- Verified **165 unit tests passing** on both `github` and `play` flavors.
+
 ## [v1.7.9] - 2026-12-28
 
 ### Added

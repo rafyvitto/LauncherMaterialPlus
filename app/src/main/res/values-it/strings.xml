@@ -217,4 +217,6 @@
     <string name="about_credits_title">Crediti</string>
     <string name="about_credits_summary">Progetti e persone il cui lavoro ha ispirato o alimenta LauncherMaterialPlus</string>
     <string name="about_open_link_error">Impossibile aprire il link</string>
+    <string name="about_more_options_cd">Altre opzioni</string>
+    <string name="about_restart_launcher">Riavvia launcher</string>
 </resources>

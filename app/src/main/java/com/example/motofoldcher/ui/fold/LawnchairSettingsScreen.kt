@@ -102,6 +102,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Refresh
@@ -128,6 +129,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
@@ -524,6 +526,42 @@ fun LawnchairSettingsOverlay(
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    actions = {
+                        val isAboutVisible = !subPage.isOpen && (
+                            (isTwoPane && (activeDestination ?: SettingsDestination.THEME) == SettingsDestination.ABOUT) ||
+                                (!isTwoPane && activeDestination == SettingsDestination.ABOUT)
+                            )
+                        if (isAboutVisible) {
+                            val actionContext = LocalContext.current
+                            var showAboutOverflow by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { showAboutOverflow = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = stringResource(R.string.about_more_options_cd),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showAboutOverflow,
+                                    onDismissRequest = { showAboutOverflow = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Default.Refresh,
+                                                contentDescription = null,
+                                            )
+                                        },
+                                        text = { Text(stringResource(R.string.about_restart_launcher)) },
+                                        onClick = {
+                                            showAboutOverflow = false
+                                            restartLauncher(actionContext)
+                                        },
                                     )
                                 }
                             }
@@ -1093,11 +1131,17 @@ private fun ThemeDesignSettingsContent(
                             contentColor = if (selected) AuroraPalette.CyanSoft else MaterialTheme.colorScheme.primary,
                         )
                     } else {
-                        Icon(
-                            imageVector = styleIcon,
-                            contentDescription = null,
-                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Box(
+                            modifier = Modifier.size(38.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = styleIcon,
+                                contentDescription = null,
+                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1379,16 +1423,7 @@ private fun ThemeDesignSettingsContent(
 
         HorizontalDivider()
         SettingsCategoryCard(title = "Icon Pack", icon = Icons.Default.Apps) {
-            var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
-            LaunchedEffect(Unit) {
-                if (cachedInstalledIconPacks == null) {
-                    val discovered = withContext(Dispatchers.IO) {
-                        AppIconCache.discoverInstalledIconPacks(context)
-                    }
-                    cachedInstalledIconPacks = discovered
-                    installedPacks = discovered
-                }
-            }
+            val (installedPacks, _, _) = rememberLiveInstalledIconPacks()
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -3316,6 +3351,51 @@ private fun SurfaceAppearanceSection(
 private var cachedInstalledIconPacks: List<InstalledIconPack>? = null
 private var cachedGitHubAvatarBitmap: ImageBitmap? = null
 
+@Composable
+private fun rememberLiveInstalledIconPacks(): Triple<List<InstalledIconPack>, Boolean, () -> Unit> {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val packageChangeVersion by AppIconCache.packageChangeVersion.collectAsState()
+    var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
+    var isLoading by remember { mutableStateOf(cachedInstalledIconPacks == null) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(packageChangeVersion, refreshTick) {
+        val discovered = withContext(Dispatchers.IO) {
+            AppIconCache.discoverInstalledIconPacks(context)
+        }
+        cachedInstalledIconPacks = discovered
+        installedPacks = discovered
+        isLoading = false
+    }
+
+    return Triple(installedPacks, isLoading) {
+        isLoading = true
+        refreshTick++
+    }
+}
+
+private fun restartLauncher(context: android.content.Context) {
+    AppIconCache.clearAll()
+    cachedInstalledIconPacks = null
+    cachedGitHubAvatarBitmap = null
+    val restartIntent = Intent(context, com.rafyvitto.MotoFoldcher.MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    }
+    runCatching { context.startActivity(restartIntent) }
+    android.os.Process.killProcess(android.os.Process.myPid())
+}
+
 private const val GITHUB_REPO_URL = "https://github.com/rafyvitto/LauncherMaterialPlus"
 private const val PRIVACY_POLICY_URL = "https://github.com/rafyvitto/LauncherMaterialPlus/blob/main/PRIVACY.md"
 private const val KOFI_URL = "https://ko-fi.com/rafyvitto"
@@ -4782,20 +4862,8 @@ private fun IconPackSettingsContent(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val context = LocalContext.current
-    var installedPacks by remember { mutableStateOf(cachedInstalledIconPacks.orEmpty()) }
-    var isLoadingPacks by remember { mutableStateOf(cachedInstalledIconPacks == null) }
+    val (installedPacks, isLoadingPacks, refreshPacks) = rememberLiveInstalledIconPacks()
     val sampleApps = remember(allApps) { allApps.take(6) }
-
-    LaunchedEffect(Unit) {
-        if (cachedInstalledIconPacks == null) {
-            val discovered = withContext(Dispatchers.IO) {
-                AppIconCache.discoverInstalledIconPacks(context)
-            }
-            cachedInstalledIconPacks = discovered
-            installedPacks = discovered
-            isLoadingPacks = false
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -4821,6 +4889,16 @@ private fun IconPackSettingsContent(
         }
 
         SettingsCategoryCard(title = "Installed Icon Packs", icon = Icons.Default.Apps) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = refreshPacks) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Rescan icon packs")
+                }
+            }
             if (isLoadingPacks) {
                 Box(
                     modifier = Modifier

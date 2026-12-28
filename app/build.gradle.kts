@@ -12,6 +12,13 @@ val releaseProps = Properties().apply {
     }
 }
 
+val playReleasePropsFile = rootProject.file("play-release.properties")
+val playReleaseProps = Properties().apply {
+    if (playReleasePropsFile.exists()) {
+        playReleasePropsFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     namespace = "com.rafyvitto.MotoFoldcher"
     compileSdk = 37
@@ -20,31 +27,12 @@ android {
         applicationId = "com.rafyvitto.MotoFoldcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 39
-        versionName = "1.7.9"
+        versionCode = 40
+        versionName = "1.7.10"
     }
 
     androidResources {
         localeFilters += listOf("en", "es", "pt-rBR", "fr", "de", "it", "ja", "ko", "zh-rCN", "hi")
-    }
-
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("github") {
-            dimension = "distribution"
-            isDefault = true
-            buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "true")
-            buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "true")
-            buildConfigField("boolean", "ALLOW_STORAGE_WALLPAPER_READ", "true")
-        }
-        create("play") {
-            dimension = "distribution"
-            applicationId = "com.rafyvitto.launchermaterialplus"
-            targetSdk = 36
-            buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "false")
-            buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "false")
-            buildConfigField("boolean", "ALLOW_STORAGE_WALLPAPER_READ", "false")
-        }
     }
 
     signingConfigs {
@@ -60,13 +48,53 @@ android {
                 enableV4Signing = true
             }
         }
+        if (playReleasePropsFile.exists()) {
+            create("playRelease") {
+                storeFile = rootProject.file(playReleaseProps.getProperty("storeFile", "play-upload.keystore"))
+                storePassword = playReleaseProps.getProperty("storePassword")
+                keyAlias = playReleaseProps.getProperty("keyAlias")
+                keyPassword = playReleaseProps.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "true")
+            buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "true")
+            buildConfigField("boolean", "ALLOW_STORAGE_WALLPAPER_READ", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            applicationId = "com.rafyvitto.launchermaterialplus"
+            targetSdk = 36
+            signingConfig = signingConfigs.findByName("playRelease")
+                ?: signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
+            buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "false")
+            buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "false")
+            buildConfigField("boolean", "ALLOW_STORAGE_WALLPAPER_READ", "false")
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -2,11 +2,14 @@ package com.rafyvitto.MotoFoldcher
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.os.Bundle
+import android.os.UserHandle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -94,7 +97,36 @@ class SettingsActivity : ComponentActivity() {
             val scope = rememberCoroutineScope()
             var apps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
             val defaultPackages = remember { MutableStateFlow<List<String>>(emptyList()) }
-            LaunchedEffect(Unit) {
+            val packageChangeVersion by AppIconCache.packageChangeVersion.collectAsState()
+            DisposableEffect(context) {
+                val launcherApps = context.getSystemService(LauncherApps::class.java)
+                val callback = object : LauncherApps.Callback() {
+                    override fun onPackageRemoved(packageName: String, user: UserHandle) {
+                        AppIconCache.invalidatePackage(packageName)
+                    }
+
+                    override fun onPackageAdded(packageName: String, user: UserHandle) {
+                        AppIconCache.invalidatePackage(packageName)
+                    }
+
+                    override fun onPackageChanged(packageName: String, user: UserHandle) {
+                        AppIconCache.invalidatePackage(packageName)
+                    }
+
+                    override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+                        packageNames.forEach { AppIconCache.invalidatePackage(it) }
+                    }
+
+                    override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+                        packageNames.forEach { AppIconCache.invalidatePackage(it) }
+                    }
+                }
+                runCatching { launcherApps?.registerCallback(callback) }
+                onDispose {
+                    runCatching { launcherApps?.unregisterCallback(callback) }
+                }
+            }
+            LaunchedEffect(packageChangeVersion) {
                 val loaded = AppIconCache.loadInstalledAppsFast(context)
                 apps = loaded
                 defaultPackages.value = loaded.map { it.packageName }

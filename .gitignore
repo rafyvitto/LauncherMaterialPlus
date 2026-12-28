@@ -6,5 +6,6 @@ local.properties
 *.keystore
 *.jks
 release.properties
+play-release.properties
 keystore.properties
 .scratch/

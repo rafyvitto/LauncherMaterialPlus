@@ -217,4 +217,6 @@
     <string name="about_credits_title">크레딧</string>
     <string name="about_credits_summary">LauncherMaterialPlus에 영감을 주거나 힘을 보탠 프로젝트와 개발자들</string>
     <string name="about_open_link_error">링크를 열 수 없습니다</string>
+    <string name="about_more_options_cd">옵션 더보기</string>
+    <string name="about_restart_launcher">런처 다시 시작</string>
 </resources>

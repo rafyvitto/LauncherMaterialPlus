@@ -217,4 +217,6 @@
     <string name="about_credits_title">致谢</string>
     <string name="about_credits_summary">为 LauncherMaterialPlus 提供灵感与支持的项目和开发者</string>
     <string name="about_open_link_error">无法打开链接</string>
+    <string name="about_more_options_cd">更多选项</string>
+    <string name="about_restart_launcher">重启启动器</string>
 </resources>

@@ -218,4 +218,6 @@
     <string name="about_credits_title">Credits</string>
     <string name="about_credits_summary">Projects and people whose work inspired or powers LauncherMaterialPlus</string>
     <string name="about_open_link_error">Unable to open link</string>
+    <string name="about_more_options_cd">More options</string>
+    <string name="about_restart_launcher">Restart launcher</string>
 </resources>
