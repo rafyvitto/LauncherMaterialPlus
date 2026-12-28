@@ -2,6 +2,23 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.9] - 2026-12-28
+
+### Added
+- **Multi-Language Core UI Localization — 10 Languages (`values*/strings.xml`, `locales_config.xml`, `AndroidManifest.xml`, `app/build.gradle.kts`)**:
+  - Localized **202 Core UI string resources** across Welcome Onboarding, Home Screen, Search Bar, Overview, Long-Press Popups & Context Menus, App Drawer, App Categories, Drawer Folders, Widget Picker, Edit Icon & Edit Folder dialogs, Floating Taskbar notifications/search, Top-Level Settings dashboard, and the About screen.
+  - Added full native translations for **English (`en`)**, **Spanish (`es`)**, **Portuguese (Brazil, `pt-BR`)**, **French (`fr`)**, **German (`de`)**, **Italian (`it`)**, **Japanese (`ja`)**, **Korean (`ko`)**, **Chinese Simplified (`zh-CN`)**, and **Hindi (`hi`)**.
+  - Added Android 13+ per-app language picker support via `res/xml/locales_config.xml` (`android:localeConfig`) and AGP `androidResources.localeFilters`.
+- **Privacy Policy (`PRIVACY.md`, `LawnchairSettingsScreen.kt`)**:
+  - Added a transparent on-device Privacy Policy document and a quick **Privacy Policy** card under **Settings → About**.
+
+### Improved
+- **Clean Flavor Separation (`app/src/github/AndroidManifest.xml`, `app/src/play/AndroidManifest.xml`, `app/build.gradle.kts`)**:
+  - Isolated Play Store-only policy adjustments (`com.rafyvitto.launchermaterialplus`, `targetSdk 36`, stripped storage/accessibility permissions & R8-stripped accessibility references) strictly inside the `play` flavor while keeping the `github` flavor completely unrestricted with all features intact.
+
+### Tests
+- Verified **165 unit tests passing** on both `github` and `play` flavors and 202/202 XML key & format-specifier parity across all 10 locales.
+
 ## [v1.7.8] - 2026-12-27
 
 ### Added

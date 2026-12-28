@@ -20,8 +20,12 @@ android {
         applicationId = "com.rafyvitto.MotoFoldcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 38
-        versionName = "1.7.8"
+        versionCode = 39
+        versionName = "1.7.9"
+    }
+
+    androidResources {
+        localeFilters += listOf("en", "es", "pt-rBR", "fr", "de", "it", "ja", "ko", "zh-rCN", "hi")
     }
 
     flavorDimensions += "distribution"

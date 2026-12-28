@@ -9,6 +9,8 @@ import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -528,10 +530,10 @@ fun LawnchairQsbBar(
     }
 
     val placeholder = when (settings.searchBarProvider) {
-        SearchBarProvider.GOOGLE -> "Search Google"
-        SearchBarProvider.DUCKDUCKGO -> "Search DuckDuckGo"
-        SearchBarProvider.APP_SEARCH -> "Search apps"
-        SearchBarProvider.PIXEL_SEARCH -> "Search apps, contacts & web"
+        SearchBarProvider.GOOGLE -> stringResource(R.string.search_google)
+        SearchBarProvider.DUCKDUCKGO -> stringResource(R.string.search_duckduckgo)
+        SearchBarProvider.APP_SEARCH -> stringResource(R.string.search_apps)
+        SearchBarProvider.PIXEL_SEARCH -> stringResource(R.string.search_pixel)
     }
 
     // Match sleek pill width & height with the Dock on both outer cover and unfolded inner screens
@@ -590,7 +592,7 @@ fun LawnchairQsbBar(
             } else {
                 Icon(
                     imageVector = Icons.Outlined.Search,
-                    contentDescription = "Search",
+                    contentDescription = stringResource(R.string.search_cd),
                     tint = if (isClassicGoogle) Color(0xFF4285F4) else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
                 )
@@ -614,7 +616,7 @@ fun LawnchairQsbBar(
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.Mic,
-                            contentDescription = "Gemini Voice Assistant",
+                            contentDescription = stringResource(R.string.search_voice_cd),
                             tint = contentTint,
                             modifier = Modifier.size(21.dp),
                         )
@@ -631,7 +633,7 @@ fun LawnchairQsbBar(
                     } else {
                         Icon(
                             imageVector = Icons.Outlined.CenterFocusWeak,
-                            contentDescription = "Google Lens",
+                            contentDescription = stringResource(R.string.search_lens_cd),
                             tint = contentTint,
                             modifier = Modifier.size(21.dp),
                         )
@@ -648,7 +650,7 @@ fun LawnchairQsbBar(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Splitscreen,
-                            contentDescription = "Launch App Pair",
+                            contentDescription = stringResource(R.string.search_app_pair_cd),
                             modifier = Modifier
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                 .size(18.dp),
@@ -658,7 +660,7 @@ fun LawnchairQsbBar(
                     IconButton(onClick = onLaunchAppPair, modifier = Modifier.size(38.dp)) {
                         Icon(
                             imageVector = Icons.Outlined.Splitscreen,
-                            contentDescription = "Launch App Pair",
+                            contentDescription = stringResource(R.string.search_app_pair_cd),
                             tint = contentTint,
                             modifier = Modifier.size(20.dp),
                         )
@@ -856,17 +858,17 @@ fun LawnchairOverviewActions(
             ExpressiveFloatingToolbar(vibrant = true) {
                 ExpressiveToolbarActionButton(
                     icon = Icons.Outlined.Palette,
-                    label = "Style",
+                    label = stringResource(R.string.overview_style),
                     onClick = onOpenWallpaper,
                 )
                 ExpressiveToolbarActionButton(
                     icon = Icons.Outlined.Widgets,
-                    label = "Widgets",
+                    label = stringResource(R.string.overview_widgets),
                     onClick = onOpenWidgets,
                 )
                 ExpressiveToolbarActionButton(
                     icon = Icons.Outlined.Settings,
-                    label = "Settings",
+                    label = stringResource(R.string.overview_settings),
                     onClick = onOpenSettings,
                 )
             }
@@ -917,7 +919,7 @@ fun OverviewPageManagerRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Page ${idx + 1}",
+                        text = stringResource(R.string.overview_page_number, idx + 1),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.White,
@@ -929,7 +931,7 @@ fun OverviewPageManagerRow(
                     ) {
                         Icon(
                             imageVector = if (isDefault) Icons.Filled.Home else Icons.Outlined.Home,
-                            contentDescription = "Set default home page",
+                            contentDescription = stringResource(R.string.overview_set_default_page),
                             tint = if (isDefault) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.75f),
                             modifier = Modifier.size(16.dp),
                         )
@@ -1087,25 +1089,34 @@ fun LawnchairHomeOptionsPopup(
                             },
                         ),
                 ) {
+                    val labelEditHome = stringResource(R.string.home_popup_edit_home)
+                    val labelWallpaperStyle = stringResource(R.string.home_popup_wallpaper_style)
+                    val labelWidgets = stringResource(R.string.home_popup_widgets)
+                    val labelAppDrawer = stringResource(R.string.home_popup_app_drawer)
+                    val labelFoldableSettings = stringResource(R.string.home_popup_foldable_settings)
+                    val labelLockToggle = stringResource(
+                        if (settings.lockDesktop) R.string.home_popup_unlock_layout else R.string.home_popup_lock_layout,
+                    )
+                    val labelHomeSettings = stringResource(R.string.home_popup_home_settings)
                     val popupItems = buildList {
-                        if (settings.popupShowEditHomeScreen) add(Triple(Icons.Outlined.Home, "Edit home screen", onEditHomeScreen))
-                        if (settings.popupShowWallpaper) add(Triple(Icons.Outlined.Palette, "Wallpaper & style", onOpenWallpaper))
-                        if (settings.popupShowWidgets) add(Triple(Icons.Outlined.Widgets, "Widgets", onOpenWidgets))
-                        if (settings.popupShowAppDrawer) add(Triple(Icons.Outlined.Apps, "App drawer", onOpenAppDrawer))
+                        if (settings.popupShowEditHomeScreen) add(Triple(Icons.Outlined.Home, labelEditHome, onEditHomeScreen))
+                        if (settings.popupShowWallpaper) add(Triple(Icons.Outlined.Palette, labelWallpaperStyle, onOpenWallpaper))
+                        if (settings.popupShowWidgets) add(Triple(Icons.Outlined.Widgets, labelWidgets, onOpenWidgets))
+                        if (settings.popupShowAppDrawer) add(Triple(Icons.Outlined.Apps, labelAppDrawer, onOpenAppDrawer))
                         if (isFoldableDevice && settings.popupShowFoldableSettings) {
-                            add(Triple(Icons.Outlined.DevicesFold, "Foldable settings", onOpenFoldableSettings))
+                            add(Triple(Icons.Outlined.DevicesFold, labelFoldableSettings, onOpenFoldableSettings))
                         }
                         if (settings.popupShowLockLayout) {
                             add(
                                 Triple(
                                     if (settings.lockDesktop) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
-                                    if (settings.lockDesktop) "Unlock layout" else "Lock layout",
+                                    labelLockToggle,
                                     onToggleLockLayout,
                                 ),
                             )
                         }
                         if (settings.popupShowHomeSettings || !anyVisible) {
-                            add(Triple(Icons.Outlined.Settings, "Home settings", onOpenSettings))
+                            add(Triple(Icons.Outlined.Settings, labelHomeSettings, onOpenSettings))
                         }
                     }
                     Column(
@@ -3229,12 +3240,12 @@ fun DeleteDropTargetBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "Remove",
+                        contentDescription = stringResource(R.string.action_remove),
                         tint = if (hoveredRemove) MaterialTheme.colorScheme.onErrorContainer else Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = if (hoveredRemove) "Release to remove" else "Remove",
+                        text = stringResource(if (hoveredRemove) R.string.drop_release_to_remove else R.string.action_remove),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = if (hoveredRemove) MaterialTheme.colorScheme.onErrorContainer else Color.White,
@@ -3272,12 +3283,12 @@ fun DeleteDropTargetBar(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Widget settings",
+                            contentDescription = stringResource(R.string.drop_widget_settings),
                             tint = if (hoveredSettings) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Widget settings",
+                            text = stringResource(R.string.drop_widget_settings),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = if (hoveredSettings) MaterialTheme.colorScheme.onPrimaryContainer else Color.White,
@@ -6250,7 +6261,7 @@ fun AppContextDropdown(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Info,
-                    contentDescription = "App info",
+                    contentDescription = stringResource(R.string.action_app_info),
                     tint = contentColor,
                     modifier = Modifier.menuIconGesture(Icons.Outlined.Info, 0).size(20.dp),
                 )
@@ -6267,7 +6278,7 @@ fun AppContextDropdown(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.DeleteOutline,
-                    contentDescription = "Uninstall",
+                    contentDescription = stringResource(R.string.action_uninstall),
                     tint = contentColor,
                     modifier = Modifier.menuIconGesture(Icons.Outlined.DeleteOutline, 1).size(20.dp),
                 )
@@ -6282,7 +6293,7 @@ fun AppContextDropdown(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = "Customize",
+                        contentDescription = stringResource(R.string.action_customize),
                         tint = contentColor,
                         modifier = Modifier.menuIconGesture(Icons.Default.Edit, 2).size(20.dp),
                     )
@@ -6307,7 +6318,7 @@ fun AppContextDropdown(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.ShoppingBag,
-                    contentDescription = "Open in store",
+                    contentDescription = stringResource(R.string.action_open_in_store),
                     tint = contentColor,
                     modifier = Modifier.menuIconGesture(Icons.Outlined.ShoppingBag, 3).size(20.dp),
                 )
@@ -6323,7 +6334,7 @@ fun AppContextDropdown(
         if (hasWidgets && openAppWidgets != null) {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.Widgets,
-                label = "Widgets",
+                label = stringResource(R.string.overview_widgets),
                 gestureIndex = 4,
                 onClick = {
                     onDismiss()
@@ -6333,7 +6344,7 @@ fun AppContextDropdown(
         }
         ThemedContextMenuRow(
             icon = Icons.Outlined.PushPin,
-            label = if (isPinnedDock) "Unpin from dock" else "Pin to dock",
+            label = stringResource(if (isPinnedDock) R.string.menu_unpin_dock else R.string.menu_pin_dock),
             gestureIndex = 5,
             onClick = {
                 onDismiss()
@@ -6343,7 +6354,10 @@ fun AppContextDropdown(
         if (onToggleHomePin != null && !settings.lockDesktop) {
             ThemedContextMenuRow(
                 icon = if (isPinnedHome) Icons.Default.Close else Icons.Outlined.Home,
-                label = if (isPinnedHome) "Remove from $homePinTargetLabel" else "Add to $homePinTargetLabel",
+                label = stringResource(
+                    if (isPinnedHome) R.string.menu_remove_from_target else R.string.menu_add_to_target,
+                    homePinTargetLabel,
+                ),
                 gestureIndex = 6,
                 onClick = {
                     onDismiss()
@@ -6354,7 +6368,7 @@ fun AppContextDropdown(
         if (onHideApp != null) {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.VisibilityOff,
-                label = "Hide from drawer",
+                label = stringResource(R.string.menu_hide_from_drawer),
                 gestureIndex = 7,
                 onClick = {
                     onDismiss()
@@ -6366,7 +6380,7 @@ fun AppContextDropdown(
         if (onAddToFolder != null) {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.CreateNewFolder,
-                label = "Add to drawer folder",
+                label = stringResource(R.string.menu_add_to_drawer_folder),
                 gestureIndex = 8,
                 onClick = {
                     onDismiss()
@@ -6377,7 +6391,7 @@ fun AppContextDropdown(
         if (onRemoveFromFolder != null && !settings.lockDesktop) {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.FolderOpen,
-                label = "Remove from folder",
+                label = stringResource(R.string.menu_remove_from_folder),
                 isDestructive = true,
                 gestureIndex = 8,
                 onClick = {
@@ -6552,12 +6566,12 @@ private fun NestedFolderTile(
             expanded = showMenu,
             settings = settings,
             onDismiss = { showMenu = false },
-            headerTitle = child.title.ifBlank { "Folder" },
-            headerSubtitle = "${child.packages.count { it in appByPkg }} apps",
+            headerTitle = child.title.ifBlank { stringResource(R.string.label_folder_default) },
+            headerSubtitle = stringResource(R.string.label_apps_count, child.packages.count { it in appByPkg }),
         ) {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.FolderOpen,
-                label = "Open folder",
+                label = stringResource(R.string.menu_open_folder),
                 onClick = {
                     showMenu = false
                     onOpen(child)
@@ -6567,7 +6581,7 @@ private fun NestedFolderTile(
                 onEdit?.let { edit ->
                     ThemedContextMenuRow(
                         icon = Icons.Default.Edit,
-                        label = "Edit folder",
+                        label = stringResource(R.string.menu_edit_folder),
                         onClick = {
                             showMenu = false
                             edit(child)
@@ -6577,7 +6591,7 @@ private fun NestedFolderTile(
                 onMoveOut?.let { moveOut ->
                     ThemedContextMenuRow(
                         icon = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                        label = "Move out to Home",
+                        label = stringResource(R.string.menu_move_out_home),
                         onClick = {
                             showMenu = false
                             moveOut(child)
@@ -6604,13 +6618,13 @@ private fun FolderContextDropdown(
         expanded = expanded,
         settings = settings,
         onDismiss = onDismiss,
-        headerTitle = folder.title.ifBlank { "Folder" },
-        headerSubtitle = "${folder.packages.size} apps",
+        headerTitle = folder.title.ifBlank { stringResource(R.string.label_folder_default) },
+        headerSubtitle = stringResource(R.string.label_apps_count, folder.packages.size),
     ) {
         if (!settings.lockDesktop) {
             ThemedContextMenuRow(
                 icon = Icons.Default.Edit,
-                label = "Edit folder",
+                label = stringResource(R.string.menu_edit_folder),
                 onClick = {
                     onDismiss()
                     onEditFolder()
@@ -6619,7 +6633,7 @@ private fun FolderContextDropdown(
             if (settings.allowMovableItems) {
                 ThemedContextMenuRow(
                     icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    label = "Move to next page",
+                    label = stringResource(R.string.menu_move_next_page),
                     onClick = {
                         onDismiss()
                         onMovePage(+1)
@@ -6628,7 +6642,7 @@ private fun FolderContextDropdown(
                 if (folder.pageIndex > 0) {
                     ThemedContextMenuRow(
                         icon = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                        label = "Move to previous page",
+                        label = stringResource(R.string.menu_move_prev_page),
                         onClick = {
                             onDismiss()
                             onMovePage(-1)
@@ -6638,7 +6652,7 @@ private fun FolderContextDropdown(
             }
             ThemedContextMenuRow(
                 icon = Icons.Outlined.DeleteOutline,
-                label = "Remove folder",
+                label = stringResource(R.string.menu_remove_folder),
                 isDestructive = true,
                 onClick = {
                     onDismiss()
@@ -6648,7 +6662,7 @@ private fun FolderContextDropdown(
         } else {
             ThemedContextMenuRow(
                 icon = Icons.Outlined.FolderOpen,
-                label = "Open folder",
+                label = stringResource(R.string.menu_open_folder),
                 onClick = {
                     onDismiss()
                     onOpenFolder()

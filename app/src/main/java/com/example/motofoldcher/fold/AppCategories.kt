@@ -1,6 +1,8 @@
 package com.rafyvitto.MotoFoldcher.fold
 
 import android.content.pm.ApplicationInfo
+import androidx.annotation.StringRes
+import com.rafyvitto.MotoFoldcher.R
 
 /**
  * App type used by the categorized app drawer. Order = chip order in the drawer.
@@ -8,17 +10,17 @@ import android.content.pm.ApplicationInfo
  * ([ApplicationInfo.category]), with a small package-name fallback for the many apps that
  * declare nothing.
  */
-enum class AppCategory(val label: String) {
-    GAMES("Games"),
-    SOCIAL("Social & Communication"),
-    ENTERTAINMENT("Entertainment"),
-    PHOTOS("Photos & Camera"),
-    NEWS("News & Reading"),
-    NAVIGATION("Maps & Travel"),
-    PRODUCTIVITY("Productivity"),
-    SHOPPING("Shopping & Finance"),
-    UTILITIES("Utilities & Tools"),
-    OTHER("Other"),
+enum class AppCategory(val label: String, @StringRes val labelRes: Int) {
+    GAMES("Games", R.string.cat_games),
+    SOCIAL("Social & Communication", R.string.cat_social),
+    ENTERTAINMENT("Entertainment", R.string.cat_entertainment),
+    PHOTOS("Photos & Camera", R.string.cat_photos),
+    NEWS("News & Reading", R.string.cat_news),
+    NAVIGATION("Maps & Travel", R.string.cat_navigation),
+    PRODUCTIVITY("Productivity", R.string.cat_productivity),
+    SHOPPING("Shopping & Finance", R.string.cat_shopping),
+    UTILITIES("Utilities & Tools", R.string.cat_utilities),
+    OTHER("Other", R.string.cat_other),
     ;
 
     companion object {

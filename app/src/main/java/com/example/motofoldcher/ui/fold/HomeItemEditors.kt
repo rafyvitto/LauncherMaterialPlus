@@ -65,6 +65,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.res.stringResource
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.FolderGesture
@@ -198,12 +200,12 @@ fun EditAppIconDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Edit icon",
+                        text = stringResource(R.string.editor_edit_icon),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                     }
                 }
 
@@ -234,12 +236,12 @@ fun EditAppIconDialog(
                     OutlinedTextField(
                         value = labelText,
                         onValueChange = { labelText = it },
-                        label = { Text("App label") },
+                        label = { Text(stringResource(R.string.editor_app_label)) },
                         singleLine = true,
                         trailingIcon = if (labelText != app.label) {
                             {
                                 IconButton(onClick = { labelText = app.label }) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Reset label")
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.editor_reset_label_cd))
                                 }
                             }
                         } else null,
@@ -256,7 +258,7 @@ fun EditAppIconDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "Custom icon",
+                        text = stringResource(R.string.editor_custom_icon),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -264,7 +266,7 @@ fun EditAppIconDialog(
                         TextButton(onClick = { selectedIconSpec = "" }) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Default icon")
+                            Text(stringResource(R.string.editor_default_icon))
                         }
                     }
                 }
@@ -288,12 +290,12 @@ fun EditAppIconDialog(
                     OutlinedTextField(
                         value = iconQuery,
                         onValueChange = { iconQuery = it },
-                        placeholder = { Text("Search pack icons...") },
+                        placeholder = { Text(stringResource(R.string.editor_search_pack_icons)) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = if (iconQuery.isNotEmpty()) {
                             {
                                 IconButton(onClick = { iconQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear")
+                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear))
                                 }
                             }
                         } else null,
@@ -328,7 +330,7 @@ fun EditAppIconDialog(
                     }
                 } else {
                     Text(
-                        text = "No Play Store icon packs installed yet. You can still rename this app above, or install an icon pack to pick a custom icon.",
+                        text = stringResource(R.string.editor_no_icon_packs),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -345,11 +347,11 @@ fun EditAppIconDialog(
                             onSave(null, null)
                         },
                     ) {
-                        Text("Reset all")
+                        Text(stringResource(R.string.action_reset_all))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onDismiss) {
-                            Text("Cancel")
+                            Text(stringResource(R.string.action_cancel))
                         }
                         Button(
                             onClick = {
@@ -359,7 +361,7 @@ fun EditAppIconDialog(
                                 onSave(finalLabel, finalIcon)
                             },
                         ) {
-                            Text("Save")
+                            Text(stringResource(R.string.action_save))
                         }
                     }
                 }
@@ -518,12 +520,12 @@ fun EditFolderDialog(
                 ) {
                     Column {
                         Text(
-                            text = "Edit folder",
+                            text = stringResource(R.string.menu_edit_folder),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = if (spec.boldHeadlines) FontWeight.ExtraBold else FontWeight.SemiBold,
                         )
                         Text(
-                            text = "${selectedPackages.size} apps selected",
+                            text = stringResource(R.string.label_apps_selected, selectedPackages.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -532,12 +534,12 @@ fun EditFolderDialog(
                         IconButton(onClick = onDelete) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Delete folder",
+                                contentDescription = stringResource(R.string.menu_delete_folder),
                                 tint = MaterialTheme.colorScheme.error,
                             )
                         }
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = "Close")
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close))
                         }
                     }
                 }
@@ -545,15 +547,18 @@ fun EditFolderDialog(
                 OutlinedTextField(
                     value = titleText,
                     onValueChange = { titleText = it },
-                    label = { Text("Folder name") },
+                    label = { Text(stringResource(R.string.editor_folder_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 ExpressiveConnectedButtonGroup(
                     items = listOf(
-                        ExpressiveButtonGroupItem(false, "Apps"),
-                        ExpressiveButtonGroupItem(true, if (showGestures) "Gestures & look" else "Look"),
+                        ExpressiveButtonGroupItem(false, stringResource(R.string.editor_tab_apps)),
+                        ExpressiveButtonGroupItem(
+                            true,
+                            stringResource(if (showGestures) R.string.editor_tab_gestures_look else R.string.editor_tab_look),
+                        ),
                     ),
                     selectedValue = showOptionsTab,
                     onSelect = { showOptionsTab = it },
@@ -587,12 +592,12 @@ fun EditFolderDialog(
                 OutlinedTextField(
                     value = appQuery,
                     onValueChange = { appQuery = it },
-                    placeholder = { Text("Search apps to add or remove...") },
+                    placeholder = { Text(stringResource(R.string.editor_search_apps_folder)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = if (appQuery.isNotEmpty()) {
                         {
                             IconButton(onClick = { appQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear")
+                                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear))
                             }
                         }
                     } else null,
@@ -674,13 +679,14 @@ fun EditFolderDialog(
                 }
                 } // Apps tab
 
+                val defaultFolderTitle = stringResource(R.string.label_folder_default)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(onClick = onDismiss) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.action_cancel))
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
@@ -688,7 +694,7 @@ fun EditFolderDialog(
                         onClick = {
                             onSave(
                                 folder.copy(
-                                    title = titleText.trim().ifBlank { "Folder" },
+                                    title = titleText.trim().ifBlank { defaultFolderTitle },
                                     packages = selectedPackages.distinct(),
                                     coverMode = coverMode,
                                     swipeUpAction = swipeUp,
@@ -702,7 +708,7 @@ fun EditFolderDialog(
                             )
                         },
                     ) {
-                        Text("Save")
+                        Text(stringResource(R.string.action_save))
                     }
                 }
             }
@@ -765,7 +771,7 @@ private fun FolderOptionsSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Label("Large folder (2×2)", "Takes 4 Home cells and shows its first apps as icons you can tap")
+                    Label(stringResource(R.string.editor_large_folder), stringResource(R.string.editor_large_folder_hint))
                 }
                 Switch(checked = large, onCheckedChange = onLarge)
             }
@@ -777,13 +783,16 @@ private fun FolderOptionsSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Label("Cover mode", "Tap opens the first app, swipe up opens the folder")
+                    Label(stringResource(R.string.editor_cover_mode), stringResource(R.string.editor_cover_mode_hint))
                 }
                 Switch(checked = coverMode, onCheckedChange = onCoverMode)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Label("Swipe up on the icon", if (coverMode) "Opens the folder in cover mode" else null)
+                Label(
+                    stringResource(R.string.editor_swipe_up_icon),
+                    if (coverMode) stringResource(R.string.editor_swipe_up_cover_hint) else null,
+                )
                 if (!coverMode) {
                     ExpressiveConnectedButtonGroup(
                         items = folderGestureItems(includeOpen = true),
@@ -795,7 +804,7 @@ private fun FolderOptionsSection(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Label("Swipe down on the icon")
+                Label(stringResource(R.string.editor_swipe_down_icon))
                 ExpressiveConnectedButtonGroup(
                     items = folderGestureItems(includeOpen = !coverMode),
                     selectedValue = if (coverMode && swipeDown == FolderGesture.OPEN) FolderGesture.NONE else swipeDown,
@@ -807,8 +816,9 @@ private fun FolderOptionsSection(
         }
 
         if (locationOptions != null) {
+            val defaultFolderTitle = stringResource(R.string.label_folder_default)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Label("Location", "Put this folder inside another folder, or keep it on Home")
+                Label(stringResource(R.string.editor_location), stringResource(R.string.editor_location_hint))
                 @Composable
                 fun LocationRow(id: String?, title: String) {
                     Row(
@@ -823,14 +833,19 @@ private fun FolderOptionsSection(
                         Text(text = title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                LocationRow(null, "Home screen")
-                locationOptions.forEach { option -> LocationRow(option.id, "Inside “${option.title.ifBlank { "Folder" }}”") }
+                LocationRow(null, stringResource(R.string.editor_location_home))
+                locationOptions.forEach { option ->
+                    LocationRow(
+                        option.id,
+                        stringResource(R.string.editor_location_inside, option.title.ifBlank { defaultFolderTitle }),
+                    )
+                }
             }
             HorizontalDivider()
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label("Folder icon preview", "Auto shows 2×2 for up to 4 apps, 3×3 above that")
+            Label(stringResource(R.string.editor_folder_preview), stringResource(R.string.editor_folder_preview_hint))
             ExpressiveConnectedButtonGroup(
                 items = FolderPreviewGrid.entries.map { ExpressiveButtonGroupItem(it, it.label) },
                 selectedValue = previewGrid,
@@ -840,7 +855,7 @@ private fun FolderOptionsSection(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Label("Folder window layout", "Applies to every folder")
+            Label(stringResource(R.string.editor_folder_window_layout), stringResource(R.string.editor_folder_window_layout_hint))
             ExpressiveConnectedButtonGroup(
                 items = FolderPopupMode.entries.map { ExpressiveButtonGroupItem(it, it.label) },
                 selectedValue = popupMode,

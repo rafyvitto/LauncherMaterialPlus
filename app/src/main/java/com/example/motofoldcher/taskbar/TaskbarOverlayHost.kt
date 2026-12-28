@@ -121,7 +121,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.compose.ui.res.stringResource
 import com.rafyvitto.MotoFoldcher.BuildConfig
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
@@ -1524,7 +1526,7 @@ private fun FloatingAppDrawerOverlay(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
-                            placeholder = { Text("Search apps", color = drawerMutedColor) },
+                            placeholder = { Text(stringResource(R.string.search_apps), color = drawerMutedColor) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = drawerMutedColor) },
                             trailingIcon = {
                                 if (query.isNotEmpty()) {

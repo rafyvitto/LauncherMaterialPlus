@@ -116,6 +116,8 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.res.stringResource
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.AppCategory
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
@@ -563,7 +565,7 @@ fun LawnchairAppDrawer(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
-                    contentDescription = "Search apps",
+                    contentDescription = stringResource(R.string.search_apps),
                     tint = searchIconTint,
                     modifier = Modifier.size(23.dp),
                 )
@@ -574,7 +576,7 @@ fun LawnchairAppDrawer(
                 ) {
                     if (query.isEmpty()) {
                         Text(
-                            text = "Search apps",
+                            text = stringResource(R.string.search_apps),
                             color = searchTextTint.copy(alpha = 0.52f),
                             fontSize = 15.sp,
                         )
@@ -599,14 +601,15 @@ fun LawnchairAppDrawer(
                 }
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = searchTextTint.copy(alpha = 0.85f))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear), tint = searchTextTint.copy(alpha = 0.85f))
                     }
                 } else {
                     Box {
+                        val defaultFolderTitle = stringResource(R.string.label_folder_default)
                         IconButton(onClick = { showOverflow = true }) {
                             Icon(
                                 Icons.Default.MoreVert,
-                                contentDescription = "Drawer options",
+                                contentDescription = stringResource(R.string.drawer_options_cd),
                                 tint = searchTextTint.copy(alpha = 0.58f),
                             )
                         }
@@ -618,7 +621,7 @@ fun LawnchairAppDrawer(
                         ) {
                             ThemedContextMenuRow(
                                 icon = Icons.Outlined.Palette,
-                                label = "Theme & appearance",
+                                label = stringResource(R.string.drawer_menu_theme),
                                 onClick = {
                                     showOverflow = false
                                     onOpenSettings(SettingsDestination.THEME)
@@ -626,7 +629,7 @@ fun LawnchairAppDrawer(
                             )
                             ThemedContextMenuRow(
                                 icon = Icons.Outlined.Apps,
-                                label = "App drawer settings",
+                                label = stringResource(R.string.drawer_menu_settings),
                                 onClick = {
                                     showOverflow = false
                                     onOpenSettings(SettingsDestination.APP_DRAWER)
@@ -635,13 +638,13 @@ fun LawnchairAppDrawer(
                             if (drawerFoldersEnabled) {
                                 ThemedContextMenuRow(
                                     icon = Icons.Outlined.CreateNewFolder,
-                                    label = "New drawer folder",
+                                    label = stringResource(R.string.drawer_menu_new_folder),
                                     onClick = {
                                         showOverflow = false
                                         keyboard?.hide()
                                         val draft = com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry(
                                             id = DrawerFolders.ID_PREFIX + System.currentTimeMillis(),
-                                            title = "Folder",
+                                            title = defaultFolderTitle,
                                         )
                                         draftDrawerFolder = draft
                                         editingDrawerFolderId = draft.id
@@ -649,7 +652,7 @@ fun LawnchairAppDrawer(
                                 )
                                 ThemedContextMenuRow(
                                     icon = Icons.Outlined.SwapVert,
-                                    label = "Arrange apps & folders",
+                                    label = stringResource(R.string.drawer_menu_arrange),
                                     onClick = {
                                         showOverflow = false
                                         keyboard?.hide()
@@ -660,7 +663,7 @@ fun LawnchairAppDrawer(
                             if (isFoldableDevice) {
                                 ThemedContextMenuRow(
                                     icon = Icons.Outlined.DevicesFold,
-                                    label = "Foldable screen",
+                                    label = stringResource(R.string.drawer_menu_foldable),
                                     onClick = {
                                         showOverflow = false
                                         onOpenSettings(SettingsDestination.FOLDABLE)
@@ -669,7 +672,7 @@ fun LawnchairAppDrawer(
                             }
                             ThemedContextMenuRow(
                                 icon = Icons.Outlined.Home,
-                                label = "Home settings",
+                                label = stringResource(R.string.drawer_menu_home_settings),
                                 onClick = {
                                     showOverflow = false
                                     onOpenSettings(SettingsDestination.HOME_SCREEN)
@@ -1327,7 +1330,7 @@ private fun DrawerCategoryChips(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = cat?.label ?: "All",
+                        text = if (cat != null) stringResource(cat.labelRes) else stringResource(R.string.label_all),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,

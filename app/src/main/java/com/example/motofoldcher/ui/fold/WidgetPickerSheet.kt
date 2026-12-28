@@ -131,6 +131,8 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.HomeDragState
 import com.rafyvitto.MotoFoldcher.fold.HomeReorderLogic
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
@@ -935,7 +937,7 @@ fun rememberWidgetAdder(
             finalize(item, id, page, pane, offsetX, offsetY)
         } else {
             controller.deleteId(id)
-            Toast.makeText(context, "Widget permission denied", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.widget_permission_denied, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -971,7 +973,7 @@ fun rememberWidgetAdder(
                     controller.deleteId(widgetId)
                     pendingItem = null
                     pendingWidgetId = -1
-                    Toast.makeText(context, "Unable to bind widget on this device", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, R.string.widget_bind_error, Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1437,7 +1439,7 @@ fun HostedWidgetCard(
                                                     if (toRemove) {
                                                         controller.deleteId(entry.appWidgetId)
                                                         latestOnRemove()
-                                                        Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                                        Toast.makeText(context, R.string.widget_removed, Toast.LENGTH_SHORT).show()
                                                     } else if (toSettings) {
                                                         onConfigureWidget(entry.appWidgetId)
                                                     } else {
@@ -1550,7 +1552,7 @@ fun HostedWidgetCard(
                             onClick = {
                                 controller.deleteId(entry.appWidgetId)
                                 onRemove()
-                                Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, R.string.widget_removed, Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.size(32.dp),
                         ) {
@@ -2063,7 +2065,7 @@ fun WidgetResizeOverlay(
                             if (isUnfoldedSplit) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
-                                    text = { Text("Move to other screen half") },
+                                    text = { Text(stringResource(R.string.widget_move_other_half)) },
                                     onClick = {
                                         showOverflowMenu = false
                                         onSwapPane()
@@ -2072,7 +2074,7 @@ fun WidgetResizeOverlay(
                             }
                             DropdownMenuItem(
                                 leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
-                                text = { Text("Move to next page") },
+                                text = { Text(stringResource(R.string.menu_move_next_page)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     onMovePage(1)
@@ -2081,7 +2083,7 @@ fun WidgetResizeOverlay(
                             if (entry.pageIndex > 0) {
                                 DropdownMenuItem(
                                     leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
-                                    text = { Text("Move to previous page") },
+                                    text = { Text(stringResource(R.string.menu_move_prev_page)) },
                                     onClick = {
                                         showOverflowMenu = false
                                         onMovePage(-1)
@@ -2092,7 +2094,7 @@ fun WidgetResizeOverlay(
                         if (!widgetPkg.isNullOrBlank()) {
                             DropdownMenuItem(
                                 leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
-                                text = { Text("App info") },
+                                text = { Text(stringResource(R.string.action_app_info)) },
                                 onClick = {
                                     showOverflowMenu = false
                                     try {
@@ -2120,7 +2122,7 @@ fun WidgetResizeOverlay(
                             onFinishResize()
                             controller.deleteId(entry.appWidgetId)
                             onRemove()
-                            Toast.makeText(context, "Widget removed", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, R.string.widget_removed, Toast.LENGTH_SHORT).show()
                         },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -2260,22 +2262,18 @@ fun WidgetPickerSheet(
         ) {
             Column {
                 Text(
-                    text = "Widgets",
+                    text = stringResource(R.string.widgets_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = if (isLoading) {
-                        "Loading available widgets..."
-                    } else {
-                        "Touch & hold a widget to drag it onto Home"
-                    },
+                    text = stringResource(if (isLoading) R.string.widgets_loading else R.string.widgets_subtitle_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(onClick = onClose) {
-                Icon(Icons.Default.Close, contentDescription = "Close Widget Picker")
+                Icon(Icons.Default.Close, contentDescription = stringResource(R.string.widgets_close_cd))
             }
         }
 
@@ -2285,12 +2283,12 @@ fun WidgetPickerSheet(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Search widgets...") },
+            placeholder = { Text(stringResource(R.string.widgets_search_placeholder)) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear")
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear))
                     }
                 }
             },
@@ -2317,7 +2315,7 @@ fun WidgetPickerSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "No matching widgets found",
+                    text = stringResource(R.string.widgets_none_found),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -2370,7 +2368,11 @@ fun WidgetPickerSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${group.widgets.size} widget${if (group.widgets.size == 1) "" else "s"}",
+                                        text = if (group.widgets.size == 1) {
+                                            stringResource(R.string.widgets_count_one)
+                                        } else {
+                                            stringResource(R.string.widgets_count_many, group.widgets.size)
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -2476,7 +2478,7 @@ fun WidgetPickerSheet(
                                                             )
                                                             Spacer(modifier = Modifier.width(3.dp))
                                                             Text(
-                                                                text = "Hold & drag",
+                                                                text = stringResource(R.string.widgets_hold_and_drag),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                             )

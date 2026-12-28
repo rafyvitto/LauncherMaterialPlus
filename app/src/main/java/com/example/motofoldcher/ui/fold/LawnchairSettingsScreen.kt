@@ -11,6 +11,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
 import com.rafyvitto.MotoFoldcher.ui.theme.IconGesture
 import com.rafyvitto.MotoFoldcher.ui.theme.iconGesture
@@ -227,54 +230,72 @@ enum class SettingsDestination(
     val subtitle: String,
     val icon: ImageVector,
     val keywords: String,
+    @StringRes val titleRes: Int,
+    @StringRes val subtitleRes: Int,
 ) {
     THEME(
         title = "Theme & Icon Pack",
         subtitle = "Accent color, color style, Liquid Glass, Material You & Icon Pack",
         icon = Icons.Default.Palette,
         keywords = "theme accent color palette style vibrant pastel monochrome amoled liquid glass expressive material you lite dynamic color icon pack shape size dark light scrim highlight bounce welcome setup",
+        titleRes = R.string.settings_cat_theme_title,
+        subtitleRes = R.string.settings_cat_theme_sub,
     ),
     HOME_SCREEN(
         title = "Home & Search Bar",
         subtitle = "Animations, folders, depth shadow, popup menu, search bar & widgets",
         icon = Icons.Default.Home,
         keywords = "home search bar google qsb voice lens placement movable drag drop resize widget corner radius padding backdrop grid columns glance clock labels page dots lock swipe animation app opening launch zoom slide crossfade folder opening spring morph popup menu animation depth cube stack fade wallpaper shadow paginated pages scrolling edit icon rename",
+        titleRes = R.string.settings_cat_home_title,
+        subtitleRes = R.string.settings_cat_home_sub,
     ),
     FOLDABLE(
         title = "Foldable screen",
         subtitle = "Large screen layout, dock, drawer, transitions",
         icon = Icons.Default.DevicesFold,
         keywords = "foldable hinge angle unfold transition window wave book simple dock merge side two pages expand independent",
+        titleRes = R.string.settings_cat_foldable_title,
+        subtitleRes = R.string.settings_cat_foldable_sub,
     ),
     DOCK(
         title = "Dock",
         subtitle = "Dock visibility, background style & color, cover slots",
         icon = Icons.Default.Dock,
         keywords = "dock pill background style color tint opacity slots merge side",
+        titleRes = R.string.settings_cat_dock_title,
+        subtitleRes = R.string.settings_cat_dock_sub,
     ),
     TASKBAR(
         title = "Taskbar (Experimental)",
         subtitle = "Floating recents & app drawer that stays over other apps",
         icon = Icons.Default.ViewCarousel,
         keywords = "taskbar persistent recents floating overlay app drawer oneui samsung experimental handle unfolded",
+        titleRes = R.string.settings_cat_taskbar_title,
+        subtitleRes = R.string.settings_cat_taskbar_sub,
     ),
     APP_DRAWER(
         title = "App drawer",
         subtitle = "Drawer style & color, suggestions, A-Z rail, hidden apps",
         icon = Icons.Default.Apps,
         keywords = "drawer background style color tint opacity suggestions recent fast scroller alphabet hidden apps search bottom columns",
+        titleRes = R.string.settings_cat_drawer_title,
+        subtitleRes = R.string.settings_cat_drawer_sub,
     ),
     GESTURES(
         title = "Gestures & App Pair",
         subtitle = "Swipe up/down, double tap, home button, sensitivity & App Pair",
         icon = Icons.Default.Gesture,
         keywords = "gestures swipe up down double tap home button quick settings notifications sensitivity app pair split screen",
+        titleRes = R.string.settings_cat_gestures_title,
+        subtitleRes = R.string.settings_cat_gestures_sub,
     ),
     BACKUP(
         title = "Backup & restore",
         subtitle = "Save or restore settings, layout, icons, widgets & wallpaper",
         icon = Icons.Default.Backup,
         keywords = "backup restore export import lawnchair zip layout widgets wallpaper icons settings",
+        titleRes = R.string.settings_cat_backup_title,
+        subtitleRes = R.string.settings_cat_backup_sub,
     ),
     ABOUT(
         title = "About",
@@ -288,6 +309,12 @@ enum class SettingsDestination(
             "about update updates check release download github rafyvitto credits lawnchair joc kotlolipapos expressive supernova haze repo source version ko-fi kofi support donate tip"
         } else {
             "about github rafyvitto credits lawnchair joc kotlolipapos expressive supernova haze repo source version ko-fi kofi support donate tip"
+        },
+        titleRes = R.string.settings_cat_about_title,
+        subtitleRes = if (BuildConfig.ENABLE_GITHUB_UPDATER) {
+            R.string.settings_cat_about_sub_github
+        } else {
+            R.string.settings_cat_about_sub_play
         },
     ),
 }
@@ -472,9 +499,10 @@ fun LawnchairSettingsOverlay(
                         ) { (dest, openSubTitle) ->
                             val resolvedTitle = when {
                                 openSubTitle != null -> openSubTitle
-                                dest == null -> "Launcher settings"
-                                dest == SettingsDestination.GESTURES && !isFoldableDevice -> "Gestures"
-                                else -> dest.title
+                                dest == null -> stringResource(R.string.settings_title)
+                                dest == SettingsDestination.GESTURES && !isFoldableDevice ->
+                                    stringResource(R.string.settings_cat_gestures_title_phone)
+                                else -> stringResource(dest.titleRes)
                             }
                             Column {
                                 Text(
@@ -483,14 +511,14 @@ fun LawnchairSettingsOverlay(
                                 )
                                 if (openSubTitle != null && dest != null) {
                                     Text(
-                                        text = dest.title,
+                                        text = stringResource(dest.titleRes),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 } else if (dest == null) {
                                     Text(
                                         text = if (isFoldableDevice) {
-                                            "${settings.launcherStyle.label} • Foldable Edition"
+                                            stringResource(R.string.settings_subtitle_foldable, settings.launcherStyle.label)
                                         } else {
                                             settings.launcherStyle.label
                                         },
@@ -691,7 +719,7 @@ private fun SettingsDashboardList(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Search settings",
+                            text = stringResource(R.string.settings_search_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -710,7 +738,7 @@ private fun SettingsDashboardList(
                 }
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear), modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -750,13 +778,13 @@ private fun SettingsDashboardList(
                                 "${settings.coverDockSlots} dock slots"
                             }
                         } else {
-                            "Hidden"
+                            stringResource(R.string.settings_summary_hidden)
                         }
                     SettingsDestination.TASKBAR ->
                         if (settings.taskbarEnabled) {
                             "${settings.taskbarDisplayMode.label} • ${settings.taskbarRecentCount} recents"
                         } else {
-                            "Off • Floating recents & app drawer"
+                            stringResource(R.string.settings_summary_taskbar_off)
                         }
                     SettingsDestination.APP_DRAWER ->
                         if (isFoldableDevice) {
@@ -765,14 +793,18 @@ private fun SettingsDashboardList(
                             "${settings.hiddenPackages.size} hidden"
                         }
                     SettingsDestination.GESTURES ->
-                        if (isFoldableDevice) dest.subtitle else "Swipe up/down, double tap, home button & sensitivity"
-                    else -> dest.subtitle
+                        stringResource(
+                            if (isFoldableDevice) R.string.settings_cat_gestures_sub else R.string.settings_cat_gestures_sub_phone,
+                        )
+                    else -> stringResource(dest.subtitleRes)
                 }
-                val displayTitle = if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
-                    "Gestures"
-                } else {
-                    dest.title
-                }
+                val displayTitle = stringResource(
+                    if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
+                        R.string.settings_cat_gestures_title_phone
+                    } else {
+                        dest.titleRes
+                    },
+                )
                 val badgeShape = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
                     M3ExpressivePolygons.Cookie10Sided
                 } else {
@@ -3363,7 +3395,7 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
                 },
             )
         } catch (_: Exception) {
-            Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.about_open_link_error, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -3425,16 +3457,14 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "by rafyvitto • v$versionName",
+                            text = stringResource(R.string.about_by_version, versionName),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = if (isFoldableDevice) {
-                                "First-class foldable home experience with Material 3 Expressive & Liquid Glass."
-                            } else {
-                                "Modern home experience with Material 3 Expressive & Liquid Glass."
-                            },
+                            text = stringResource(
+                                if (isFoldableDevice) R.string.about_tagline_fold else R.string.about_tagline_phone,
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -3480,8 +3510,8 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
         AboutPrivacyPolicyCard(onOpenPrivacyPolicy = { openExternalUrl(PRIVACY_POLICY_URL) })
 
         SettingsSubMenuEntry(
-            title = "Credits",
-            summary = "Projects and people whose work inspired or powers LauncherMaterialPlus",
+            title = stringResource(R.string.about_credits_title),
+            summary = stringResource(R.string.about_credits_summary),
             icon = Icons.Default.Groups,
             content = { AboutCreditsList(onOpenUrl = { url -> openExternalUrl(url) }) },
         )
@@ -3527,19 +3557,19 @@ private fun AboutPrivacyPolicyCard(onOpenPrivacyPolicy: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "Privacy Policy",
+                    text = stringResource(R.string.about_privacy_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Zero data collection — all launcher data stays on your device",
+                    text = stringResource(R.string.about_privacy_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = "Open Privacy Policy",
+                contentDescription = stringResource(R.string.about_privacy_title),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )
@@ -3606,12 +3636,12 @@ private fun AboutSupportCard(onSupport: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = "Support development",
+                        text = stringResource(R.string.about_support_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "LauncherMaterialPlus is free and open source. If you enjoy it, you can buy me a coffee.",
+                        text = stringResource(R.string.about_support_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                     )
@@ -3635,7 +3665,7 @@ private fun AboutSupportCard(onSupport: () -> Unit) {
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Support me on Ko-fi",
+                    text = stringResource(R.string.about_support_button),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

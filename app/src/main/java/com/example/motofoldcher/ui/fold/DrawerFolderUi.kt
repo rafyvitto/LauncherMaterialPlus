@@ -57,6 +57,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.res.stringResource
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DrawerItem
 import com.rafyvitto.MotoFoldcher.fold.HomeFolderEntry
@@ -297,18 +299,18 @@ internal fun DrawerFolderTileHost(
                 expanded = true,
                 settings = settings,
                 onDismiss = onDismissMenu,
-                headerTitle = item.folder.title.ifBlank { "Folder" },
-                headerSubtitle = "${item.apps.size} apps",
+                headerTitle = item.folder.title.ifBlank { stringResource(R.string.label_folder_default) },
+                headerSubtitle = stringResource(R.string.label_apps_count, item.apps.size),
             ) {
                 ThemedContextMenuRow(
                     icon = Icons.Outlined.Edit,
-                    label = "Edit folder",
+                    label = stringResource(R.string.menu_edit_folder),
                     onClick = { onDismissMenu(); onEdit() },
                     gestureIndex = 0,
                 )
                 ThemedContextMenuRow(
                     icon = Icons.Outlined.Delete,
-                    label = "Delete folder",
+                    label = stringResource(R.string.menu_delete_folder),
                     onClick = { onDismissMenu(); onDelete() },
                     isDestructive = true,
                     gestureIndex = 1,
@@ -372,7 +374,7 @@ private fun DrawerDialogShell(
                             )
                         }
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close)) }
                 }
                 content()
             }
@@ -391,7 +393,7 @@ internal fun AddToDrawerFolderDialog(
     onDismiss: () -> Unit,
 ) {
     DrawerDialogShell(
-        title = "Add to drawer folder",
+        title = stringResource(R.string.drawer_add_to_folder_title),
         subtitle = appLabel,
         settings = settings,
         onDismiss = onDismiss,
@@ -410,7 +412,7 @@ internal fun AddToDrawerFolderDialog(
                     Icon(Icons.Outlined.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(14.dp))
                     Text(
-                        text = folder.title.ifBlank { "Folder" },
+                        text = folder.title.ifBlank { stringResource(R.string.label_folder_default) },
                         style = MaterialTheme.typography.bodyLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -435,7 +437,7 @@ internal fun AddToDrawerFolderDialog(
                     Icon(Icons.Outlined.CreateNewFolder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(14.dp))
                     Text(
-                        text = "New folder",
+                        text = stringResource(R.string.label_new_folder),
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -493,8 +495,8 @@ internal fun ArrangeDrawerDialog(
     }
 
     DrawerDialogShell(
-        title = "Arrange apps & folders",
-        subtitle = "Long-press a row and drag it to a new spot",
+        title = stringResource(R.string.drawer_menu_arrange),
+        subtitle = stringResource(R.string.drawer_arrange_subtitle),
         settings = settings,
         onDismiss = onDismiss,
     ) {
@@ -593,7 +595,7 @@ internal fun ArrangeDrawerDialog(
                         Text(
                             text = when (item) {
                                 is DrawerItem.App -> settings.customAppLabels[item.app.packageName] ?: item.app.label
-                                is DrawerItem.Folder -> item.folder.title.ifBlank { "Folder" }
+                                is DrawerItem.Folder -> item.folder.title.ifBlank { stringResource(R.string.label_folder_default) }
                             },
                             style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1,
@@ -601,7 +603,7 @@ internal fun ArrangeDrawerDialog(
                         )
                         if (item is DrawerItem.Folder) {
                             Text(
-                                text = "Folder · ${item.apps.size} apps",
+                                text = stringResource(R.string.drawer_folder_apps_meta, item.apps.size),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -609,7 +611,7 @@ internal fun ArrangeDrawerDialog(
                     }
                     Icon(
                         imageVector = Icons.Default.DragHandle,
-                        contentDescription = "Drag to reorder",
+                        contentDescription = stringResource(R.string.drawer_drag_to_reorder),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxHeight().padding(horizontal = 8.dp),
                     )
@@ -617,11 +619,11 @@ internal fun ArrangeDrawerDialog(
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onResetAlphabetical) { Text("Reset to A–Z") }
+            TextButton(onClick = onResetAlphabetical) { Text(stringResource(R.string.action_reset_az)) }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { onSave(order.map { it.key }) }) { Text("Save") }
+            Button(onClick = { onSave(order.map { it.key }) }) { Text(stringResource(R.string.action_save)) }
         }
     }
 }

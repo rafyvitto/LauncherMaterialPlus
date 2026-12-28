@@ -61,9 +61,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.annotation.StringRes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
@@ -84,34 +87,34 @@ import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 
 private enum class WelcomeStep(
-    val tag: String,
-    val title: String,
-    val subtitle: String,
+    @StringRes val tagRes: Int,
+    @StringRes val titleRes: Int,
+    @StringRes val subtitleRes: Int,
 ) {
     FEATURE_TOUR(
-        tag = "Tour",
-        title = "Welcome to LauncherMaterialPlus",
-        subtitle = "Swipe through what makes your new home screen tick — or jump straight into setup.",
+        tagRes = R.string.welcome_tag_tour,
+        titleRes = R.string.welcome_title_tour,
+        subtitleRes = R.string.welcome_subtitle_tour,
     ),
     VISUAL_STYLE(
-        tag = "Style",
-        title = "Pick your design system",
-        subtitle = "Pick a visual style for your launcher. You can change this anytime in Settings.",
+        tagRes = R.string.welcome_tag_style,
+        titleRes = R.string.welcome_title_style,
+        subtitleRes = R.string.welcome_subtitle_style,
     ),
     ICON_PACK(
-        tag = "Icons",
-        title = "Choose your icon style",
-        subtitle = "Match your wallpaper with Material You icons, use original app icons, or apply an installed icon pack.",
+        tagRes = R.string.welcome_tag_icons,
+        titleRes = R.string.welcome_title_icons,
+        subtitleRes = R.string.welcome_subtitle_icons,
     ),
     DRAWER_LAYOUT(
-        tag = "App Drawer",
-        title = "Set up your App Drawer",
-        subtitle = "Choose how apps arrange when your foldable screen opens, plus search and suggestion controls.",
+        tagRes = R.string.welcome_tag_drawer,
+        titleRes = R.string.welcome_title_drawer,
+        subtitleRes = R.string.welcome_subtitle_drawer_fold,
     ),
     FOLDABLE_HOME(
-        tag = "Home & Search",
-        title = "Foldable Home & Search Bar",
-        subtitle = "Pick your unfolded home layout and choose Google Search or Launcher search for your home screen.",
+        tagRes = R.string.welcome_tag_home,
+        titleRes = R.string.welcome_title_home_fold,
+        subtitleRes = R.string.welcome_subtitle_home_fold,
     ),
 }
 
@@ -172,14 +175,19 @@ fun WelcomeOnboardingScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "Step ${stepIndex + 1} of ${steps.size} • ${currentStep.tag}",
+                                text = stringResource(
+                                    R.string.welcome_step_indicator,
+                                    stepIndex + 1,
+                                    steps.size,
+                                    stringResource(currentStep.tagRes),
+                                ),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
                     TextButton(onClick = onComplete) {
-                        Text("Skip", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.action_skip), fontWeight = FontWeight.SemiBold)
                     }
                 }
 
@@ -195,17 +203,19 @@ fun WelcomeOnboardingScreen(
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
-                val stepTitle = when {
-                    !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME -> "Home & Search Bar"
-                    else -> currentStep.title
-                }
-                val stepSubtitle = when {
-                    !isFoldableDevice && currentStep == WelcomeStep.DRAWER_LAYOUT ->
-                        "Configure search position and recent app suggestions for your App Drawer."
-                    !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME ->
-                        "Choose Google Search or Launcher search for your home screen and set LauncherMaterialPlus as your default launcher."
-                    else -> currentStep.subtitle
-                }
+                val stepTitle = stringResource(
+                    when {
+                        !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME -> R.string.welcome_title_home_phone
+                        else -> currentStep.titleRes
+                    },
+                )
+                val stepSubtitle = stringResource(
+                    when {
+                        !isFoldableDevice && currentStep == WelcomeStep.DRAWER_LAYOUT -> R.string.welcome_subtitle_drawer_phone
+                        !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME -> R.string.welcome_subtitle_home_phone
+                        else -> currentStep.subtitleRes
+                    },
+                )
                 Text(
                     text = stepTitle,
                     style = MaterialTheme.typography.headlineMedium,
@@ -257,7 +267,7 @@ fun WelcomeOnboardingScreen(
                                     ) {
                                         Column(modifier = Modifier.padding(14.dp)) {
                                             FoldOptionGridPicker(
-                                                title = "Unfolded app drawer layout",
+                                                title = stringResource(R.string.welcome_unfolded_drawer_layout),
                                                 options = FoldDrawerLayout.entries,
                                                 selected = settings.drawerLayout,
                                                 previewAnimation = null,
@@ -278,8 +288,8 @@ fun WelcomeOnboardingScreen(
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         SwitchPreferenceRow(
-                                            title = "Bottom search bar",
-                                            subtitle = "Place the drawer search field near the bottom for easier reach",
+                                            title = stringResource(R.string.welcome_bottom_search_bar),
+                                            subtitle = stringResource(R.string.welcome_bottom_search_bar_desc),
                                             checked = settings.drawerSearchAtBottom,
                                             onCheckedChange = { checked ->
                                                 onUpdate { it.copy(drawerSearchAtBottom = checked) }
@@ -287,8 +297,8 @@ fun WelcomeOnboardingScreen(
                                         )
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                         SwitchPreferenceRow(
-                                            title = "App suggestions",
-                                            subtitle = "Show your most recently opened apps at the top of the drawer",
+                                            title = stringResource(R.string.welcome_app_suggestions),
+                                            subtitle = stringResource(R.string.welcome_app_suggestions_desc),
                                             checked = settings.drawerShowSuggestions,
                                             onCheckedChange = { checked ->
                                                 onUpdate { it.copy(drawerShowSuggestions = checked) }
@@ -307,7 +317,7 @@ fun WelcomeOnboardingScreen(
                                     ) {
                                         Column(modifier = Modifier.padding(14.dp)) {
                                             FoldOptionGridPicker(
-                                                title = "Unfolded home layout",
+                                                title = stringResource(R.string.welcome_unfolded_home_layout),
                                                 options = FoldHomeLayout.entries,
                                                 selected = settings.homeLayout,
                                                 previewAnimation = settings.transitionStyle,
@@ -319,7 +329,7 @@ fun WelcomeOnboardingScreen(
                                 }
 
                                 Text(
-                                    text = "Home search bar provider",
+                                    text = stringResource(R.string.welcome_search_provider),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -343,7 +353,7 @@ fun WelcomeOnboardingScreen(
                                 }
 
                                 Text(
-                                    text = "Search bar placement",
+                                    text = stringResource(R.string.welcome_search_placement),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -358,11 +368,13 @@ fun WelcomeOnboardingScreen(
                                             onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
                                             label = {
                                                 Text(
-                                                    text = when (placement) {
-                                                        SearchBarPlacement.ABOVE_DOCK -> "Above dock"
-                                                        SearchBarPlacement.BELOW_DOCK -> "Below dock"
-                                                        SearchBarPlacement.TOP -> "Top of screen"
-                                                    },
+                                                    text = stringResource(
+                                                        when (placement) {
+                                                            SearchBarPlacement.ABOVE_DOCK -> R.string.welcome_placement_above_dock
+                                                            SearchBarPlacement.BELOW_DOCK -> R.string.welcome_placement_below_dock
+                                                            SearchBarPlacement.TOP -> R.string.welcome_placement_top
+                                                        },
+                                                    ),
                                                     maxLines = 1,
                                                 )
                                             },
@@ -376,7 +388,7 @@ fun WelcomeOnboardingScreen(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Set LauncherMaterialPlus as Default Home App")
+                                    Text(stringResource(R.string.welcome_set_default_home))
                                 }
                             }
                         }
@@ -414,7 +426,7 @@ fun WelcomeOnboardingScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Back", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.action_back), style = MaterialTheme.typography.labelLarge)
                         }
                     } else {
                         Spacer(modifier = Modifier.width(8.dp))
@@ -427,7 +439,7 @@ fun WelcomeOnboardingScreen(
                             variant = ExpressiveButtonVariant.FILLED,
                         ) {
                             Text(
-                                text = if (stepIndex == 0) "Get Started" else "Continue",
+                                text = stringResource(if (stepIndex == 0) R.string.action_get_started else R.string.action_continue),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -450,7 +462,7 @@ fun WelcomeOnboardingScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Finish & Launch", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_finish_launch), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -592,7 +604,7 @@ private fun WelcomeStyleStep(
             }
             Column {
                 Text(
-                    text = "Selected: $activeStyleTitle",
+                    text = stringResource(R.string.welcome_selected_style, activeStyleTitle),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -640,8 +652,8 @@ private fun WelcomeStyleStep(
     ) {
         Box(modifier = Modifier.padding(14.dp)) {
             SwitchPreferenceRow(
-                title = "Wallpaper dynamic colors",
-                subtitle = "Automatically tint clocks, icons, and surfaces from your wallpaper",
+                title = stringResource(R.string.welcome_dynamic_colors),
+                subtitle = stringResource(R.string.welcome_dynamic_colors_desc),
                 checked = settings.useDynamicColors,
                 onCheckedChange = { checked -> onUpdate { it.copy(useDynamicColors = checked) } },
             )
@@ -675,7 +687,7 @@ private fun WelcomeIconPackStep(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Live icon preview",
+                    text = stringResource(R.string.welcome_live_icon_preview),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -738,7 +750,7 @@ private fun WelcomeIconPackStep(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "Installed icon packs",
+                    text = stringResource(R.string.welcome_installed_icon_packs),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
@@ -762,7 +774,7 @@ private fun WelcomeIconPackStep(
     }
 
     Text(
-        text = "Icon shape",
+        text = stringResource(R.string.welcome_icon_shape),
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface,

@@ -85,10 +85,10 @@ class PersistentTaskbarService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Persistent Taskbar",
+            getString(R.string.taskbar_notif_channel_name),
             NotificationManager.IMPORTANCE_MIN,
         ).apply {
-            description = "Keeps the experimental floating recents taskbar active over apps"
+            description = getString(R.string.taskbar_notif_channel_desc)
             setShowBadge(false)
             enableLights(false)
             enableVibration(false)
@@ -106,8 +106,8 @@ class PersistentTaskbarService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("LauncherMaterialPlus Taskbar active")
-            .setContentText("Floating recents & app drawer ready")
+            .setContentTitle(getString(R.string.taskbar_notif_title))
+            .setContentText(getString(R.string.taskbar_notif_text))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
