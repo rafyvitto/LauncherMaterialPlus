@@ -121,6 +121,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.rafyvitto.MotoFoldcher.BuildConfig
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
@@ -559,7 +560,9 @@ class TaskbarOverlayHost(
                     refreshDisplayMetrics()
                     if (!isBarVisibleFlow.value) break
                     if (isExpandedFlow.value || isDrawerOpenFlow.value) {
-                        val recentsEveryTicks = if (TaskbarAccessibilityService.isRunning) 3 else 1
+                        val accessibilityRunning =
+                            BuildConfig.ENABLE_ACCESSIBILITY_FEATURES && TaskbarAccessibilityService.isRunning
+                        val recentsEveryTicks = if (accessibilityRunning) 3 else 1
                         if (tick % recentsEveryTicks == 0) {
                             refreshUsageRecents()
                         }

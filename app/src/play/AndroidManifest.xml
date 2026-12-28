@@ -2,15 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Google Play flavor removes All Files Access & broad media permissions; uses Photo Picker & SAF -->
+    <!-- Defensive guard: ensure no transitive dependency introduces broad storage/media permissions in Google Play builds -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
 
-    <application>
-        <!-- Google Play flavor uses standard overlay (PersistentTaskbarService) without AccessibilityService -->
-        <service
-            android:name=".taskbar.TaskbarAccessibilityService"
-            tools:node="remove" />
-    </application>
 </manifest>

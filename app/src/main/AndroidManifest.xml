@@ -7,9 +7,6 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -90,7 +87,7 @@
             android:exported="false"
             android:label="@string/settings_activity_label"
             android:theme="@style/SettingsTheme"
-            android:taskAffinity="com.rafyvitto.MotoFoldcher.settings"
+            android:taskAffinity="${applicationId}.settings"
             android:launchMode="singleTask"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode|density|fontScale" />
 
@@ -101,19 +98,6 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Displays a user-enabled floating taskbar overlay showing pinned dock apps, recent apps, and an in-app app drawer across apps" />
-        </service>
-
-        <service
-            android:name=".taskbar.TaskbarAccessibilityService"
-            android:exported="false"
-            android:label="@string/taskbar_accessibility_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/taskbar_accessibility_config" />
         </service>
 
         <!-- Notification previews in the app long-press menu (opt-in, needs Notification access). -->

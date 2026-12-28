@@ -69,6 +69,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -3284,6 +3285,7 @@ private var cachedInstalledIconPacks: List<InstalledIconPack>? = null
 private var cachedGitHubAvatarBitmap: ImageBitmap? = null
 
 private const val GITHUB_REPO_URL = "https://github.com/rafyvitto/LauncherMaterialPlus"
+private const val PRIVACY_POLICY_URL = "https://github.com/rafyvitto/LauncherMaterialPlus/blob/main/PRIVACY.md"
 private const val KOFI_URL = "https://ko-fi.com/rafyvitto"
 private const val GITHUB_AVATAR_URL = "https://avatars.githubusercontent.com/rafyvitto"
 private const val CREDIT_LAWNCHAIR_URL = "https://github.com/LawnchairLauncher/lawnchair/discussions/7400"
@@ -3475,12 +3477,73 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
 
         AboutSupportCard(onSupport = { openExternalUrl(KOFI_URL) })
 
+        AboutPrivacyPolicyCard(onOpenPrivacyPolicy = { openExternalUrl(PRIVACY_POLICY_URL) })
+
         SettingsSubMenuEntry(
             title = "Credits",
             summary = "Projects and people whose work inspired or powers LauncherMaterialPlus",
             icon = Icons.Default.Groups,
             content = { AboutCreditsList(onOpenUrl = { url -> openExternalUrl(url) }) },
         )
+    }
+}
+
+@Composable
+private fun AboutPrivacyPolicyCard(onOpenPrivacyPolicy: () -> Unit) {
+    val glass = LocalSettingsGlass.current
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (glass.active) 0.55f else 1f),
+        border = settingsGlassBorder(glass)
+            ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .settingsGlassSheen(glass)
+            .clickable(onClick = onOpenPrivacyPolicy),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Policy,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Privacy Policy",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Zero data collection — all launcher data stays on your device",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = "Open Privacy Policy",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

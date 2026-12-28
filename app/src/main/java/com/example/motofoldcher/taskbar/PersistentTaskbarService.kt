@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import com.rafyvitto.MotoFoldcher.BuildConfig
 import com.rafyvitto.MotoFoldcher.MainActivity
 import com.rafyvitto.MotoFoldcher.R
 
@@ -40,7 +41,9 @@ class PersistentTaskbarService : Service() {
         isRunning = true
         startSilentForeground()
 
-        if (TaskbarAccessibilityService.isRunning || !TaskbarRecentsResolver.hasOverlayPermission(this)) {
+        val accessibilityRunning =
+            BuildConfig.ENABLE_ACCESSIBILITY_FEATURES && TaskbarAccessibilityService.isRunning
+        if (accessibilityRunning || !TaskbarRecentsResolver.hasOverlayPermission(this)) {
             stopSelf()
             return
         }
@@ -54,7 +57,9 @@ class PersistentTaskbarService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startSilentForeground()
-        if (TaskbarAccessibilityService.isRunning || !TaskbarRecentsResolver.hasOverlayPermission(this)) {
+        val accessibilityRunning =
+            BuildConfig.ENABLE_ACCESSIBILITY_FEATURES && TaskbarAccessibilityService.isRunning
+        if (accessibilityRunning || !TaskbarRecentsResolver.hasOverlayPermission(this)) {
             stopSelf()
             return START_NOT_STICKY
         }

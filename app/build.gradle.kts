@@ -35,6 +35,7 @@ android {
         }
         create("play") {
             dimension = "distribution"
+            applicationId = "com.rafyvitto.launchermaterialplus"
             targetSdk = 36
             buildConfigField("boolean", "ENABLE_GITHUB_UPDATER", "false")
             buildConfigField("boolean", "ENABLE_ACCESSIBILITY_FEATURES", "false")
