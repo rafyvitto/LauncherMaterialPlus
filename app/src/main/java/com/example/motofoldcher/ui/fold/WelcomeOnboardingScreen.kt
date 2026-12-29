@@ -1,7 +1,12 @@
 package com.rafyvitto.MotoFoldcher.ui.fold
 
+import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.filled.BlurLinear
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
@@ -52,12 +58,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,6 +126,11 @@ private enum class WelcomeStep(
         titleRes = R.string.welcome_title_home_fold,
         subtitleRes = R.string.welcome_subtitle_home_fold,
     ),
+    DEFAULT_LAUNCHER(
+        tagRes = R.string.welcome_tag_default_home,
+        titleRes = R.string.welcome_title_default_home,
+        subtitleRes = R.string.welcome_subtitle_default_home,
+    ),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -129,7 +144,6 @@ fun WelcomeOnboardingScreen(
     modifier: Modifier = Modifier,
     isFoldableDevice: Boolean = screenState.isDeviceFoldable,
 ) {
-    val context = LocalContext.current
     var stepIndex by remember { mutableIntStateOf(0) }
     val steps = WelcomeStep.entries
     val currentStep = steps[stepIndex]
@@ -381,16 +395,8 @@ fun WelcomeOnboardingScreen(
                                         )
                                     }
                                 }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(R.string.welcome_set_default_home))
-                                }
                             }
+                            WelcomeStep.DEFAULT_LAUNCHER -> WelcomeDefaultLauncherStep()
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
@@ -794,6 +800,153 @@ private fun WelcomeIconPackStep(
                 onClick = { onUpdate { it.copy(iconShape = shape) } },
                 label = { Text(shape.label, maxLines = 1) },
             )
+        }
+    }
+}
+
+private fun isDefaultHomeApp(context: Context): Boolean {
+    val roleManager = context.getSystemService(RoleManager::class.java)
+    if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+        return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+    }
+    val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val resolved = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+    return resolved?.activityInfo?.packageName == context.packageName
+}
+
+@Composable
+private fun WelcomeDefaultLauncherStep() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isDefault by remember { mutableStateOf(isDefaultHomeApp(context)) }
+
+    val roleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        isDefault = isDefaultHomeApp(context)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isDefault = isDefaultHomeApp(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = if (isDefault) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        contentColor = if (isDefault) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        border = BorderStroke(
+            width = if (isDefault) 1.5.dp else 1.dp,
+            color = if (isDefault) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            },
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            ExpressiveHeroBadge(
+                icon = if (isDefault) Icons.Default.CheckCircle else Icons.Default.Home,
+                size = 64.dp,
+                iconSize = 32.dp,
+                shape = M3ExpressivePolygons.Cookie10Sided,
+                containerColor = if (isDefault) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.secondaryContainer
+                },
+                contentColor = if (isDefault) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
+            )
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (isDefault) R.string.welcome_default_home_active_title else R.string.welcome_default_home_prompt_title,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(
+                        if (isDefault) R.string.welcome_default_home_active_desc else R.string.welcome_default_home_prompt_desc,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isDefault) {
+                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+
+            if (!isDefault) {
+                ExpressiveButton(
+                    onClick = {
+                        val rm = context.getSystemService(RoleManager::class.java)
+                        val roleIntent = if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                            rm.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                        } else {
+                            null
+                        }
+                        if (roleIntent != null) {
+                            runCatching { roleLauncher.launch(roleIntent) }.onFailure {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                            }
+                        } else {
+                            runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                        }
+                    },
+                    size = ExpressiveButtonSize.L,
+                    variant = ExpressiveButtonVariant.FILLED,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Home,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.welcome_set_default_home),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.welcome_open_home_settings))
+            }
         }
     }
 }

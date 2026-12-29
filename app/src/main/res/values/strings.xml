@@ -172,6 +172,14 @@
     <string name="welcome_placement_below_dock">Below dock</string>
     <string name="welcome_placement_top">Top of screen</string>
     <string name="welcome_set_default_home">Set LauncherMaterialPlus as Default Home App</string>
+    <string name="welcome_tag_default_home">Default Home</string>
+    <string name="welcome_title_default_home">Set as your default launcher</string>
+    <string name="welcome_subtitle_default_home">Make LauncherMaterialPlus your default Home app so pressing Home always brings you right back here.</string>
+    <string name="welcome_default_home_active_title">You\'re all set!</string>
+    <string name="welcome_default_home_active_desc">LauncherMaterialPlus is active as your default Home app.</string>
+    <string name="welcome_default_home_prompt_title">Make LauncherMaterialPlus your Home</string>
+    <string name="welcome_default_home_prompt_desc">Tap below to choose LauncherMaterialPlus in Android\'s default Home app prompt. You can switch back anytime in Android Settings.</string>
+    <string name="welcome_open_home_settings">Open Android Default Apps settings</string>
     <string name="welcome_selected_style">Selected: %1$s</string>
     <string name="welcome_dynamic_colors">Wallpaper dynamic colors</string>
     <string name="welcome_dynamic_colors_desc">Automatically tint clocks, icons, and surfaces from your wallpaper</string>

@@ -40,7 +40,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
@@ -81,16 +84,18 @@ private fun seg(t: Float, start: Float, end: Float): Float =
     ((t - start) / (end - start)).coerceIn(0f, 1f)
 
 @Composable
-fun rememberFoldPreviewTime(): State<Float> {
+fun rememberFoldPreviewTime(animationSpeed: Float = 1.0f): State<Float> {
     if (rememberReducedMotion()) {
         return remember { mutableFloatStateOf(0.5f) }
     }
+    val clamped = animationSpeed.coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED)
+    val loopMs = (LOOP_MILLIS / clamped).toInt().coerceIn(2200, 9600)
     val transition = rememberInfiniteTransition(label = "FoldPreviewLoop")
     return transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = LOOP_MILLIS, easing = PreviewPace),
+            animation = tween(durationMillis = loopMs, easing = PreviewPace),
             repeatMode = RepeatMode.Restart,
         ),
         label = "FoldPreviewTime",
@@ -364,6 +369,103 @@ private class FoldPreviewPainter(scheme: ColorScheme) {
                 topLeft = Offset(left, pad),
                 size = Size(bandW, fullH),
             )
+        }
+
+        // 6. Foldate-inspired reveal veil overlays in Settings mini-preview
+        if (activeStyle != null && activeStyle.isVeilReveal && unfoldProgress in 0.02f..0.98f) {
+            val veilLeft = fixedLeft - movingOpenWidth - gap
+            val veilW = (fixedLeft + halfW) - veilLeft
+            val fade = FoldTransitionMath.veilFade(unfoldProgress)
+            val veilFill = offScreenColor.copy(alpha = 0.88f * fade)
+            val rimCol = accent.copy(alpha = 0.85f * fade)
+            val rimW = 1.5.dp.toPx()
+
+            clipRect(left = veilLeft, top = pad, right = veilLeft + veilW, bottom = pad + fullH) {
+                when (activeStyle) {
+                    FoldTransitionStyle.DOORS -> {
+                        val gapHalf = (veilW * 0.5f) * FoldTransitionMath.doorsGapFraction(unfoldProgress)
+                        val cx = veilLeft + veilW * 0.5f
+                        val lW = (cx - gapHalf - veilLeft).coerceAtLeast(0f)
+                        val rStart = cx + gapHalf
+                        if (lW > 0.5f) {
+                            drawRect(veilFill, Offset(veilLeft, pad), Size(lW, fullH))
+                            drawLine(rimCol, Offset(veilLeft + lW, pad), Offset(veilLeft + lW, pad + fullH), rimW)
+                        }
+                        if (rStart < veilLeft + veilW - 0.5f) {
+                            drawRect(veilFill, Offset(rStart, pad), Size(veilLeft + veilW - rStart, fullH))
+                            drawLine(rimCol, Offset(rStart, pad), Offset(rStart, pad + fullH), rimW)
+                        }
+                    }
+
+                    FoldTransitionStyle.STRETCH -> {
+                        val cx = veilLeft + veilW * 0.5f
+                        val midGap = (veilW * 0.52f) * FoldTransitionMath.stretchCenterWidthFraction(unfoldProgress, 1.4f)
+                        val endGap = midGap * (0.62f + 0.38f * unfoldProgress)
+                        val lMid = (cx - midGap).coerceAtLeast(veilLeft)
+                        val lEnd = (cx - endGap).coerceAtLeast(veilLeft)
+                        val rMid = (cx + midGap).coerceAtMost(veilLeft + veilW)
+                        val rEnd = (cx + endGap).coerceAtMost(veilLeft + veilW)
+                        drawPath(
+                            Path().apply {
+                                moveTo(veilLeft, pad)
+                                lineTo(lEnd, pad)
+                                cubicTo(lMid, pad + fullH * 0.3f, lMid, pad + fullH * 0.7f, lEnd, pad + fullH)
+                                lineTo(veilLeft, pad + fullH)
+                                close()
+                            },
+                            color = veilFill,
+                        )
+                        drawPath(
+                            Path().apply {
+                                moveTo(veilLeft + veilW, pad)
+                                lineTo(rEnd, pad)
+                                cubicTo(rMid, pad + fullH * 0.3f, rMid, pad + fullH * 0.7f, rEnd, pad + fullH)
+                                lineTo(veilLeft + veilW, pad + fullH)
+                                close()
+                            },
+                            color = veilFill,
+                        )
+                    }
+
+                    FoldTransitionStyle.CURTAIN -> {
+                        val curtainW = veilW * (1f - FoldTransitionMath.doorsGapFraction(unfoldProgress))
+                        if (curtainW > 0.5f) {
+                            drawRect(veilFill, Offset(veilLeft, pad), Size(curtainW, fullH))
+                            drawLine(rimCol, Offset(veilLeft + curtainW, pad), Offset(veilLeft + curtainW, pad + fullH), rimW)
+                        }
+                    }
+
+                    FoldTransitionStyle.IRIS -> {
+                        val cx = veilLeft + veilW * 0.5f
+                        val cy = pad + fullH * 0.5f
+                        val maxR = kotlin.math.hypot(veilW * 0.5f, fullH * 0.5f) * 1.04f
+                        val r = maxR * FoldTransitionMath.irisRadiusFraction(unfoldProgress)
+                        val full = Path().apply {
+                            addRect(androidx.compose.ui.geometry.Rect(veilLeft, pad, veilLeft + veilW, pad + fullH))
+                        }
+                        val hole = Path().apply {
+                            addOval(androidx.compose.ui.geometry.Rect(cx - r, cy - r, cx + r, cy + r))
+                        }
+                        drawPath(Path.combine(PathOperation.Difference, full, hole), color = veilFill)
+                        drawCircle(rimCol, radius = r, center = Offset(cx, cy), style = Stroke(rimW))
+                    }
+
+                    FoldTransitionStyle.BLINDS -> {
+                        val slats = 6
+                        val slotW = veilW / slats
+                        for (i in 0 until slats) {
+                            val open = FoldTransitionMath.blindsSlatOpen(i, slats, unfoldProgress)
+                            val cw = slotW * (1f - open)
+                            if (cw <= 0.5f) continue
+                            val sl = veilLeft + i * slotW
+                            val x = if (i < slats / 2) sl else sl + (slotW - cw)
+                            drawRect(veilFill, Offset(x, pad), Size(cw, fullH))
+                        }
+                    }
+
+                    else -> Unit
+                }
+            }
         }
     }
 

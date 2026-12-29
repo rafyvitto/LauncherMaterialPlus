@@ -90,14 +90,17 @@ class HingeAngleState(context: Context) : SensorEventListener, Choreographer.Fra
         if (!started || pendingAngle.isNaN()) return
         val value = pendingAngle
         pendingAngle = Float.NaN
+        val prevAngle = angle
         angle = value
 
-        // Intermediate angle indicates continuous hinge reporting (e.g., Pixel Fold)
-        if (value > 5f && value < 175f) {
+        // Non-90° intermediate angle indicates a true continuous hinge sensor (e.g. Pixel Fold).
+        // Samsung foldables report discrete 0° / 90° / 180° posture checkpoints only.
+        val isMultipleOf90 = abs(value - (value / 90f).let { kotlin.math.round(it) } * 90f) <= 0.5f
+        if (!isMultipleOf90 && value > 1f && value < 179f) {
             isContinuous = true
             isPostureOnly = false
-        } else if (abs(value - 0f) < 1f || abs(value - 180f) < 1f) {
-            if (!isContinuous && sawDiscreteBoundary && angle != value) {
+        } else if (isMultipleOf90 && (abs(value - 0f) < 1f || abs(value - 90f) < 1f || abs(value - 180f) < 1f)) {
+            if (!isContinuous && sawDiscreteBoundary && prevAngle >= 0f && abs(prevAngle - value) > 1f) {
                 isPostureOnly = true
             }
             sawDiscreteBoundary = true

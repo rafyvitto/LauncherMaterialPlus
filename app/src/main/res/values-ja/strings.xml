@@ -171,6 +171,14 @@
     <string name="welcome_placement_below_dock">ドックの下</string>
     <string name="welcome_placement_top">画面上部</string>
     <string name="welcome_set_default_home">LauncherMaterialPlus をデフォルトのホームに設定</string>
+    <string name="welcome_tag_default_home">デフォルトホーム</string>
+    <string name="welcome_title_default_home">デフォルトのランチャーに設定</string>
+    <string name="welcome_subtitle_default_home">ホームボタンでいつでもここに戻れるよう、LauncherMaterialPlus をデフォルトのホームアプリに設定します。</string>
+    <string name="welcome_default_home_active_title">設定完了！</string>
+    <string name="welcome_default_home_active_desc">LauncherMaterialPlus はデフォルトのホームアプリとして設定されています。</string>
+    <string name="welcome_default_home_prompt_title">LauncherMaterialPlus をホームに設定</string>
+    <string name="welcome_default_home_prompt_desc">下のボタンから Android の選択画面で LauncherMaterialPlus を選びます。設定からいつでも戻せます。</string>
+    <string name="welcome_open_home_settings">Android のデフォルトアプリ設定を開く</string>
     <string name="welcome_selected_style">選択中: %1$s</string>
     <string name="welcome_dynamic_colors">壁紙のダイナミックカラー</string>
     <string name="welcome_dynamic_colors_desc">壁紙に合わせて時計・アイコン・UIの色を自動調整します</string>

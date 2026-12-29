@@ -171,6 +171,14 @@
     <string name="welcome_placement_below_dock">डॉक के नीचे</string>
     <string name="welcome_placement_top">स्क्रीन के शीर्ष पर</string>
     <string name="welcome_set_default_home">LauncherMaterialPlus को डिफ़ॉल्ट होम ऐप सेट करें</string>
+    <string name="welcome_tag_default_home">डिफ़ॉल्ट होम</string>
+    <string name="welcome_title_default_home">डिफ़ॉल्ट लॉन्चर के रूप में सेट करें</string>
+    <string name="welcome_subtitle_default_home">LauncherMaterialPlus को डिफ़ॉल्ट होम ऐप बनाएं ताकि होम दबाने पर आप हमेशा यहीं वापस आएं।</string>
+    <string name="welcome_default_home_active_title">सब तैयार है!</string>
+    <string name="welcome_default_home_active_desc">LauncherMaterialPlus आपके डिफ़ॉल्ट होम ऐप के रूप में सक्रिय है।</string>
+    <string name="welcome_default_home_prompt_title">LauncherMaterialPlus को अपना होम बनाएं</string>
+    <string name="welcome_default_home_prompt_desc">Android के डिफ़ॉल्ट होम संवाद में LauncherMaterialPlus चुनने के लिए नीचे टैप करें। आप सेटिंग्स में कभी भी बदल सकते हैं।</string>
+    <string name="welcome_open_home_settings">Android डिफ़ॉल्ट ऐप्स सेटिंग्स खोलें</string>
     <string name="welcome_selected_style">चयनित: %1$s</string>
     <string name="welcome_dynamic_colors">वॉलपेपर डायनेमिक रंग</string>
     <string name="welcome_dynamic_colors_desc">घड़ियों, आइकन और सतहों को वॉलपेपर के अनुसार स्वचालित रंग दें</string>

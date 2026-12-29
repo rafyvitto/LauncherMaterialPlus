@@ -13,10 +13,12 @@ object FoldTunables {
     /** Time constant of the hinge smoothing: ~63% of the way to the hinge position every 50 ms. */
     const val HINGE_SMOOTHING_MILLIS = 50f
 
-    // Timer-driven durations
-    const val UNFOLD_DURATION_MILLIS = 400
-    const val SETTLE_DURATION_MILLIS = 300
+    // Timer-driven durations (at 1.0x animation speed)
+    const val UNFOLD_DURATION_MILLIS = 650
+    const val SETTLE_DURATION_MILLIS = 380
     const val REDUCED_MOTION_DURATION_MILLIS = 150
+    const val MIN_ANIMATION_SPEED = 0.25f
+    const val MAX_ANIMATION_SPEED = 2.0f
 
     val STANDARD_DECELERATE = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val BOOK_CURVE = CubicBezierEasing(0.3f, 0f, 0f, 1f)

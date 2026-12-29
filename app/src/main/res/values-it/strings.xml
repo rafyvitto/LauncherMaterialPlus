@@ -171,6 +171,14 @@
     <string name="welcome_placement_below_dock">Sotto il dock</string>
     <string name="welcome_placement_top">In alto sullo schermo</string>
     <string name="welcome_set_default_home">Imposta LauncherMaterialPlus come app Home predefinita</string>
+    <string name="welcome_tag_default_home">Home predefinita</string>
+    <string name="welcome_title_default_home">Imposta come launcher predefinito</string>
+    <string name="welcome_subtitle_default_home">Rendi LauncherMaterialPlus la tua app Home predefinita così il tasto Home ti riporta sempre qui.</string>
+    <string name="welcome_default_home_active_title">Tutto pronto!</string>
+    <string name="welcome_default_home_active_desc">LauncherMaterialPlus è attivo come app Home predefinita.</string>
+    <string name="welcome_default_home_prompt_title">Usa LauncherMaterialPlus come Home</string>
+    <string name="welcome_default_home_prompt_desc">Tocca qui sotto per scegliere LauncherMaterialPlus nella finestra Android. Puoi cambiare in qualsiasi momento nelle Impostazioni.</string>
+    <string name="welcome_open_home_settings">Apri impostazioni app predefinite</string>
     <string name="welcome_selected_style">Selezionato: %1$s</string>
     <string name="welcome_dynamic_colors">Colori dinamici dallo sfondo</string>
     <string name="welcome_dynamic_colors_desc">Adatta automaticamente orologi, icone e superfici ai colori dello sfondo</string>

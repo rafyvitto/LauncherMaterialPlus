@@ -3836,6 +3836,13 @@ private fun AboutCreditsList(onOpenUrl: (String) -> Unit) {
             urlLabel = "chuspeeism/iphone-duo",
             onClick = { onOpenUrl("https://github.com/chuspeeism/iphone-duo") },
         )
+
+        AboutCreditCard(
+            title = "wasimahin — Foldate",
+            subtitle = "Inspiration for the Doors, Stretch, Curtain, Iris & Blinds unfold animations and discrete hinge pacing (GPL-3.0)",
+            urlLabel = "wasimahin/Foldate",
+            onClick = { onOpenUrl("https://github.com/wasimahin/Foldate") },
+        )
     }
 }
 

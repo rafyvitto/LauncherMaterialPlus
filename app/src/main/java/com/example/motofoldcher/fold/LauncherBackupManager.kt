@@ -197,6 +197,7 @@ object LauncherBackupManager {
         put("dockMode", settings.dockMode.key)
         put("drawerLayout", settings.drawerLayout.key)
         put("transitionStyle", settings.transitionStyle.key)
+        put("foldAnimationSpeed", settings.foldAnimationSpeed.toDouble())
         put("afterFold", settings.afterFold.key)
         put("trackHingeAngle", settings.trackHingeAngle)
         put("launcherStyle", settings.launcherStyle.key)
@@ -299,6 +300,9 @@ object LauncherBackupManager {
         dockMode = FoldDockMode.fromKey(json.optString("dockMode", base.dockMode.key)),
         drawerLayout = FoldDrawerLayout.fromKey(json.optString("drawerLayout", base.drawerLayout.key)),
         transitionStyle = FoldTransitionStyle.fromKey(json.optString("transitionStyle", base.transitionStyle.key)),
+        foldAnimationSpeed = json.optDouble("foldAnimationSpeed", base.foldAnimationSpeed.toDouble())
+            .toFloat()
+            .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED),
         afterFold = FoldAfterFold.fromKey(json.optString("afterFold", base.afterFold.key)),
         trackHingeAngle = json.optBoolean("trackHingeAngle", base.trackHingeAngle),
         launcherStyle = LauncherStyle.fromKey(json.optString("launcherStyle", base.launcherStyle.key)),

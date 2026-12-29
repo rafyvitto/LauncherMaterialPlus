@@ -180,7 +180,36 @@ enum class FoldTransitionStyle(
         label = "Simple",
         description = "A calm fade and a direct switch, without effects.",
     ),
+    DOORS(
+        key = "doors",
+        label = "Doors",
+        description = "Two panels part smoothly outward from the hinge with a luminous edge glow.",
+    ),
+    STRETCH(
+        key = "stretch",
+        label = "Stretch",
+        description = "Parts from the center of the hinge like a drop pulling apart, stretching wider the faster you unfold.",
+    ),
+    CURTAIN(
+        key = "curtain",
+        label = "Curtain",
+        description = "A sleek veil panel sweeps across the screen to uncover your unfolded workspace.",
+    ),
+    IRIS(
+        key = "iris",
+        label = "Iris",
+        description = "A circular portal opens smoothly from the center of the screen.",
+    ),
+    BLINDS(
+        key = "blinds",
+        label = "Blinds",
+        description = "Slats rotate open outward from the crease like window blinds.",
+    ),
     ;
+
+    /** True for Foldate-inspired full-screen reveal veil animations. */
+    val isVeilReveal: Boolean
+        get() = this == DOORS || this == STRETCH || this == CURTAIN || this == IRIS || this == BLINDS
 
     companion object {
         fun fromKey(key: String?): FoldTransitionStyle = entries.find { it.key == key } ?: WINDOW
@@ -719,6 +748,7 @@ object PrefKeys {
     val FOLD_DOCK_MODE = stringPreferencesKey("fold_dock_mode")
     val FOLD_DRAWER_LAYOUT = stringPreferencesKey("fold_drawer_layout")
     val FOLD_TRANSITION_STYLE = stringPreferencesKey("fold_transition_style")
+    val FOLD_ANIMATION_SPEED = floatPreferencesKey("fold_animation_speed")
     val FOLD_AFTER_FOLD = stringPreferencesKey("fold_after_fold")
     val FOLD_TRACK_HINGE = booleanPreferencesKey("fold_track_hinge")
     val FOLD_INDEPENDENT_INITIALIZED = booleanPreferencesKey("fold_independent_initialized")
@@ -1042,6 +1072,7 @@ data class LauncherSettings(
     val dockMode: FoldDockMode = FoldDockMode.MERGE,
     val drawerLayout: FoldDrawerLayout = FoldDrawerLayout.EXPAND,
     val transitionStyle: FoldTransitionStyle = FoldTransitionStyle.WINDOW,
+    val foldAnimationSpeed: Float = 1.0f,
     val afterFold: FoldAfterFold = FoldAfterFold.LAST_PANEL,
     val trackHingeAngle: Boolean = true,
     val independentInitialized: Boolean = false,
@@ -1527,6 +1558,8 @@ private fun parseLauncherSettings(
             dockMode = FoldDockMode.fromKey(prefs[PrefKeys.FOLD_DOCK_MODE]),
             drawerLayout = FoldDrawerLayout.fromKey(prefs[PrefKeys.FOLD_DRAWER_LAYOUT]),
             transitionStyle = FoldTransitionStyle.fromKey(prefs[PrefKeys.FOLD_TRANSITION_STYLE]),
+            foldAnimationSpeed = (prefs[PrefKeys.FOLD_ANIMATION_SPEED] ?: 1.0f)
+                .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED),
             afterFold = FoldAfterFold.fromKey(prefs[PrefKeys.FOLD_AFTER_FOLD]),
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
             independentInitialized = prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] ?: false,
@@ -1679,6 +1712,8 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.FOLD_DOCK_MODE] = updated.dockMode.key
         prefs[PrefKeys.FOLD_DRAWER_LAYOUT] = updated.drawerLayout.key
         prefs[PrefKeys.FOLD_TRANSITION_STYLE] = updated.transitionStyle.key
+        prefs[PrefKeys.FOLD_ANIMATION_SPEED] = updated.foldAnimationSpeed
+            .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED)
         prefs[PrefKeys.FOLD_AFTER_FOLD] = updated.afterFold.key
         prefs[PrefKeys.FOLD_TRACK_HINGE] = updated.trackHingeAngle
         prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] = updated.independentInitialized

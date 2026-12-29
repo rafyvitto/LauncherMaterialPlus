@@ -171,6 +171,14 @@
     <string name="welcome_placement_below_dock">Unter dem Dock</string>
     <string name="welcome_placement_top">Oben am Bildschirm</string>
     <string name="welcome_set_default_home">LauncherMaterialPlus als Standard-Startbildschirm festlegen</string>
+    <string name="welcome_tag_default_home">Standard-Start</string>
+    <string name="welcome_title_default_home">Als Standard-Launcher festlegen</string>
+    <string name="welcome_subtitle_default_home">Lege LauncherMaterialPlus als Standard-Start-App fest, damit die Home-Taste immer hierher zurückführt.</string>
+    <string name="welcome_default_home_active_title">Alles bereit!</string>
+    <string name="welcome_default_home_active_desc">LauncherMaterialPlus ist als dein Standard-Startbildschirm aktiv.</string>
+    <string name="welcome_default_home_prompt_title">LauncherMaterialPlus als Start festlegen</string>
+    <string name="welcome_default_home_prompt_desc">Tippe unten, um LauncherMaterialPlus im Android-Dialog auszuwählen. Du kannst jederzeit in den Einstellungen wechseln.</string>
+    <string name="welcome_open_home_settings">Android-Standard-Apps öffnen</string>
     <string name="welcome_selected_style">Ausgewählt: %1$s</string>
     <string name="welcome_dynamic_colors">Dynamische Hintergrundfarben</string>
     <string name="welcome_dynamic_colors_desc">Passt Uhren, Symbole und Oberflächen automatisch an dein Hintergrundbild an</string>

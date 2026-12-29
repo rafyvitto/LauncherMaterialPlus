@@ -38,7 +38,9 @@ import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldOption
 import com.rafyvitto.MotoFoldcher.fold.FoldPageOrder
+import com.rafyvitto.MotoFoldcher.fold.FoldTransitionMath
 import com.rafyvitto.MotoFoldcher.fold.FoldTransitionStyle
+import com.rafyvitto.MotoFoldcher.fold.FoldTunables
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import kotlin.math.roundToInt
@@ -52,7 +54,7 @@ fun FoldableSettingsSheet(
     modifier: Modifier = Modifier,
     includeGridSliders: Boolean = true,
 ) {
-    val previewTime = rememberFoldPreviewTime()
+    val previewTime = rememberFoldPreviewTime(animationSpeed = settings.foldAnimationSpeed)
     val scrollState = rememberScrollState()
 
     Column(
@@ -185,6 +187,65 @@ fun FoldableSettingsSheet(
             onSelect = { selected -> onUpdate { it.copy(transitionStyle = selected) } },
         )
 
+        val effectiveUnfoldMs = FoldTransitionMath.scaledDurationMillis(
+            FoldTunables.UNFOLD_DURATION_MILLIS,
+            settings.foldAnimationSpeed,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Animation speed",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = String.format(
+                        java.util.Locale.US,
+                        "%.2f× (%d ms)",
+                        settings.foldAnimationSpeed,
+                        effectiveUnfoldMs,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Slider(
+                value = settings.foldAnimationSpeed,
+                onValueChange = { raw ->
+                    val snapped = ((raw / 0.25f).roundToInt() * 0.25f)
+                        .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED)
+                    onUpdate { it.copy(foldAnimationSpeed = snapped) }
+                },
+                valueRange = FoldTunables.MIN_ANIMATION_SPEED..FoldTunables.MAX_ANIMATION_SPEED,
+                steps = 6,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Slower",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Default (1.0×)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Faster",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -199,7 +260,7 @@ fun FoldableSettingsSheet(
                 Text(
                     text = when {
                         !hingeAngleState.hasSensor ->
-                            "No hardware hinge sensor detected; transitions play on a 400ms timer."
+                            "No hardware hinge sensor detected; transitions play on a ${effectiveUnfoldMs}ms timer."
                         hingeAngleState.isPostureOnly ->
                             "This device's hinge sensor reports only open and closed, so the animation plays on a timer."
                         else ->

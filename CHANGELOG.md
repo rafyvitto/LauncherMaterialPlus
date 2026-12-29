@@ -2,6 +2,26 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.11] - 2026-12-29
+
+### Added
+- **5 Foldate-Inspired Unfold Reveal Animations (`FoldPreferences.kt`, `FoldTransitionEngine.kt`, `FoldPreview.kt`, `MainActivity.kt`)**:
+  - Added **Doors**, **Stretch** (velocity-reactive elastic liquid drop), **Curtain**, **Iris**, and **Blinds** reveal animations in pure Jetpack Compose, automatically matching the active design system (Aurora Expressive orchid→cyan glow, Liquid Glass/Frosted translucent veil, or Material 3 tonal surfaces) with live mini-previews in **Settings → Foldable screen → Animation**.
+  - Added **wasimahin — Foldate** (`GPL-3.0`) attribution in **About → Credits** and `README.md`.
+- **Single Animation Speed Slider (`FoldableSettingsSheet.kt`, `FoldTunables.kt`, `FoldPreferences.kt`, `FoldTransitionEngine.kt`, `FoldPreview.kt`, `LauncherBackupManager.kt`)**:
+  - Slowed default unfold pacing from `400 ms` → **`650 ms`** (`380 ms` settle) and added a unified **Animation speed** slider (`0.25×`–`2.00×`, persisted in DataStore and `.lawnchair` backups) controlling all 10 fold animations and live Settings previews.
+- **Dedicated Default Home Onboarding Step (`WelcomeOnboardingScreen.kt`, `values*/strings.xml`)**:
+  - Added **Step 6 of 6 • Default Home** with Android's one-tap `RoleManager.ROLE_HOME` prompt, live active-status detection on resume, and fallback to Android Default Apps settings (localized across all 10 supported languages).
+
+### Fixed
+- **Missing Play Store "Open" Button & App Drawer Icon (`AndroidManifest.xml`)**:
+  - Added `ACTION_MAIN` + `CATEGORY_LAUNCHER` intent filter to `MainActivity` so Google Play shows the **Open** button after install and third-party/stock launchers show LauncherMaterialPlus in their app drawer (while LauncherMaterialPlus continues filtering itself out of its own drawer).
+- **Samsung Discrete 0°/90°/180° Hinge Sensor Detection (`HingeAngleProvider.kt`)**:
+  - Fixed coarse `90°` posture checkpoints on Samsung foldables being misclassified as continuous hinge angles.
+
+### Tests
+- Added `foldateVeilStyles_curvesAndSpeedBehavior` and `scaledDurationMillis_respectsSpeedMultiplierAndClamps` in `FoldTransitionMathTest.kt` (**167 unit tests passing** on both `github` and `play` flavors).
+
 ## [v1.7.10] - 2026-12-28
 
 ### Added

@@ -96,4 +96,69 @@ class FoldTransitionMathTest {
         assertEquals(0f, FoldTransitionMath.hingeBlurRadius(1f, 0f, 50f), 0.0001f)
         assertTrue(FoldTransitionMath.hingeBlurRadius(0.5f, 1f, 50f) < FoldTransitionMath.hingeBlurRadius(0.9f, 1f, 50f))
     }
+
+    @Test
+    fun foldateVeilStyles_curvesAndSpeedBehavior() {
+        val veilStyles = listOf(
+            FoldTransitionStyle.DOORS,
+            FoldTransitionStyle.STRETCH,
+            FoldTransitionStyle.CURTAIN,
+            FoldTransitionStyle.IRIS,
+            FoldTransitionStyle.BLINDS,
+        )
+        veilStyles.forEach { style ->
+            assertTrue("$style should be veil reveal", style.isVeilReveal)
+            assertEquals(style, FoldTransitionStyle.fromKey(style.key))
+        }
+        assertFalse(FoldTransitionStyle.WINDOW.isVeilReveal)
+        assertFalse(FoldTransitionStyle.HINGE.isVeilReveal)
+
+        // Veil fades out cleanly at the end of the reveal
+        assertEquals(1f, FoldTransitionMath.veilFade(0f), 0.0001f)
+        assertEquals(1f, FoldTransitionMath.veilFade(0.8f), 0.0001f)
+        assertEquals(0f, FoldTransitionMath.veilFade(1f), 0.0001f)
+
+        // Doors & Iris progress monotonically 0 -> 1
+        assertEquals(0f, FoldTransitionMath.doorsGapFraction(0f), 0.0001f)
+        assertEquals(1f, FoldTransitionMath.doorsGapFraction(1f), 0.0001f)
+        assertEquals(0f, FoldTransitionMath.irisRadiusFraction(0f), 0.0001f)
+        assertEquals(1f, FoldTransitionMath.irisRadiusFraction(1f), 0.0001f)
+
+        // Stretch widens more at mid-unfold when opening faster
+        val slowMid = FoldTransitionMath.stretchCenterWidthFraction(0.5f, speed = 0f)
+        val fastMid = FoldTransitionMath.stretchCenterWidthFraction(0.5f, speed = 2.0f)
+        assertTrue("Faster unfold should stretch wider ($fastMid > $slowMid)", fastMid > slowMid)
+        assertEquals(1f, FoldTransitionMath.stretchCenterWidthFraction(1f, speed = 2.0f), 0.0001f)
+
+        // Blinds open outward from the central crease
+        val centerSlat = FoldTransitionMath.blindsSlatOpen(slatIndex = 3, slatCount = 8, progress = 0.4f)
+        val outerSlat = FoldTransitionMath.blindsSlatOpen(slatIndex = 0, slatCount = 8, progress = 0.4f)
+        assertTrue("Center slats should open ahead of outer slats", centerSlat > outerSlat)
+        assertEquals(1f, FoldTransitionMath.blindsSlatOpen(slatIndex = 0, slatCount = 8, progress = 1f), 0.0001f)
+
+        // Discrete hinge pacer advances at expected rate and clamps to cap
+        val stepped = FoldTransitionMath.discreteHingePacedAngle(
+            currentAngle = 30f,
+            targetCapAngle = 90f,
+            paceDegPerSec = 180f,
+            elapsedMs = 100f,
+        )
+        assertEquals(48f, stepped, 0.001f)
+        assertEquals(
+            90f,
+            FoldTransitionMath.discreteHingePacedAngle(85f, 90f, 180f, 100f),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun scaledDurationMillis_respectsSpeedMultiplierAndClamps() {
+        assertEquals(650, FoldTransitionMath.scaledDurationMillis(650, 1.0f))
+        assertEquals(1300, FoldTransitionMath.scaledDurationMillis(650, 0.5f))
+        assertEquals(2600, FoldTransitionMath.scaledDurationMillis(650, 0.25f))
+        assertEquals(325, FoldTransitionMath.scaledDurationMillis(650, 2.0f))
+        // Out-of-range inputs clamp cleanly
+        assertEquals(2600, FoldTransitionMath.scaledDurationMillis(650, 0.01f))
+        assertEquals(325, FoldTransitionMath.scaledDurationMillis(650, 10f))
+    }
 }

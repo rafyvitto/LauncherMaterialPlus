@@ -27,20 +27,26 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -51,6 +57,13 @@ class FoldTransitionState {
     var progress by mutableFloatStateOf(1f)
         internal set
     var activeStyle by mutableStateOf(FoldTransitionStyle.WINDOW)
+        internal set
+
+    /**
+     * Normalized opening speed (`0f..2.5f`, progress units per second), used by speed-reactive
+     * animations such as [FoldTransitionStyle.STRETCH].
+     */
+    var speed by mutableFloatStateOf(0f)
         internal set
 
     /**
@@ -126,7 +139,13 @@ object FoldTransitionMath {
                 val reveal = ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
                 FoldTunables.WAVE_DIM_ALPHA + (1f - FoldTunables.WAVE_DIM_ALPHA) * reveal
             }
-            FoldTransitionStyle.HINGE -> 1f // Content stays fully visible; blur and shadow do the work.
+            FoldTransitionStyle.HINGE,
+            FoldTransitionStyle.DOORS,
+            FoldTransitionStyle.STRETCH,
+            FoldTransitionStyle.CURTAIN,
+            FoldTransitionStyle.IRIS,
+            FoldTransitionStyle.BLINDS,
+            -> 1f // Content stays fully visible while the overlay/shader reveals it.
         }
     }
 
@@ -186,6 +205,83 @@ object FoldTransitionMath {
     /** Opacity of the half that was already visible, for [FoldTransitionStyle.SIMPLE]. */
     fun simpleFixedHalfAlpha(progress: Float): Float =
         1f - (1f - FoldTunables.SIMPLE_FIXED_ALPHA) * (1f - progress.coerceIn(0f, 1f))
+
+    /** Standard smoothstep between [edge0] and [edge1]. */
+    fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    /**
+     * Veil opacity multiplier for Foldate-inspired reveal styles: full presence until 86%, then
+     * smoothly fades out by 100% so edges vanish cleanly without snapping.
+     */
+    fun veilFade(progress: Float): Float = 1f - smoothstep(0.86f, 1f, progress.coerceIn(0f, 1f))
+
+    /** Fraction of total screen width opened between the two parting panels for [FoldTransitionStyle.DOORS]. */
+    fun doorsGapFraction(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (1f - (1f - p) * (1f - p)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Center opening width fraction for [FoldTransitionStyle.STRETCH]: widens nonlinearly with
+     * [progress] and adds an elastic stretch boost proportional to unfold [speed].
+     */
+    fun stretchCenterWidthFraction(progress: Float, speed: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val base = p.toDouble().pow(0.82).toFloat()
+        val velocityBoost = (speed.coerceIn(0f, 2.5f) / 2.5f) * 0.18f * (4f * p * (1f - p))
+        return (base + velocityBoost).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Opening ratio (`0f` closed .. `1f` fully open) for slat [slatIndex] in [FoldTransitionStyle.BLINDS],
+     * staggered outward from the central crease.
+     */
+    fun blindsSlatOpen(slatIndex: Int, slatCount: Int, progress: Float): Float {
+        val count = slatCount.coerceAtLeast(2)
+        val center = (count - 1) / 2f
+        val distFromCrease = (abs(slatIndex - center) / center.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val start = distFromCrease * 0.34f
+        val end = (start + 0.66f).coerceAtMost(1f)
+        return smoothstep(start, end, progress.coerceIn(0f, 1f))
+    }
+
+    /** Normalized radius (`0f..1f` of half-diagonal) for [FoldTransitionStyle.IRIS]. */
+    fun irisRadiusFraction(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (1f - (1f - p).toDouble().pow(2.2).toFloat()).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Discrete-hinge pace estimator (inspired by Foldate's `HingeTracker`): advances smoothly from
+     * [currentAngle] toward [targetCapAngle] at [paceDegPerSec] between coarse 0°/90°/180° sensor
+     * checkpoints on Samsung foldables.
+     */
+    fun discreteHingePacedAngle(
+        currentAngle: Float,
+        targetCapAngle: Float,
+        paceDegPerSec: Float,
+        elapsedMs: Float,
+    ): Float {
+        if (elapsedMs <= 0f || paceDegPerSec <= 0f) return currentAngle.coerceAtMost(targetCapAngle)
+        val step = paceDegPerSec * (elapsedMs / 1000f)
+        return (currentAngle + step).coerceAtMost(targetCapAngle)
+    }
+
+    /** Scales a base transition duration inversely by the user's [speed] multiplier (`0.25x..2.0x`). */
+    fun scaledDurationMillis(baseDurationMs: Int, speed: Float): Int {
+        val clamped = speed.coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED)
+        return (baseDurationMs / clamped).roundToInt().coerceIn(120, 3200)
+    }
+
+    /** Scales hinge smoothing time constant inversely by [speed] so hinge tracking matches user pace. */
+    fun scaledSmoothingMillis(baseTimeConstantMs: Float, speed: Float): Float {
+        val clamped = speed.coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED)
+        return (baseTimeConstantMs / clamped).coerceIn(20f, 250f)
+    }
 }
 
 private fun isDeviceKeyguardLocked(context: Context): Boolean {
@@ -257,31 +353,41 @@ fun rememberFoldTransitionState(
         state.activeStyle = if (reducedMotion) FoldTransitionStyle.SIMPLE else settings.transitionStyle
         // Start from the real position before the first frame, so the finished layout never flashes.
         state.progress = if (followHinge) FoldTransitionMath.angleToProgress(startAngle) else 0f
+        state.speed = 0f
         state.isAnimating = true
 
         try {
+            val animSpeed = settings.foldAnimationSpeed
             if (followHinge) {
-                followHingeUntilOpenOrIdle(state, hingeAngleState)
+                followHingeUntilOpenOrIdle(state, hingeAngleState, animSpeed)
+                val settleMs = FoldTransitionMath.scaledDurationMillis(FoldTunables.SETTLE_DURATION_MILLIS, animSpeed)
                 animate(
                     initialValue = state.progress,
                     targetValue = 1f,
-                    animationSpec = tween(FoldTunables.SETTLE_DURATION_MILLIS, easing = FoldTunables.STANDARD_DECELERATE),
-                ) { value, _ -> state.progress = value }
+                    animationSpec = tween(settleMs, easing = FoldTunables.STANDARD_DECELERATE),
+                ) { value, velocity ->
+                    state.progress = value
+                    state.speed = abs(velocity).coerceIn(0f, 2.5f)
+                }
             } else {
                 val duration = if (reducedMotion) {
                     FoldTunables.REDUCED_MOTION_DURATION_MILLIS
                 } else {
-                    FoldTunables.UNFOLD_DURATION_MILLIS
+                    FoldTransitionMath.scaledDurationMillis(FoldTunables.UNFOLD_DURATION_MILLIS, animSpeed)
                 }
                 animate(
                     initialValue = 0f,
                     targetValue = 1f,
                     animationSpec = tween(duration, easing = FoldTunables.STANDARD_DECELERATE),
-                ) { value, _ -> state.progress = value }
+                ) { value, velocity ->
+                    state.progress = value
+                    state.speed = abs(velocity).coerceIn(0f, 2.5f)
+                }
             }
         } finally {
             // Runs on completion and on cancellation (fold, stop, replay), always leaving Home settled.
             state.progress = 1f
+            state.speed = 0f
             state.isAnimating = false
         }
     }
@@ -294,7 +400,12 @@ fun rememberFoldTransitionState(
  * or stops moving for [FoldTunables.HINGE_IDLE_MILLIS]. Once fully open it returns right away and
  * further small sensor readings are ignored, so the settle animation is never restarted.
  */
-private suspend fun followHingeUntilOpenOrIdle(state: FoldTransitionState, hinge: HingeAngleState) {
+private suspend fun followHingeUntilOpenOrIdle(
+    state: FoldTransitionState,
+    hinge: HingeAngleState,
+    animationSpeed: Float,
+) {
+    val smoothingMs = FoldTransitionMath.scaledSmoothingMillis(FoldTunables.HINGE_SMOOTHING_MILLIS, animationSpeed)
     var lastFrameNanos = withFrameNanos { it }
     var lastMoveNanos = lastFrameNanos
     var lastAngle = hinge.angle
@@ -311,12 +422,18 @@ private suspend fun followHingeUntilOpenOrIdle(state: FoldTransitionState, hinge
         } else if ((frameNanos - lastMoveNanos) / 1_000_000L >= FoldTunables.HINGE_IDLE_MILLIS) {
             return
         }
-        state.progress = FoldTransitionMath.smoothToward(
-            current = state.progress,
+        val prevProgress = state.progress
+        val nextProgress = FoldTransitionMath.smoothToward(
+            current = prevProgress,
             target = FoldTransitionMath.angleToProgress(angle),
             elapsedMs = elapsedMs,
-            timeConstantMs = FoldTunables.HINGE_SMOOTHING_MILLIS,
+            timeConstantMs = smoothingMs,
         )
+        state.progress = nextProgress
+        if (elapsedMs > 0.5f) {
+            val instantSpeed = abs(nextProgress - prevProgress) / (elapsedMs / 1000f)
+            state.speed = FoldTransitionMath.smoothToward(state.speed, instantSpeed.coerceIn(0f, 2.5f), elapsedMs, 70f)
+        }
     }
 }
 
@@ -412,8 +529,14 @@ fun Modifier.foldFixedHalfTransform(
 
         FoldTransitionStyle.WAVE -> this
 
-        // Like duo-fold-live, only the opening half is projected; the fixed half stays untouched.
-        FoldTransitionStyle.HINGE -> this
+        // Drawn as full-screen overlays/shaders over the whole inner Home screen.
+        FoldTransitionStyle.HINGE,
+        FoldTransitionStyle.DOORS,
+        FoldTransitionStyle.STRETCH,
+        FoldTransitionStyle.CURTAIN,
+        FoldTransitionStyle.IRIS,
+        FoldTransitionStyle.BLINDS,
+        -> this
     }
 }
 
@@ -470,9 +593,15 @@ fun Modifier.foldMovingHalfTransform(
                 }
         }
 
-        // Drawn once over the whole inner Home screen instead (HingeFoldScreenEffect in MainActivity),
+        // Drawn once over the whole inner Home screen instead (HingeFoldScreenEffect / FoldVeilRevealOverlay),
         // so the search bar, dock and wallpaper area are covered too.
-        FoldTransitionStyle.HINGE -> this
+        FoldTransitionStyle.HINGE,
+        FoldTransitionStyle.DOORS,
+        FoldTransitionStyle.STRETCH,
+        FoldTransitionStyle.CURTAIN,
+        FoldTransitionStyle.IRIS,
+        FoldTransitionStyle.BLINDS,
+        -> this
     }
 }
 
@@ -546,5 +675,269 @@ fun WaveFoldOverlay(
             size = Size(bandWidth, size.height),
             blendMode = BlendMode.Screen,
         )
+    }
+}
+
+/**
+ * Foldate-inspired full-screen reveal veil overlay for [FoldTransitionStyle.DOORS],
+ * [FoldTransitionStyle.STRETCH], [FoldTransitionStyle.CURTAIN], [FoldTransitionStyle.IRIS],
+ * and [FoldTransitionStyle.BLINDS].
+ *
+ * Adapts its veil surface and luminous edge glow automatically to the active launcher design
+ * system (Aurora Expressive orchid→cyan glow, Liquid Glass / M3 Frosted translucent tinted glass,
+ * or Material 3 tonal surface). Drawn purely on Compose [Canvas] in the Draw phase with zero
+ * hidden APIs or overlay windows.
+ */
+@Composable
+fun FoldVeilRevealOverlay(
+    transition: FoldTransitionState,
+    settings: LauncherSettings,
+    modifier: Modifier = Modifier,
+) {
+    if (!transition.isAnimating || !transition.activeStyle.isVeilReveal) return
+
+    val cs = MaterialTheme.colorScheme
+    val isDark = cs.surface.luminance() < 0.5f
+    val isAurora = settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE
+    val isGlass = settings.launcherStyle == LauncherStyle.LIQUID_GLASS ||
+        settings.launcherStyle == LauncherStyle.FROSTED_GLASS
+
+    val veilColor = remember(settings.launcherStyle, cs.surfaceContainerLowest, isDark) {
+        when {
+            isAurora && isDark -> Color(0xFF141022).copy(alpha = 0.92f)
+            isAurora -> Color(0xFFF6F2FF).copy(alpha = 0.90f)
+            isGlass && isDark -> Color(0xFF0E1018).copy(alpha = 0.72f)
+            isGlass -> Color(0xFFF5F7FC).copy(alpha = 0.72f)
+            else -> cs.surfaceContainerLowest.copy(alpha = 0.94f)
+        }
+    }
+    val glowPrimary = remember(settings.launcherStyle, cs.primary) {
+        if (isAurora) AuroraPalette.Orchid else cs.primary
+    }
+    val glowSecondary = remember(settings.launcherStyle, cs.tertiary) {
+        if (isAurora) AuroraPalette.CyanSoft else lerp(cs.primary, Color.White, 0.55f)
+    }
+    val density = LocalDensity.current
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val p = transition.progress.coerceIn(0f, 1f)
+        val fade = FoldTransitionMath.veilFade(p)
+        if (fade <= 0.005f || size.width <= 0f || size.height <= 0f) return@Canvas
+
+        val w = size.width
+        val h = size.height
+        val glowWidth = with(density) { 26.dp.toPx() }
+        val rimStroke = with(density) { 2.5.dp.toPx() }
+        val panelFill = veilColor.copy(alpha = veilColor.alpha * fade)
+        val edgeGlowAlpha = (0.72f * fade * (1f - p * 0.35f)).coerceIn(0f, 0.85f)
+
+        when (transition.activeStyle) {
+            FoldTransitionStyle.DOORS -> {
+                val gapHalf = (w * 0.5f) * FoldTransitionMath.doorsGapFraction(p)
+                val leftEdge = (w * 0.5f - gapHalf).coerceAtLeast(0f)
+                val rightStart = (w * 0.5f + gapHalf).coerceAtMost(w)
+
+                if (leftEdge > 0.5f) {
+                    drawRect(color = panelFill, topLeft = Offset.Zero, size = Size(leftEdge, h))
+                    val gStart = (leftEdge - glowWidth).coerceAtLeast(0f)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, glowPrimary.copy(alpha = edgeGlowAlpha)),
+                            startX = gStart,
+                            endX = leftEdge,
+                        ),
+                        topLeft = Offset(gStart, 0f),
+                        size = Size(leftEdge - gStart, h),
+                        blendMode = BlendMode.Screen,
+                    )
+                    drawLine(
+                        color = glowSecondary.copy(alpha = edgeGlowAlpha),
+                        start = Offset(leftEdge, 0f),
+                        end = Offset(leftEdge, h),
+                        strokeWidth = rimStroke,
+                    )
+                }
+                if (rightStart < w - 0.5f) {
+                    val rightW = w - rightStart
+                    drawRect(color = panelFill, topLeft = Offset(rightStart, 0f), size = Size(rightW, h))
+                    val gEnd = (rightStart + glowWidth).coerceAtMost(w)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(glowSecondary.copy(alpha = edgeGlowAlpha), Color.Transparent),
+                            startX = rightStart,
+                            endX = gEnd,
+                        ),
+                        topLeft = Offset(rightStart, 0f),
+                        size = Size(gEnd - rightStart, h),
+                        blendMode = BlendMode.Screen,
+                    )
+                    drawLine(
+                        color = glowPrimary.copy(alpha = edgeGlowAlpha),
+                        start = Offset(rightStart, 0f),
+                        end = Offset(rightStart, h),
+                        strokeWidth = rimStroke,
+                    )
+                }
+            }
+
+            FoldTransitionStyle.STRETCH -> {
+                // Elastic drop parting from the hinge: curves inward at top/bottom while stretching faster in the middle.
+                val centerGapHalf = (w * 0.52f) * FoldTransitionMath.stretchCenterWidthFraction(p, transition.speed)
+                val endGapHalf = (centerGapHalf * (0.62f + 0.38f * p)).coerceAtMost(w * 0.5f)
+                val leftCenter = (w * 0.5f - centerGapHalf).coerceAtLeast(0f)
+                val leftEdge = (w * 0.5f - endGapHalf).coerceAtLeast(0f)
+                val rightCenter = (w * 0.5f + centerGapHalf).coerceAtMost(w)
+                val rightEdge = (w * 0.5f + endGapHalf).coerceAtMost(w)
+
+                if (leftEdge > 0.5f) {
+                    val leftPath = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(leftEdge, 0f)
+                        cubicTo(leftCenter, h * 0.28f, leftCenter, h * 0.72f, leftEdge, h)
+                        lineTo(0f, h)
+                        close()
+                    }
+                    drawPath(path = leftPath, color = panelFill)
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(leftEdge, 0f)
+                            cubicTo(leftCenter, h * 0.28f, leftCenter, h * 0.72f, leftEdge, h)
+                        },
+                        brush = Brush.verticalGradient(listOf(glowPrimary.copy(alpha = edgeGlowAlpha), glowSecondary.copy(alpha = edgeGlowAlpha))),
+                        style = Stroke(width = rimStroke * 1.4f),
+                    )
+                }
+                if (rightEdge < w - 0.5f) {
+                    val rightPath = Path().apply {
+                        moveTo(w, 0f)
+                        lineTo(rightEdge, 0f)
+                        cubicTo(rightCenter, h * 0.28f, rightCenter, h * 0.72f, rightEdge, h)
+                        lineTo(w, h)
+                        close()
+                    }
+                    drawPath(path = rightPath, color = panelFill)
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(rightEdge, 0f)
+                            cubicTo(rightCenter, h * 0.28f, rightCenter, h * 0.72f, rightEdge, h)
+                        },
+                        brush = Brush.verticalGradient(listOf(glowSecondary.copy(alpha = edgeGlowAlpha), glowPrimary.copy(alpha = edgeGlowAlpha))),
+                        style = Stroke(width = rimStroke * 1.4f),
+                    )
+                }
+            }
+
+            FoldTransitionStyle.CURTAIN -> {
+                val sweep = FoldTransitionMath.doorsGapFraction(p)
+                if (transition.isMovingHalfLeft) {
+                    val curtainW = (w * (1f - sweep)).coerceAtLeast(0f)
+                    if (curtainW > 0.5f) {
+                        drawRect(color = panelFill, topLeft = Offset.Zero, size = Size(curtainW, h))
+                        val gStart = (curtainW - glowWidth * 1.3f).coerceAtLeast(0f)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, glowPrimary.copy(alpha = edgeGlowAlpha)),
+                                startX = gStart,
+                                endX = curtainW,
+                            ),
+                            topLeft = Offset(gStart, 0f),
+                            size = Size(curtainW - gStart, h),
+                            blendMode = BlendMode.Screen,
+                        )
+                        drawLine(
+                            color = glowSecondary.copy(alpha = edgeGlowAlpha),
+                            start = Offset(curtainW, 0f),
+                            end = Offset(curtainW, h),
+                            strokeWidth = rimStroke,
+                        )
+                    }
+                } else {
+                    val startX = (w * sweep).coerceAtMost(w)
+                    val curtainW = (w - startX).coerceAtLeast(0f)
+                    if (curtainW > 0.5f) {
+                        drawRect(color = panelFill, topLeft = Offset(startX, 0f), size = Size(curtainW, h))
+                        val gEnd = (startX + glowWidth * 1.3f).coerceAtMost(w)
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(glowSecondary.copy(alpha = edgeGlowAlpha), Color.Transparent),
+                                startX = startX,
+                                endX = gEnd,
+                            ),
+                            topLeft = Offset(startX, 0f),
+                            size = Size(gEnd - startX, h),
+                            blendMode = BlendMode.Screen,
+                        )
+                        drawLine(
+                            color = glowPrimary.copy(alpha = edgeGlowAlpha),
+                            start = Offset(startX, 0f),
+                            end = Offset(startX, h),
+                            strokeWidth = rimStroke,
+                        )
+                    }
+                }
+            }
+
+            FoldTransitionStyle.IRIS -> {
+                val maxR = hypot(w * 0.5f, h * 0.5f) * 1.04f
+                val holeR = maxR * FoldTransitionMath.irisRadiusFraction(p)
+                val fullPath = Path().apply {
+                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, w, h))
+                }
+                val holePath = Path().apply {
+                    addOval(
+                        androidx.compose.ui.geometry.Rect(
+                            w * 0.5f - holeR,
+                            h * 0.5f - holeR,
+                            w * 0.5f + holeR,
+                            h * 0.5f + holeR,
+                        ),
+                    )
+                }
+                val ringPath = Path.combine(PathOperation.Difference, fullPath, holePath)
+                drawPath(path = ringPath, color = panelFill)
+                if (holeR > 2f) {
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                glowPrimary.copy(alpha = edgeGlowAlpha),
+                                glowSecondary.copy(alpha = edgeGlowAlpha),
+                                glowPrimary.copy(alpha = edgeGlowAlpha),
+                            ),
+                            center = Offset(w * 0.5f, h * 0.5f),
+                        ),
+                        radius = holeR,
+                        center = Offset(w * 0.5f, h * 0.5f),
+                        style = Stroke(width = rimStroke * 1.6f),
+                    )
+                }
+            }
+
+            FoldTransitionStyle.BLINDS -> {
+                val slatCount = 8
+                val slatSlotW = w / slatCount
+                for (i in 0 until slatCount) {
+                    val open = FoldTransitionMath.blindsSlatOpen(i, slatCount, p)
+                    val closedW = slatSlotW * (1f - open)
+                    if (closedW <= 0.5f) continue
+                    val slotLeft = i * slatSlotW
+                    // Slats pivot toward the outer edge away from the central hinge
+                    val slatLeft = if (i < slatCount / 2) slotLeft else slotLeft + (slatSlotW - closedW)
+                    drawRect(
+                        color = panelFill,
+                        topLeft = Offset(slatLeft, 0f),
+                        size = Size(closedW, h),
+                    )
+                    val rimX = if (i < slatCount / 2) slatLeft + closedW else slatLeft
+                    drawLine(
+                        color = (if (i % 2 == 0) glowPrimary else glowSecondary).copy(alpha = edgeGlowAlpha * (1f - open * 0.4f)),
+                        start = Offset(rimX, 0f),
+                        end = Offset(rimX, h),
+                        strokeWidth = rimStroke * 0.85f,
+                    )
+                }
+            }
+
+            else -> Unit
+        }
     }
 }

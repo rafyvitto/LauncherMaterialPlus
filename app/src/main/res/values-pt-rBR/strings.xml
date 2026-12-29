@@ -171,6 +171,14 @@
     <string name="welcome_placement_below_dock">Abaixo do dock</string>
     <string name="welcome_placement_top">Topo da tela</string>
     <string name="welcome_set_default_home">Definir LauncherMaterialPlus como app inicial padrão</string>
+    <string name="welcome_tag_default_home">Início padrão</string>
+    <string name="welcome_title_default_home">Definir como launcher padrão</string>
+    <string name="welcome_subtitle_default_home">Torne o LauncherMaterialPlus seu app inicial padrão para sempre voltar aqui ao tocar em Início.</string>
+    <string name="welcome_default_home_active_title">Tudo pronto!</string>
+    <string name="welcome_default_home_active_desc">O LauncherMaterialPlus está ativo como seu app inicial padrão.</string>
+    <string name="welcome_default_home_prompt_title">Faça do LauncherMaterialPlus seu Início</string>
+    <string name="welcome_default_home_prompt_desc">Toque abaixo para escolher o LauncherMaterialPlus na janela do Android. Você pode mudar quando quiser nas Configurações.</string>
+    <string name="welcome_open_home_settings">Abrir configurações de apps padrão</string>
     <string name="welcome_selected_style">Selecionado: %1$s</string>
     <string name="welcome_dynamic_colors">Cores dinâmicas do papel de parede</string>
     <string name="welcome_dynamic_colors_desc">Adapta automaticamente relógios, ícones e superfícies ao papel de parede</string>

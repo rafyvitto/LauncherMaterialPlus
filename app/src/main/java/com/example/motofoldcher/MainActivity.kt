@@ -118,6 +118,7 @@ import com.rafyvitto.MotoFoldcher.fold.SearchBarPlacement
 import com.rafyvitto.MotoFoldcher.fold.SurfaceStyleOption
 import com.rafyvitto.MotoFoldcher.fold.SwipeDownAction
 import com.rafyvitto.MotoFoldcher.fold.SwipeUpAction
+import com.rafyvitto.MotoFoldcher.fold.FoldVeilRevealOverlay
 import com.rafyvitto.MotoFoldcher.fold.WaveFoldOverlay
 import com.rafyvitto.MotoFoldcher.fold.FoldTunables
 import com.rafyvitto.MotoFoldcher.fold.HingeFoldScreenEffect
@@ -2632,9 +2633,10 @@ fun ExpressiveFoldableHome(
             isFoldableDevice = isFoldableDevice,
         )
 
-        // Light Wave transition overlay (inner unfolded screen only)
+        // Light Wave & Foldate-inspired reveal veil overlays (inner unfolded screen only)
         if (screenState.isLargeScreen) {
             WaveFoldOverlay(transition = transitionState)
+            FoldVeilRevealOverlay(transition = transitionState, settings = settings)
         }
 
         // Interactive 1:1 Finger-Following App Drawer (pure GPU Draw-phase slide + fade)

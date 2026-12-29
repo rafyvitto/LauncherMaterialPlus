@@ -171,6 +171,14 @@
     <string name="welcome_placement_below_dock">Dock 下方</string>
     <string name="welcome_placement_top">屏幕顶部</string>
     <string name="welcome_set_default_home">将 LauncherMaterialPlus 设为默认主屏幕应用</string>
+    <string name="welcome_tag_default_home">默认主屏</string>
+    <string name="welcome_title_default_home">设为默认启动器</string>
+    <string name="welcome_subtitle_default_home">将 LauncherMaterialPlus 设为默认主屏幕应用，按下主屏幕键时即可始终返回这里。</string>
+    <string name="welcome_default_home_active_title">已准备就绪！</string>
+    <string name="welcome_default_home_active_desc">LauncherMaterialPlus 已设为你的默认主屏幕应用。</string>
+    <string name="welcome_default_home_prompt_title">将 LauncherMaterialPlus 设为主屏幕</string>
+    <string name="welcome_default_home_prompt_desc">点击下方按钮，在 Android 默认主屏幕弹窗中选择 LauncherMaterialPlus。你随时可以在系统设置中切回。</string>
+    <string name="welcome_open_home_settings">打开 Android 默认应用设置</string>
     <string name="welcome_selected_style">已选择：%1$s</string>
     <string name="welcome_dynamic_colors">壁纸动态取色</string>
     <string name="welcome_dynamic_colors_desc">自动根据壁纸调整时钟、图标和界面色彩</string>
