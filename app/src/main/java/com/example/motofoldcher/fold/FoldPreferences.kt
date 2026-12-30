@@ -216,6 +216,71 @@ enum class FoldTransitionStyle(
     }
 }
 
+/** Setup mode for Flex / Tabletop StandBy: current clean setup ("Simple") or Foldate animated scenes. */
+enum class FlexStandByMode(
+    override val key: String,
+    override val label: String,
+    override val description: String,
+) : FoldOption {
+    SIMPLE(
+        key = "simple",
+        label = "Simple setup",
+        description = "Clean Aurora/theme glow with sculptural clock, weather, events & media deck.",
+    ),
+    ANIMATED(
+        key = "animated",
+        label = "Animated scenes",
+        description = "Live Foldate animated backgrounds paired with customizable clock styles.",
+    ),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FlexStandByMode = entries.find { it.key == key } ?: SIMPLE
+    }
+}
+
+/** Foldate-inspired live animated backgrounds for Tabletop / Flex StandBy mode. */
+enum class FlexStandByScene(
+    val key: String,
+    val label: String,
+    val swatchArgb: Long,
+) {
+    AURORA("aurora", "Aurora", 0xFF35E8A4),
+    SILK("silk", "Silk", 0xFFC24FE8),
+    LAVA("lava", "Lava", 0xFFFF7A3C),
+    WAVES("waves", "Waves", 0xFF1486C4),
+    STARS("stars", "Stars", 0xFFC4D6FF),
+    RAIN("rain", "Rain", 0xFF8FB6DC),
+    SNOW("snow", "Snow", 0xFFD9E6FF),
+    FIREFLIES("fireflies", "Fireflies", 0xFFFFD766),
+    RIPPLES("ripples", "Ripples", 0xFF7490FF),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FlexStandByScene = entries.find { it.key == key } ?: AURORA
+    }
+}
+
+/** Clock face styles for Tabletop / Flex StandBy (includes Simple sculptural + all Foldate faces). */
+enum class FlexStandByClockStyle(
+    val key: String,
+    val label: String,
+) {
+    SCULPTURAL("sculptural", "Sculptural"),
+    LINE("line", "Line"),
+    STACKED("stacked", "Stacked"),
+    OUTLINE("outline", "Outline"),
+    FLIP("flip", "Flip"),
+    RING("ring", "Ring"),
+    DIAL("dial", "Dial"),
+    WORDS("words", "Words"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FlexStandByClockStyle = entries.find { it.key == key } ?: SCULPTURAL
+    }
+}
+
 /** Which page the cover screen opens on after folding. */
 enum class FoldAfterFold(
     override val key: String,
@@ -570,9 +635,11 @@ data class PinnedWidgetEntry(
     val offsetXFraction: Float = 0f,
     val offsetYFraction: Float = -1f,
     val isUnfolded: Boolean = false,
+    val stackId: String = "",
+    val stackOrder: Int = 0,
 ) {
     fun encode(): String =
-        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction|$isUnfolded"
+        "$appWidgetId|$providerComponent|${label.replace("|", " ")}|$heightDp|$paneIndex|$spanFullWidth|$pageIndex|$placeAtBottom|$spanCols|$spanRows|$offsetXFraction|$offsetYFraction|$isUnfolded|${stackId.replace("|", "")}|$stackOrder"
 
     companion object {
         fun decode(raw: String): PinnedWidgetEntry? {
@@ -589,6 +656,8 @@ data class PinnedWidgetEntry(
             val offX = parts.getOrNull(10)?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 0f
             val offY = parts.getOrNull(11)?.toFloatOrNull()?.let { if (it < 0f) -1f else it.coerceIn(0f, 1f) } ?: -1f
             val unfolded = parts.getOrNull(12)?.toBooleanStrictOrNull() ?: false
+            val stackId = parts.getOrNull(13)?.trim().orEmpty()
+            val stackOrder = parts.getOrNull(14)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
             return PinnedWidgetEntry(
                 appWidgetId = id,
                 providerComponent = parts[1],
@@ -603,6 +672,8 @@ data class PinnedWidgetEntry(
                 offsetXFraction = offX,
                 offsetYFraction = offY,
                 isUnfolded = unfolded,
+                stackId = stackId,
+                stackOrder = stackOrder,
             )
         }
     }
@@ -749,6 +820,11 @@ object PrefKeys {
     val FOLD_DRAWER_LAYOUT = stringPreferencesKey("fold_drawer_layout")
     val FOLD_TRANSITION_STYLE = stringPreferencesKey("fold_transition_style")
     val FOLD_ANIMATION_SPEED = floatPreferencesKey("fold_animation_speed")
+    val FLEX_STANDBY_ENABLED = booleanPreferencesKey("flex_standby_enabled")
+    val FLEX_STANDBY_SHOW_SECONDS = booleanPreferencesKey("flex_standby_show_seconds")
+    val FLEX_STANDBY_MODE = stringPreferencesKey("flex_standby_mode")
+    val FLEX_STANDBY_SCENE = stringPreferencesKey("flex_standby_scene")
+    val FLEX_STANDBY_CLOCK_STYLE = stringPreferencesKey("flex_standby_clock_style")
     val FOLD_AFTER_FOLD = stringPreferencesKey("fold_after_fold")
     val FOLD_TRACK_HINGE = booleanPreferencesKey("fold_track_hinge")
     val FOLD_INDEPENDENT_INITIALIZED = booleanPreferencesKey("fold_independent_initialized")
@@ -1073,6 +1149,11 @@ data class LauncherSettings(
     val drawerLayout: FoldDrawerLayout = FoldDrawerLayout.EXPAND,
     val transitionStyle: FoldTransitionStyle = FoldTransitionStyle.WINDOW,
     val foldAnimationSpeed: Float = 1.0f,
+    val flexStandByEnabled: Boolean = true,
+    val flexStandByShowSeconds: Boolean = false,
+    val flexStandByMode: FlexStandByMode = FlexStandByMode.SIMPLE,
+    val flexStandByScene: FlexStandByScene = FlexStandByScene.AURORA,
+    val flexStandByClockStyle: FlexStandByClockStyle = FlexStandByClockStyle.SCULPTURAL,
     val afterFold: FoldAfterFold = FoldAfterFold.LAST_PANEL,
     val trackHingeAngle: Boolean = true,
     val independentInitialized: Boolean = false,
@@ -1560,6 +1641,11 @@ private fun parseLauncherSettings(
             transitionStyle = FoldTransitionStyle.fromKey(prefs[PrefKeys.FOLD_TRANSITION_STYLE]),
             foldAnimationSpeed = (prefs[PrefKeys.FOLD_ANIMATION_SPEED] ?: 1.0f)
                 .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED),
+        flexStandByEnabled = prefs[PrefKeys.FLEX_STANDBY_ENABLED] ?: true,
+        flexStandByShowSeconds = prefs[PrefKeys.FLEX_STANDBY_SHOW_SECONDS] ?: false,
+        flexStandByMode = FlexStandByMode.fromKey(prefs[PrefKeys.FLEX_STANDBY_MODE]),
+        flexStandByScene = FlexStandByScene.fromKey(prefs[PrefKeys.FLEX_STANDBY_SCENE]),
+        flexStandByClockStyle = FlexStandByClockStyle.fromKey(prefs[PrefKeys.FLEX_STANDBY_CLOCK_STYLE]),
             afterFold = FoldAfterFold.fromKey(prefs[PrefKeys.FOLD_AFTER_FOLD]),
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
             independentInitialized = prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] ?: false,
@@ -1714,6 +1800,11 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.FOLD_TRANSITION_STYLE] = updated.transitionStyle.key
         prefs[PrefKeys.FOLD_ANIMATION_SPEED] = updated.foldAnimationSpeed
             .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED)
+        prefs[PrefKeys.FLEX_STANDBY_ENABLED] = updated.flexStandByEnabled
+        prefs[PrefKeys.FLEX_STANDBY_SHOW_SECONDS] = updated.flexStandByShowSeconds
+        prefs[PrefKeys.FLEX_STANDBY_MODE] = updated.flexStandByMode.key
+        prefs[PrefKeys.FLEX_STANDBY_SCENE] = updated.flexStandByScene.key
+        prefs[PrefKeys.FLEX_STANDBY_CLOCK_STYLE] = updated.flexStandByClockStyle.key
         prefs[PrefKeys.FOLD_AFTER_FOLD] = updated.afterFold.key
         prefs[PrefKeys.FOLD_TRACK_HINGE] = updated.trackHingeAngle
         prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] = updated.independentInitialized

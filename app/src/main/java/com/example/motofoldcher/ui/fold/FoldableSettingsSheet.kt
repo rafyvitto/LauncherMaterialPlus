@@ -3,16 +3,21 @@ package com.rafyvitto.MotoFoldcher.ui.fold
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,9 +34,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rafyvitto.MotoFoldcher.fold.FlexStandByClockStyle
+import com.rafyvitto.MotoFoldcher.fold.FlexStandByMode
+import com.rafyvitto.MotoFoldcher.fold.FlexStandByScene
 import com.rafyvitto.MotoFoldcher.fold.FoldAfterFold
 import com.rafyvitto.MotoFoldcher.fold.FoldDockMode
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
@@ -274,6 +284,198 @@ fun FoldableSettingsSheet(
                 checked = settings.trackHingeAngle,
                 enabled = hingeAngleState.hasSensor && !hingeAngleState.isPostureOnly,
                 onCheckedChange = { checked -> onUpdate { it.copy(trackHingeAngle = checked) } },
+            )
+        }
+
+        HorizontalDivider()
+        SectionHeading("Flex / Tabletop StandBy")
+
+        val flexContext = androidx.compose.ui.platform.LocalContext.current
+        SettingsSectionGroup(
+            footer = "Automatically morphs Home into a split StandBy desk clock and media deck when half-opened horizontally on a desk.",
+        ) {
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                SwitchPreferenceRow(
+                    title = "Flex / Tabletop StandBy",
+                    subtitle = "Show oversized clock on top half and media deck below",
+                    checked = settings.flexStandByEnabled,
+                    onCheckedChange = { checked -> onUpdate { it.copy(flexStandByEnabled = checked) } },
+                )
+            }
+            SettingsRowDivider(inset = 16.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "StandBy look",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FlexStandByMode.entries.forEach { mode ->
+                        val selected = mode == settings.flexStandByMode
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                },
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onUpdate { it.copy(flexStandByMode = mode) } },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (mode == FlexStandByMode.SIMPLE) "Current clean setup" else "Foldate scenes + clocks",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = settings.flexStandByMode == FlexStandByMode.ANIMATED) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Animated background (Foldate)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FlexStandByScene.entries.forEach { scene ->
+                                val selected = scene == settings.flexStandByScene
+                                val swatch = Color(scene.swatchArgb)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .width(74.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable { onUpdate { it.copy(flexStandByScene = scene) } },
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) swatch else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp),
+                                    ) {
+                                        FoldateStandByBackdrop(
+                                            scene = scene,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    Text(
+                                        text = scene.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Clock style",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FlexStandByClockStyle.entries.forEach { style ->
+                                val selected = style == settings.flexStandByClockStyle
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onUpdate { it.copy(flexStandByClockStyle = style) } },
+                                ) {
+                                    Text(
+                                        text = style.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            SettingsRowDivider(inset = 16.dp)
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                SwitchPreferenceRow(
+                    title = "Show seconds on clock",
+                    subtitle = "Display live ticking seconds on the StandBy desk clock",
+                    checked = settings.flexStandByShowSeconds,
+                    onCheckedChange = { checked -> onUpdate { it.copy(flexStandByShowSeconds = checked) } },
+                )
+            }
+            SettingsRowDivider(inset = 16.dp)
+            SettingsMenuRow(
+                title = "Preview Flex StandBy",
+                icon = Icons.Outlined.Info,
+                value = "Try now",
+                onClick = {
+                    flexContext.startActivity(
+                        com.rafyvitto.MotoFoldcher.MainActivity.previewFlexStandByIntent(flexContext),
+                    )
+                },
             )
         }
 

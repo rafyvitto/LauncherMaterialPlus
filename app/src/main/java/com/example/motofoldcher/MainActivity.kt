@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
 import com.rafyvitto.MotoFoldcher.fold.AppOpenAnimation
@@ -151,8 +152,11 @@ import com.rafyvitto.MotoFoldcher.ui.theme.rememberParallaxWallpaperImage
 import com.rafyvitto.MotoFoldcher.ui.fold.LocalOpenAppWidgets
 import com.rafyvitto.MotoFoldcher.ui.fold.OverviewPageManagerRow
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
+import com.rafyvitto.MotoFoldcher.fold.WidgetStackLogic
+import com.rafyvitto.MotoFoldcher.ui.fold.FlexStandByOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.GitHubUpdateDialogHost
 import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
+import com.rafyvitto.MotoFoldcher.ui.fold.WidgetStackManagerDialog
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
 import com.rafyvitto.MotoFoldcher.ui.fold.wallpaperDepthAndTopShadow
@@ -187,12 +191,19 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val REQUEST_CODE_CONFIGURE_WIDGET = 1091
         private const val EXTRA_REPLAY_FOLD_ANIMATION = "replay_fold_animation"
+        private const val EXTRA_PREVIEW_FLEX_STANDBY = "preview_flex_standby"
 
         /** Brings Home to the front and replays the unfold animation ("Try it" in settings). */
         fun replayFoldAnimationIntent(context: Context): Intent =
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 .putExtra(EXTRA_REPLAY_FOLD_ANIMATION, true)
+
+        /** Brings Home to the front and opens Flex / Tabletop StandBy preview mode. */
+        fun previewFlexStandByIntent(context: Context): Intent =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(EXTRA_PREVIEW_FLEX_STANDBY, true)
     }
 
     private var homeReturnSignal by mutableIntStateOf(0)
@@ -201,6 +212,7 @@ class MainActivity : ComponentActivity() {
     private var resumeSyncSignal by mutableIntStateOf(0)
     private var wallpaperSyncSignal by mutableIntStateOf(0)
     private var foldReplaySignal by mutableIntStateOf(0)
+    private var flexPreviewSignal by mutableIntStateOf(0)
     private var configuringWidgetId: Int = -1
     private var launcherAppsCallbackRegistered: Boolean = false
     private lateinit var widgetController: LauncherWidgetController
@@ -254,6 +266,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(EXTRA_REPLAY_FOLD_ANIMATION, false)) {
             foldReplaySignal++
+        }
+        if (intent.getBooleanExtra(EXTRA_PREVIEW_FLEX_STANDBY, false)) {
+            flexPreviewSignal++
         }
     }
 
@@ -414,6 +429,7 @@ class MainActivity : ComponentActivity() {
                     widgetConfigVersion = widgetConfigVersion,
                     wallpaperSyncSignal = wallpaperSyncSignal,
                     foldReplaySignal = foldReplaySignal,
+                    flexPreviewSignal = flexPreviewSignal,
                     onLaunchApp = { pkg, view, bounds ->
                         launchSingleApp(
                             context = this,
@@ -440,6 +456,7 @@ fun ExpressiveFoldableHome(
     widgetConfigVersion: Int = 0,
     wallpaperSyncSignal: Int = 0,
     foldReplaySignal: Int = 0,
+    flexPreviewSignal: Int = 0,
     onLaunchApp: (packageName: String, hostView: View, sourceBounds: Rect?) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
@@ -453,6 +470,17 @@ fun ExpressiveFoldableHome(
         enabled = settings.trackHingeAngle && screenState.supportsBookFoldLayout,
     )
     var replayTrigger by remember { mutableIntStateOf(0) }
+    var isFlexStandByPreview by remember { mutableStateOf(false) }
+    var dismissedFlexStandByForPosture by remember { mutableStateOf(false) }
+    // Reset per-posture dismissal whenever the device leaves tabletop Flex posture.
+    LaunchedEffect(screenState.isTabletopStandByPosture) {
+        if (!screenState.isTabletopStandByPosture) {
+            dismissedFlexStandByForPosture = false
+        }
+    }
+    LaunchedEffect(flexPreviewSignal) {
+        if (flexPreviewSignal > 0) isFlexStandByPreview = true
+    }
     // "Try it" in settings (now a separate screen) asks Home to replay the unfold animation.
     LaunchedEffect(foldReplaySignal) {
         if (foldReplaySignal > 0 && screenState.isLargeScreen) replayTrigger += 1
@@ -490,6 +518,8 @@ fun ExpressiveFoldableHome(
     var isWidgetPickerOpen by remember { mutableStateOf(false) }
     var widgetPickerFilterPkg by remember { mutableStateOf<String?>(null) }
     var resizingWidgetId by remember { mutableStateOf<Int?>(null) }
+    var managingStackWidgetId by remember { mutableStateOf<Int?>(null) }
+    var pendingStackTargetWidgetId by remember { mutableStateOf<Int?>(null) }
     var openFolderId by remember { mutableStateOf<String?>(null) }
     var editingAppIcon by remember { mutableStateOf<AppInfo?>(null) }
     var editingFolderId by remember { mutableStateOf<String?>(null) }
@@ -741,7 +771,19 @@ fun ExpressiveFoldableHome(
                         isUnfolded = latestScreenState.isLargeScreen &&
                             cur.homeLayout == FoldHomeLayout.INDEPENDENT,
                     )
-                    cur.copy(pinnedWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId } + snappedEntry)
+                    val stackAnchorId = pendingStackTargetWidgetId
+                    pendingStackTargetWidgetId = null
+                    if (stackAnchorId != null && cur.pinnedWidgets.any { it.appWidgetId == stackAnchorId }) {
+                        cur.copy(
+                            pinnedWidgets = WidgetStackLogic.addWidgetToStackOf(
+                                allWidgets = cur.pinnedWidgets,
+                                anchorWidgetId = stackAnchorId,
+                                newEntry = snappedEntry,
+                            ),
+                        )
+                    } else {
+                        cur.copy(pinnedWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId } + snappedEntry)
+                    }
                 },
             )
         }
@@ -761,12 +803,19 @@ fun ExpressiveFoldableHome(
     // and recreates the Home activity (which caused widgets to flash/re-animate on back gesture).
     BackHandler(enabled = true) {
         when {
+            isFlexStandByPreview -> isFlexStandByPreview = false
+            settings.flexStandByEnabled && screenState.isTabletopStandByPosture && !dismissedFlexStandByForPosture ->
+                dismissedFlexStandByForPosture = true
+            managingStackWidgetId != null -> managingStackWidgetId = null
             editingAppIcon != null -> editingAppIcon = null
             editingFolderId != null -> editingFolderId = null
             openFolderId != null -> openFolderId = null
             homeOptionsAnchor != null -> homeOptionsAnchor = null
             resizingWidgetId != null -> resizingWidgetId = null
-            isWidgetPickerOpen -> isWidgetPickerOpen = false
+            isWidgetPickerOpen -> {
+                isWidgetPickerOpen = false
+                pendingStackTargetWidgetId = null
+            }
             isDrawerOpen -> isDrawerOpen = false
             isOverviewMode -> isOverviewMode = false
             else -> Unit
@@ -978,6 +1027,7 @@ fun ExpressiveFoldableHome(
     }
 
     val dropWidget: (Int, Int, Int, Float, Float) -> Unit = { widgetId, targetPage, targetPane, offsetXFraction, offsetYFraction ->
+        var stackedOnDrop = false
         scope.launch {
             context.updateLauncherSettings(
                 current = latestSettings,
@@ -996,19 +1046,51 @@ fun ExpressiveFoldableHome(
                         maxCols = maxCols,
                         maxRows = 5,
                     )
-                    cur.copy(
-                        pinnedWidgets = HomeReorderLogic.placeWidget(
-                            widgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
-                            widgetId = widgetId,
-                            targetPage = targetPage,
-                            targetPane = targetPane,
-                            placeAtBottom = snapY >= 0.5f,
-                            offsetXFraction = snapX,
-                            offsetYFraction = snapY,
-                        ),
+                    val targetIsUnfolded = targetEntry?.isUnfolded
+                        ?: (latestScreenState.isLargeScreen && cur.homeLayout == FoldHomeLayout.INDEPENDENT)
+                    val stackTargetId = WidgetStackLogic.findStackDropTargetWidgetId(
+                        allWidgets = cur.pinnedWidgets,
+                        draggedWidgetId = widgetId,
+                        targetPage = targetPage,
+                        targetPane = targetPane,
+                        isUnfolded = targetIsUnfolded,
+                        dropXFraction = snapX,
+                        dropYFraction = snapY,
                     )
+                    if (stackTargetId != null) {
+                        stackedOnDrop = true
+                        cur.copy(
+                            pinnedWidgets = WidgetStackLogic.stackWidgetOnto(
+                                allWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
+                                draggedWidgetId = widgetId,
+                                targetWidgetId = stackTargetId,
+                            ),
+                        )
+                    } else {
+                        cur.copy(
+                            pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(
+                                allWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
+                                widgetId = widgetId,
+                            ) { item ->
+                                item.copy(
+                                    pageIndex = targetPage.coerceAtLeast(0),
+                                    paneIndex = targetPane.coerceIn(0, 1),
+                                    placeAtBottom = snapY >= 0.5f,
+                                    offsetXFraction = snapX.coerceIn(0f, 1f),
+                                    offsetYFraction = snapY.coerceIn(0f, 1f),
+                                )
+                            },
+                        )
+                    }
                 },
             )
+            if (stackedOnDrop) {
+                Toast.makeText(
+                    context,
+                    "Stacked into Smart Widget Stack • Swipe up or down to switch",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         }
     }
 
@@ -1202,13 +1284,9 @@ fun ExpressiveFoldableHome(
                 current = latestSettings,
                 transform = { cur ->
                     cur.copy(
-                        pinnedWidgets = cur.pinnedWidgets.map {
-                            if (it.appWidgetId == widgetId) {
-                                val nextPage = (it.pageIndex + delta).coerceAtLeast(0)
-                                it.copy(pageIndex = nextPage, paneIndex = nextPage % 2)
-                            } else {
-                                it
-                            }
+                        pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(cur.pinnedWidgets, widgetId) {
+                            val nextPage = (it.pageIndex + delta).coerceAtLeast(0)
+                            it.copy(pageIndex = nextPage, paneIndex = nextPage % 2)
                         },
                     )
                 },
@@ -1222,13 +1300,9 @@ fun ExpressiveFoldableHome(
                 current = latestSettings,
                 transform = { cur ->
                     cur.copy(
-                        pinnedWidgets = cur.pinnedWidgets.map {
-                            if (it.appWidgetId == widgetId) {
-                                val nextPage = if (it.pageIndex % 2 == 0) it.pageIndex + 1 else (it.pageIndex - 1).coerceAtLeast(0)
-                                it.copy(pageIndex = nextPage, paneIndex = nextPage % 2)
-                            } else {
-                                it
-                            }
+                        pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(cur.pinnedWidgets, widgetId) {
+                            val nextPage = if (it.pageIndex % 2 == 0) it.pageIndex + 1 else (it.pageIndex - 1).coerceAtLeast(0)
+                            it.copy(pageIndex = nextPage, paneIndex = nextPage % 2)
                         },
                     )
                 },
@@ -1242,8 +1316,8 @@ fun ExpressiveFoldableHome(
                 current = latestSettings,
                 transform = { cur ->
                     cur.copy(
-                        pinnedWidgets = cur.pinnedWidgets.map {
-                            if (it.appWidgetId == widgetId) it.copy(heightDp = newHeight) else it
+                        pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(cur.pinnedWidgets, widgetId) {
+                            it.copy(heightDp = newHeight)
                         },
                     )
                 },
@@ -1257,19 +1331,15 @@ fun ExpressiveFoldableHome(
                 current = latestSettings,
                 transform = { cur ->
                     cur.copy(
-                        pinnedWidgets = cur.pinnedWidgets.map {
-                            if (it.appWidgetId == widgetId) {
-                                it.copy(
-                                    spanCols = spanCols.coerceIn(1, 8),
-                                    spanRows = spanRows.coerceIn(1, 5),
-                                    heightDp = heightDp.coerceIn(72, 720),
-                                    offsetXFraction = newOffX?.coerceIn(0f, 1f) ?: it.offsetXFraction,
-                                    offsetYFraction = newOffY?.coerceIn(0f, 1f) ?: it.offsetYFraction,
-                                    placeAtBottom = (newOffY ?: it.offsetYFraction).let { y -> if (y >= 0f) y >= 0.5f else it.placeAtBottom },
-                                )
-                            } else {
-                                it
-                            }
+                        pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(cur.pinnedWidgets, widgetId) {
+                            it.copy(
+                                spanCols = spanCols.coerceIn(1, 8),
+                                spanRows = spanRows.coerceIn(1, 5),
+                                heightDp = heightDp.coerceIn(72, 720),
+                                offsetXFraction = newOffX?.coerceIn(0f, 1f) ?: it.offsetXFraction,
+                                offsetYFraction = newOffY?.coerceIn(0f, 1f) ?: it.offsetYFraction,
+                                placeAtBottom = (newOffY ?: it.offsetYFraction).let { y -> if (y >= 0f) y >= 0.5f else it.placeAtBottom },
+                            )
                         },
                     )
                 },
@@ -1283,7 +1353,7 @@ fun ExpressiveFoldableHome(
             context.updateLauncherSettings(
                 current = latestSettings,
                 transform = { cur ->
-                    cur.copy(pinnedWidgets = cur.pinnedWidgets.filterNot { it.appWidgetId == widgetId })
+                    cur.copy(pinnedWidgets = WidgetStackLogic.removeWidget(cur.pinnedWidgets, widgetId))
                 },
             )
         }
@@ -2347,6 +2417,7 @@ fun ExpressiveFoldableHome(
                             },
                             onFinishResizeWidget = { resizingWidgetId = null },
                             onResizeWidgetGrid = resizeWidgetGrid,
+                            onManageWidgetStack = { managingStackWidgetId = it },
                             pageBleed = homeHorizontalPad,
                             modifier = Modifier
                                 .weight(1f)
@@ -2421,6 +2492,7 @@ fun ExpressiveFoldableHome(
                             },
                             onFinishResizeWidget = { resizingWidgetId = null },
                             onResizeWidgetGrid = resizeWidgetGrid,
+                            onManageWidgetStack = { managingStackWidgetId = it },
                             pageBleed = homeHorizontalPad,
                             modifier = Modifier
                                 .weight(1f)
@@ -2469,6 +2541,7 @@ fun ExpressiveFoldableHome(
                     },
                     onFinishResizeWidget = { resizingWidgetId = null },
                     onResizeWidgetGrid = resizeWidgetGrid,
+                            onManageWidgetStack = { managingStackWidgetId = it },
                     pageBleed = homeHorizontalPad,
                     modifier = Modifier.weight(1f),
                 )
@@ -2949,6 +3022,116 @@ fun ExpressiveFoldableHome(
                             current = settings,
                             transform = { it.copy(hasCompletedOnboarding = true) },
                         )
+                    }
+                },
+            )
+        }
+
+        // Smart Widget Stack Manager Dialog
+        managingStackWidgetId?.let { targetId ->
+            val anchor = settings.pinnedWidgets.firstOrNull { it.appWidgetId == targetId }
+            if (anchor != null) {
+                WidgetStackManagerDialog(
+                    anchorWidget = anchor,
+                    allWidgets = settings.pinnedWidgets,
+                    onAddWidgetToStack = { anchorId ->
+                        pendingStackTargetWidgetId = anchorId
+                        widgetPickerFilterPkg = null
+                        isWidgetPickerOpen = true
+                    },
+                    onReorder = { stackId, fromIdx, toIdx ->
+                        scope.launch {
+                            context.updateLauncherSettings(
+                                current = latestSettings,
+                                transform = { cur ->
+                                    cur.copy(
+                                        pinnedWidgets = WidgetStackLogic.reorderInStack(
+                                            allWidgets = cur.pinnedWidgets,
+                                            stackId = stackId,
+                                            fromIndex = fromIdx,
+                                            toIndex = toIdx,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    },
+                    onUnstack = { id ->
+                        scope.launch {
+                            context.updateLauncherSettings(
+                                current = latestSettings,
+                                transform = { cur ->
+                                    cur.copy(pinnedWidgets = WidgetStackLogic.unstackWidget(cur.pinnedWidgets, id))
+                                },
+                            )
+                        }
+                        Toast.makeText(context, "Widget unstacked onto Home", Toast.LENGTH_SHORT).show()
+                    },
+                    onRemove = { id ->
+                        widgetController.deleteId(id)
+                        removeWidget(id)
+                    },
+                    onDismiss = { managingStackWidgetId = null },
+                )
+            } else {
+                managingStackWidgetId = null
+            }
+        }
+
+        // Foldable Flex / Tabletop StandBy Desk Mode (automatic on HALF_OPENED horizontal hinge or Settings preview)
+        val showFlexStandBy = settings.hasCompletedOnboarding && (
+            isFlexStandByPreview ||
+                (settings.flexStandByEnabled && screenState.isTabletopStandByPosture && !dismissedFlexStandByForPosture)
+            )
+        AnimatedVisibility(
+            visible = showFlexStandBy,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(100f),
+        ) {
+            FlexStandByOverlay(
+                hingeSplitFraction = screenState.hingeSplitFraction,
+                hingeAngleDegrees = if (hingeAngleState.hasSensor && !hingeAngleState.isPostureOnly) {
+                    hingeAngleState.angle.takeIf { it in 1f..179f }
+                } else {
+                    null
+                },
+                showSeconds = settings.flexStandByShowSeconds,
+                isPreview = isFlexStandByPreview,
+                standByMode = settings.flexStandByMode,
+                standByScene = settings.flexStandByScene,
+                clockStyle = settings.flexStandByClockStyle,
+                onChangeMode = { mode ->
+                    scope.launch {
+                        context.updateLauncherSettings(
+                            current = latestSettings,
+                            transform = { it.copy(flexStandByMode = mode) },
+                        )
+                    }
+                },
+                onChangeScene = { scene ->
+                    scope.launch {
+                        context.updateLauncherSettings(
+                            current = latestSettings,
+                            transform = { it.copy(flexStandByScene = scene) },
+                        )
+                    }
+                },
+                onChangeClockStyle = { style ->
+                    scope.launch {
+                        context.updateLauncherSettings(
+                            current = latestSettings,
+                            transform = { it.copy(flexStandByClockStyle = style) },
+                        )
+                    }
+                },
+                onDismiss = {
+                    if (isFlexStandByPreview) {
+                        isFlexStandByPreview = false
+                    } else {
+                        dismissedFlexStandByForPosture = true
                     }
                 },
             )

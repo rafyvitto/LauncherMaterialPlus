@@ -119,6 +119,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -219,6 +220,8 @@ import com.rafyvitto.MotoFoldcher.fold.IconShapeOption
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.LauncherStyle
 import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
+import com.rafyvitto.MotoFoldcher.fold.WidgetSlot
+import com.rafyvitto.MotoFoldcher.fold.WidgetStackLogic
 import com.rafyvitto.MotoFoldcher.fold.Posture
 import com.rafyvitto.MotoFoldcher.fold.SearchBarCornerStyle
 import com.rafyvitto.MotoFoldcher.fold.SearchBarLook
@@ -1231,10 +1234,12 @@ fun LawnchairWorkspace(
     onStartResizeWidget: (Int) -> Unit = {},
     onFinishResizeWidget: () -> Unit = {},
     onResizeWidgetGrid: (Int, Int, Int, Int, Float?, Float?) -> Unit = { id, _, _, h, _, _ -> onResizeWidget(id, h) },
+    onManageWidgetStack: (Int) -> Unit = {},
     // Home's side padding: the cover pager extends this far past its slot so pages slide off the
     // real screen edge instead of being clipped at the padding line.
     pageBleed: Dp = 0.dp,
 ) {
+    CompositionLocalProvider(LocalManageWidgetStack provides onManageWidgetStack) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val configuration = LocalConfiguration.current
@@ -1331,12 +1336,19 @@ fun LawnchairWorkspace(
     var upSwipeAccum by remember { mutableFloatStateOf(0f) }
     val drawerPullConnection = remember(swipeThresholdPx, isOverviewMode, dragState.isDraggingAnything, resizingWidgetId) {
         object : NestedScrollConnection {
+            private fun isBlockedByWidgetStack(): Boolean =
+                dragState.isTouchingWidgetStack ||
+                    (SystemClock.uptimeMillis() - dragState.lastWidgetStackTouchMs) < 400L
+
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (isOverviewMode || dragState.isDraggingAnything || resizingWidgetId != null) return Offset.Zero
+                if (isOverviewMode || dragState.isDraggingAnything || resizingWidgetId != null || isBlockedByWidgetStack()) {
+                    upSwipeAccum = 0f
+                    return Offset.Zero
+                }
                 if (source == NestedScrollSource.UserInput && available.y < 0f) {
                     upSwipeAccum += -available.y
                     if (upSwipeAccum >= swipeThresholdPx) {
@@ -1351,6 +1363,10 @@ fun LawnchairWorkspace(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                if (isBlockedByWidgetStack()) {
+                    upSwipeAccum = 0f
+                    return Velocity.Zero
+                }
                 if (!isOverviewMode && !dragState.isDraggingAnything && resizingWidgetId == null && available.y < -520f) {
                     upSwipeAccum = 0f
                     onOpenDrawerBySwipe()
@@ -2216,6 +2232,7 @@ fun LawnchairWorkspace(
             }
         }
     }
+    } // CompositionLocalProvider(LocalManageWidgetStack)
 }
 
 private fun Modifier.dashedSilhouetteBorder(
@@ -2297,18 +2314,23 @@ private fun FreeWidgetLayer(
     val gapPx = with(density) { widgetSpacingDp.dp.toPx() }
     val minWidgetHeightPx = with(density) { 76.dp.toPx() }
 
-    data class PlacedWidget(
-        val entry: PinnedWidgetEntry,
+    val onManageStack = LocalManageWidgetStack.current
+    val widgetSlots = remember(widgets) { WidgetStackLogic.groupWidgetsIntoSlots(widgets) }
+
+    data class PlacedWidgetSlot(
+        val slot: WidgetSlot,
         val offsetXPx: Int,
         val offsetYPx: Int,
         val widthPx: Float,
         val heightPx: Float,
         val maxAllowedHeightDp: Int,
-    )
+    ) {
+        val entry: PinnedWidgetEntry get() = slot.anchor
+    }
 
-    // Compute collision-free placements respecting each widget's free (x, y) coordinates
+    // Compute collision-free placements respecting each slot's free (x, y) coordinates
     val placedWidgets = remember(
-        widgets,
+        widgetSlots,
         paneWidthPx,
         paneHeightPx,
         safeMaxCols,
@@ -2321,7 +2343,8 @@ private fun FreeWidgetLayer(
     ) {
         var legacyTopIdx = 0
         var legacyBottomIdx = 0
-        val raw = widgets.mapIndexed { idx, widget ->
+        val raw = widgetSlots.mapIndexed { idx, slot ->
+            val widget = slot.anchor
             val hasFreeCoords = widget.offsetYFraction >= 0f
             val effectiveX = if (hasFreeCoords) widget.offsetXFraction.coerceIn(0f, 1f) else 0f
             val effectiveY = if (hasFreeCoords) {
@@ -2340,20 +2363,20 @@ private fun FreeWidgetLayer(
             val maxOffsetX = (paneWidthPx - widthPx).coerceAtLeast(0f)
             val maxOffsetY = (paneHeightPx - desiredHeightPx).coerceAtLeast(0f)
             val targetX = if (paneWidthPx > 0f) maxOffsetX * effectiveX else 0f
-            val targetY = if (paneHeightPx > 0f) maxOffsetY * effectiveY else 0f
-            Triple(idx, effectiveY, PlacedWidget(widget, targetX.roundToInt(), targetY.roundToInt(), widthPx, desiredHeightPx, maxCommittedHeightDp))
-        }.sortedWith(compareBy<Triple<Int, Float, PlacedWidget>> { it.second }.thenBy { it.first })
+            val targetY = if (paneWidthPx > 0f) maxOffsetY * effectiveY else 0f
+            Triple(idx, effectiveY, PlacedWidgetSlot(slot, targetX.roundToInt(), targetY.roundToInt(), widthPx, desiredHeightPx, maxCommittedHeightDp))
+        }.sortedWith(compareBy<Triple<Int, Float, PlacedWidgetSlot>> { it.second }.thenBy { it.first })
 
-        val result = ArrayList<PlacedWidget>(raw.size)
+        val result = ArrayList<PlacedWidgetSlot>(raw.size)
         for ((_, _, candidate) in raw) {
             val cLeft = candidate.offsetXPx.toFloat()
             val cRight = cLeft + candidate.widthPx
             var y = candidate.offsetYPx.toFloat()
-            // Always preserve each widget's own committed height so resizing a widget above NEVER
+            // Always preserve each slot's own committed height so resizing a widget above NEVER
             // crushes or shrinks the widget below!
             val h = candidate.heightPx.coerceAtMost(paneHeightPx.coerceAtLeast(minWidgetHeightPx))
 
-            // Keep clean vertical spacing from already-placed widgets sharing horizontal columns
+            // Keep clean vertical spacing from already-placed slots sharing horizontal columns
             if (paneHeightPx > 80f) {
                 var minAllowedY = 0f
                 for (prev in result) {
@@ -2388,11 +2411,12 @@ private fun FreeWidgetLayer(
     val haptics = LocalHapticFeedback.current
     Box(modifier = Modifier.fillMaxSize()) {
         placedWidgets.forEach { placed ->
+            val slot = placed.slot
             val widget = placed.entry
-            val isResizingThis = resizingWidgetId == widget.appWidgetId
-            val isDraggingThis = dragState.draggingWidgetId == widget.appWidgetId
+            val isResizingThis = slot.widgets.any { it.appWidgetId == resizingWidgetId }
+            val isDraggingThis = slot.widgets.any { it.appWidgetId == dragState.draggingWidgetId }
 
-            key(widget.appWidgetId) {
+            key(slot.slotKey) {
                 val targetOffset = IntOffset(placed.offsetXPx, placed.offsetYPx)
                 val logicalPlacement = remember(
                     widget.offsetXFraction,
@@ -2409,10 +2433,10 @@ private fun FreeWidgetLayer(
                         widget.placeAtBottom,
                     )
                 }
-                val offsetAnimatable = remember(widget.appWidgetId) {
+                val offsetAnimatable = remember(slot.slotKey) {
                     Animatable(targetOffset, IntOffset.VectorConverter)
                 }
-                var lastLogicalPlacement by remember(widget.appWidgetId) { mutableStateOf(logicalPlacement) }
+                var lastLogicalPlacement by remember(slot.slotKey) { mutableStateOf(logicalPlacement) }
                 LaunchedEffect(targetOffset, logicalPlacement) {
                     if (lastLogicalPlacement != logicalPlacement) {
                         lastLogicalPlacement = logicalPlacement
@@ -2424,61 +2448,118 @@ private fun FreeWidgetLayer(
                         offsetAnimatable.snapTo(targetOffset)
                     }
                 }
+                val slotWidthDp = with(density) { placed.widthPx.toDp() }
+                val slotHeightDp = with(density) { placed.heightPx.toDp() }
+
                 Box(
                     modifier = Modifier
                         .offset { offsetAnimatable.value }
                         .zIndex(if (isResizingThis) 10f else 2f)
                         .graphicsLayer { alpha = if (isDraggingThis) 0.26f else 1f },
                 ) {
-                    HostedWidgetCard(
-                        entry = widget,
-                        controller = widgetController,
-                        dragState = dragState,
-                        isEditMode = isOverviewMode,
-                        allowMove = settings.allowMovableItems && !settings.lockDesktop,
-                        allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
-                        dragHapticsEnabled = settings.dragHapticsEnabled,
-                        isUnfoldedSplit = isUnfoldedSplit,
-                        onEnterEditMode = onEnterOverview,
-                        onDropWidget = onDropWidget,
-                        onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
-                        onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
-                        onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(widget.appWidgetId) },
-                        onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
-                        onRemove = { onRemoveWidget(widget.appWidgetId) },
-                        containerWidthPx = paneWidthPx,
-                        maxAllowedHeightDp = placed.maxAllowedHeightDp,
-                        maxResizeHeightDp = maxCommittedHeightDp,
-                        maxCols = maxCols,
-                        maxRows = maxGridRows,
-                        cellRowHeightDp = safeRowHeight,
-                        isResizing = isResizingThis,
-                        widgetConfigVersion = widgetConfigVersion,
-                        widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
-                        widgetPaddingDp = settings.widgetPaddingDp,
-                        widgetSpacingDp = settings.widgetSpacingDp,
-                        widgetShowBackground = settings.widgetShowBackground,
-                        widgetFrostAlpha = settings.glassOpacity,
-                        widgetFrostSheen = settings.glassHighlightStrength,
-                        widgetLiquidRefraction = settings.liquidRefractionStrength,
-                widgetRoundCorners = settings.widgetRoundCorners,
-                        onConfigureWidget = onConfigureWidget,
-                        onStartResize = { onStartResizeWidget(widget.appWidgetId) },
-                        onFinishResize = onFinishResizeWidget,
-                        onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h, null, null) },
-                    )
+                    if (slot.isStack) {
+                        SmartWidgetStackContainer(
+                            slot = slot,
+                            dragState = dragState,
+                            cornerRadiusDp = settings.widgetCornerRadiusDp,
+                            modifier = Modifier.size(width = slotWidthDp, height = slotHeightDp),
+                        ) { member, _, totalCount ->
+                            HostedWidgetCard(
+                                entry = member,
+                                controller = widgetController,
+                                dragState = dragState,
+                                isEditMode = isOverviewMode,
+                                allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                                allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                                dragHapticsEnabled = settings.dragHapticsEnabled,
+                                isUnfoldedSplit = isUnfoldedSplit,
+                                onEnterEditMode = onEnterOverview,
+                                onDropWidget = onDropWidget,
+                                onMoveOrder = { delta -> onMoveWidgetOrder(member.appWidgetId, delta) },
+                                onMovePage = { delta -> onMoveWidgetPage(member.appWidgetId, delta) },
+                                onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(member.appWidgetId) },
+                                onResize = { newHeight -> onResizeWidget(member.appWidgetId, newHeight) },
+                                onRemove = { onRemoveWidget(member.appWidgetId) },
+                                containerWidthPx = paneWidthPx,
+                                maxAllowedHeightDp = placed.maxAllowedHeightDp,
+                                maxResizeHeightDp = maxCommittedHeightDp,
+                                maxCols = maxCols,
+                                maxRows = maxGridRows,
+                                cellRowHeightDp = safeRowHeight,
+                                isResizing = isResizingThis,
+                                widgetConfigVersion = widgetConfigVersion,
+                                widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                                widgetPaddingDp = settings.widgetPaddingDp,
+                                widgetSpacingDp = settings.widgetSpacingDp,
+                                widgetShowBackground = settings.widgetShowBackground,
+                                widgetFrostAlpha = settings.glassOpacity,
+                                widgetFrostSheen = settings.glassHighlightStrength,
+                                widgetLiquidRefraction = settings.liquidRefractionStrength,
+                                widgetRoundCorners = settings.widgetRoundCorners,
+                                onConfigureWidget = onConfigureWidget,
+                                onStartResize = { onStartResizeWidget(member.appWidgetId) },
+                                onFinishResize = onFinishResizeWidget,
+                                onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(member.appWidgetId, cols, rows, h, null, null) },
+                                onManageStack = onManageStack?.let { cb -> { cb(member.appWidgetId) } },
+                                stackCount = totalCount,
+                            )
+                        }
+                    } else {
+                        HostedWidgetCard(
+                            entry = widget,
+                            controller = widgetController,
+                            dragState = dragState,
+                            isEditMode = isOverviewMode,
+                            allowMove = settings.allowMovableItems && !settings.lockDesktop,
+                            allowResize = settings.allowWidgetResizing && !settings.lockDesktop,
+                            dragHapticsEnabled = settings.dragHapticsEnabled,
+                            isUnfoldedSplit = isUnfoldedSplit,
+                            onEnterEditMode = onEnterOverview,
+                            onDropWidget = onDropWidget,
+                            onMoveOrder = { delta -> onMoveWidgetOrder(widget.appWidgetId, delta) },
+                            onMovePage = { delta -> onMoveWidgetPage(widget.appWidgetId, delta) },
+                            onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(widget.appWidgetId) },
+                            onResize = { newHeight -> onResizeWidget(widget.appWidgetId, newHeight) },
+                            onRemove = { onRemoveWidget(widget.appWidgetId) },
+                            containerWidthPx = paneWidthPx,
+                            maxAllowedHeightDp = placed.maxAllowedHeightDp,
+                            maxResizeHeightDp = maxCommittedHeightDp,
+                            maxCols = maxCols,
+                            maxRows = maxGridRows,
+                            cellRowHeightDp = safeRowHeight,
+                            isResizing = isResizingThis,
+                            widgetConfigVersion = widgetConfigVersion,
+                            widgetCornerRadiusDp = settings.widgetCornerRadiusDp,
+                            widgetPaddingDp = settings.widgetPaddingDp,
+                            widgetSpacingDp = settings.widgetSpacingDp,
+                            widgetShowBackground = settings.widgetShowBackground,
+                            widgetFrostAlpha = settings.glassOpacity,
+                            widgetFrostSheen = settings.glassHighlightStrength,
+                            widgetLiquidRefraction = settings.liquidRefractionStrength,
+                            widgetRoundCorners = settings.widgetRoundCorners,
+                            onConfigureWidget = onConfigureWidget,
+                            onStartResize = { onStartResizeWidget(widget.appWidgetId) },
+                            onFinishResize = onFinishResizeWidget,
+                            onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h, null, null) },
+                            onManageStack = onManageStack?.let { cb -> { cb(widget.appWidgetId) } },
+                            stackCount = 1,
+                        )
+                    }
                 }
             }
         }
 
         // Full-pane Lawnchair 16-dev Resize Overlay (unclipped handle hits + blocks Home swipe-up!)
         val resizingPlaced = resizingWidgetId?.let { targetId ->
-            placedWidgets.firstOrNull { it.entry.appWidgetId == targetId }
+            placedWidgets.firstOrNull { p -> p.slot.widgets.any { it.appWidgetId == targetId } }
         }
-        if (resizingPlaced != null && paneWidthPx > 20f && paneHeightPx > 20f) {
-            val siblingRects = remember(placedWidgets, resizingPlaced.entry.appWidgetId) {
+        val resizingMember = resizingWidgetId?.let { targetId ->
+            resizingPlaced?.slot?.widgets?.firstOrNull { it.appWidgetId == targetId }
+        } ?: resizingPlaced?.entry
+        if (resizingPlaced != null && resizingMember != null && paneWidthPx > 20f && paneHeightPx > 20f) {
+            val siblingRects = remember(placedWidgets, resizingPlaced.slot.slotKey) {
                 placedWidgets
-                    .filter { it.entry.appWidgetId != resizingPlaced.entry.appWidgetId }
+                    .filter { it.slot.slotKey != resizingPlaced.slot.slotKey }
                     .map { sib ->
                         Rect(
                             left = sib.offsetXPx.toFloat(),
@@ -2489,7 +2570,7 @@ private fun FreeWidgetLayer(
                     }
             }
             WidgetResizeOverlay(
-                entry = resizingPlaced.entry,
+                entry = resizingMember,
                 controller = widgetController,
                 widgetOffsetXPx = resizingPlaced.offsetXPx,
                 widgetOffsetYPx = resizingPlaced.offsetYPx,
@@ -2509,13 +2590,15 @@ private fun FreeWidgetLayer(
                 isUnfoldedSplit = isUnfoldedSplit,
                 siblingRects = siblingRects,
                 onConfigureWidget = onConfigureWidget,
-                onMovePage = { delta -> onMoveWidgetPage(resizingPlaced.entry.appWidgetId, delta) },
-                onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(resizingPlaced.entry.appWidgetId) },
-                onRemove = { onRemoveWidget(resizingPlaced.entry.appWidgetId) },
+                onMovePage = { delta -> onMoveWidgetPage(resizingMember.appWidgetId, delta) },
+                onSwapPane = { if (isUnfoldedSplit) onSwapWidgetPane(resizingMember.appWidgetId) },
+                onRemove = { onRemoveWidget(resizingMember.appWidgetId) },
                 onFinishResize = onFinishResizeWidget,
                 onCommitResize = { cols, rows, h, newOffX, newOffY ->
-                    onResizeWidgetGrid(resizingPlaced.entry.appWidgetId, cols, rows, h, newOffX, newOffY)
+                    onResizeWidgetGrid(resizingMember.appWidgetId, cols, rows, h, newOffX, newOffY)
                 },
+                onManageStack = onManageStack?.let { cb -> { cb(resizingMember.appWidgetId) } },
+                stackCount = resizingPlaced.slot.widgets.size,
                 modifier = Modifier.zIndex(25f),
             )
         }

@@ -27,8 +27,8 @@ android {
         applicationId = "com.rafyvitto.MotoFoldcher"
         minSdk = 29
         targetSdk = 35
-        versionCode = 43
-        versionName = "1.7.13"
+        versionCode = 44
+        versionName = "1.7.14"
     }
 
     androidResources {

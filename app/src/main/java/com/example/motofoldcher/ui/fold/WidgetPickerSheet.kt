@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -1027,6 +1028,8 @@ fun HostedWidgetCard(
     onStartResize: () -> Unit = {},
     onFinishResize: () -> Unit = {},
     onResizeGrid: (spanCols: Int, spanRows: Int, heightDp: Int) -> Unit = { _, _, h -> onResize(h) },
+    onManageStack: (() -> Unit)? = null,
+    stackCount: Int = 1,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1543,6 +1546,19 @@ fun HostedWidgetCard(
                                 Icon(Icons.Default.Edit, contentDescription = "Edit widget", modifier = Modifier.size(16.dp))
                             }
                         }
+                        if (onManageStack != null) {
+                            IconButton(
+                                onClick = onManageStack,
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Layers,
+                                    contentDescription = if (stackCount > 1) "Manage widget stack ($stackCount)" else "Stack widgets",
+                                    tint = if (stackCount > 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                         if (allowMove && isUnfoldedSplit) {
                             IconButton(onClick = onSwapPane, modifier = Modifier.size(32.dp)) {
                                 Icon(Icons.Default.SwapHoriz, contentDescription = "Move to other half", modifier = Modifier.size(16.dp))
@@ -1598,6 +1614,8 @@ fun WidgetResizeOverlay(
     onFinishResize: () -> Unit,
     onCommitResize: (spanCols: Int, spanRows: Int, heightDp: Int, newOffsetXFraction: Float?, newOffsetYFraction: Float?) -> Unit,
     modifier: Modifier = Modifier,
+    onManageStack: (() -> Unit)? = null,
+    stackCount: Int = 1,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -2038,6 +2056,38 @@ fun WidgetResizeOverlay(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (onManageStack != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (stackCount > 1) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                onFinishResize()
+                                onManageStack()
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = "Stack widgets",
+                                tint = if (stackCount > 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = if (stackCount > 1) "Stack ($stackCount)" else "Stack",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (stackCount > 1) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
                 Box {
                     Surface(
                         shape = CircleShape,

@@ -165,6 +165,8 @@ data class FoldScreenState(
     val isClamshellFlip: Boolean = false,
     val screenWidthDp: Int = 411,
     val screenHeightDp: Int = 891,
+    val isTabletopStandByPosture: Boolean = false,
+    val hingeSplitFraction: Float = 0.5f,
 ) {
     /** True only when the active display is the unfolded dual-pane inner screen (not cover or clamshell). */
     val isLargeScreen: Boolean
@@ -236,6 +238,8 @@ fun rememberFoldScreenState(): FoldScreenState {
         readDefaultDisplayPhysicalSize(context)
     }
 
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+
     return remember(
         hasFoldableHardware,
         foldingFeature,
@@ -245,6 +249,7 @@ fun rememberFoldScreenState(): FoldScreenState {
         seenHorizontalClamshell,
         seenVerticalFoldable,
         physicalPanelSize,
+        density,
     ) {
         val classification = classifyFoldScreen(
             screenWidthDp = configuration.screenWidthDp,
@@ -266,6 +271,14 @@ fun rememberFoldScreenState(): FoldScreenState {
             else -> uprightMovingLeft
         }
         val isRtl = configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+        val tabletop = isTabletopStandByPosture(
+            foldingFeatureState = foldingFeature?.state,
+            foldingFeatureOrientation = foldingFeature?.orientation,
+        )
+        val hingeFraction = foldingFeature?.bounds?.let { b ->
+            val windowH = (configuration.screenHeightDp * density)
+            computeHingeSplitFraction(b.exactCenterY(), windowH)
+        } ?: 0.5f
         FoldScreenState(
             posture = classification.posture,
             hingeOrientation = classification.hingeOrientation,
@@ -276,8 +289,27 @@ fun rememberFoldScreenState(): FoldScreenState {
             isClamshellFlip = classification.isClamshellFlip,
             screenWidthDp = configuration.screenWidthDp,
             screenHeightDp = configuration.screenHeightDp,
+            isTabletopStandByPosture = tabletop,
+            hingeSplitFraction = hingeFraction,
         )
     }
+}
+
+/**
+ * Pure detector for Tabletop / Flex StandBy posture: active when Jetpack WindowManager reports a
+ * horizontal hinge in [FoldingFeature.State.HALF_OPENED] (covers both Z Fold / Pixel Fold bent
+ * in landscape tabletop and clamshell Z Flip devices half-opened on a desk).
+ */
+fun isTabletopStandByPosture(
+    foldingFeatureState: FoldingFeature.State?,
+    foldingFeatureOrientation: FoldingFeature.Orientation?,
+): Boolean = foldingFeatureState == FoldingFeature.State.HALF_OPENED &&
+    foldingFeatureOrientation == FoldingFeature.Orientation.HORIZONTAL
+
+/** Computes the normalized vertical split ratio `[0.35..0.65]` of a horizontal hinge crease. */
+fun computeHingeSplitFraction(hingeCenterYPx: Float, windowHeightPx: Float): Float {
+    if (windowHeightPx <= 1f || hingeCenterYPx <= 0f) return 0.5f
+    return (hingeCenterYPx / windowHeightPx).coerceIn(0.35f, 0.65f)
 }
 
 private fun currentDisplayRotation(context: Context): Int {

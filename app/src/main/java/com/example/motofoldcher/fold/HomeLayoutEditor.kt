@@ -950,9 +950,17 @@ class HomeDragState {
 
     /**
      * Hit tests registered by live Home widgets: true when a root position lies on widget content that
-     * scrolls by itself. Plain map (not state): only read on touch down.
+     * scrolls by itself (scrollable widget lists OR Smart Widget Stacks). Plain map (not state): only read on touch down.
      */
     val widgetScrollHitTests = mutableMapOf<Any, (Offset) -> Boolean>()
+
+    /** True while a touch or VerticalPager fling is actively interacting with a Smart Widget Stack. */
+    @Volatile
+    var isTouchingWidgetStack: Boolean = false
+
+    /** Uptime millis of the most recent touch/scroll inside a Smart Widget Stack (guards drawer onPreFling). */
+    @Volatile
+    var lastWidgetStackTouchMs: Long = 0L
 
     /**
      * Icons a full Home page fits, measured by the page grids (per column count), so "Home screen

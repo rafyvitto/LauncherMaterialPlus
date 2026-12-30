@@ -1,6 +1,6 @@
 # Privacy Policy — LauncherMaterialPlus
 
-**Last updated:** December 28, 2026  
+**Last updated:** December 30, 2026  
 **Developer:** Rafyvitto  
 **Applications covered:** LauncherMaterialPlus (`com.rafyvitto.launchermaterialplus` on Google Play; `com.rafyvitto.MotoFoldcher` on GitHub)
 
@@ -8,11 +8,12 @@
 
 ## 1. Summary
 
-**LauncherMaterialPlus does not collect, transmit, store off-device, sell, or share any personal or sensitive user data.**
+**LauncherMaterialPlus does not collect, store off-device, sell, or share any personal or sensitive user data.**
 
 - No user accounts or sign-ins.
 - No analytics, telemetry, crash-reporting SDKs, or advertising networks.
-- All launcher layouts, settings, widgets, icons, notification previews, recent-app lists, and backups remain strictly on your device.
+- All launcher layouts, settings, widgets, widget stacks, calendar events, icons, notification previews, media deck metadata, recent-app lists, and backups remain strictly on your device.
+- When you open **Flex / Tabletop StandBy**, the app performs an ephemeral HTTPS request directly from your device to public weather services (`ipwho.is`, `open-meteo.com`, or `wttr.in`) to display your local forecast; the developer never receives, logs, or stores your IP address or location.
 
 ---
 
@@ -25,10 +26,11 @@ LauncherMaterialPlus is a home screen replacement launcher. Every permission it 
 | **Installed Apps (`<queries>`)** | Displays your installed apps, app shortcuts, widgets, and icon packs in the home screen, app drawer, search, and taskbar. | **No** |
 | **Display Over Other Apps (`SYSTEM_ALERT_WINDOW`) & Foreground Service (`FOREGROUND_SERVICE_SPECIAL_USE`)** | Draws the optional, user-enabled floating taskbar overlay above other apps and keeps it responsive while enabled. | **No** |
 | **Usage Access (`PACKAGE_USAGE_STATS`, optional)** | Reads recent foreground app timestamps locally to populate the recent-apps strip in the floating taskbar. | **No** |
-| **Notification Access (`BIND_NOTIFICATION_LISTENER_SERVICE`, optional)** | Shows live local notification previews inside an app's long-press context menu. Notification content is kept only in memory and never persisted or transmitted. | **No** |
+| **Notification Access (`BIND_NOTIFICATION_LISTENER_SERVICE`, optional)** | Shows live local notification previews inside an app's long-press context menu and displays live "Now Playing" track title, artist, and album artwork in the Flex / Tabletop StandBy media deck. Held strictly in memory and never persisted or transmitted. | **No** |
+| **Calendar (`READ_CALENDAR`, optional)** | Requested only if you tap the Event Viewer card in Flex / Tabletop StandBy to display your upcoming calendar events locally on screen. Read-only and never transmitted off-device. | **No** |
 | **Wallpaper & Photo Picker / Storage Access Framework (`SET_WALLPAPER`, Photo Picker, SAF)** | Lets you set wallpapers, select a blurred wallpaper image for frosted/glass surfaces, and export or import local `.lawnchair` / `.json` backup files to locations you explicitly choose. | **No** |
 | **App Management & System Actions (`REQUEST_DELETE_PACKAGES`, `EXPAND_STATUS_BAR`, `POST_NOTIFICATIONS`)** | Lets you trigger Android's system uninstall dialog from app shortcuts, expand the notification shade via launcher gestures, and display the silent ongoing notification required when the floating taskbar foreground service is active. | **No** |
-| **Internet (`INTERNET`)** | **Google Play edition:** Used only to fetch the developer's public GitHub profile avatar image when you open *Settings → About*. No device or user information is sent. <br> **GitHub edition only:** Also checks the public GitHub Releases API when you open *Settings → About* to see if a newer open-source release is available. | Only a standard HTTPS request to GitHub's public endpoints; **zero user data is transmitted**. |
+| **Internet (`INTERNET`)** | **Both editions:** Fetches local weather conditions for the Flex / Tabletop StandBy Weather card directly from public weather endpoints (`ipwho.is` for approximate city lookup, `api.open-meteo.com`, and `wttr.in` fallback, cached in memory for 15 minutes), and loads the developer's public GitHub profile avatar in *Settings → About*. <br> **GitHub edition only:** Also checks the public GitHub Releases API for newer open-source releases. | Ephemeral HTTPS requests directly to public weather/GitHub endpoints; **the developer does not collect, log, store, or share any user data**. |
 
 ---
 

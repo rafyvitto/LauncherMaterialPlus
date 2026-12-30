@@ -198,6 +198,11 @@ object LauncherBackupManager {
         put("drawerLayout", settings.drawerLayout.key)
         put("transitionStyle", settings.transitionStyle.key)
         put("foldAnimationSpeed", settings.foldAnimationSpeed.toDouble())
+        put("flexStandByEnabled", settings.flexStandByEnabled)
+        put("flexStandByShowSeconds", settings.flexStandByShowSeconds)
+        put("flexStandByMode", settings.flexStandByMode.key)
+        put("flexStandByScene", settings.flexStandByScene.key)
+        put("flexStandByClockStyle", settings.flexStandByClockStyle.key)
         put("afterFold", settings.afterFold.key)
         put("trackHingeAngle", settings.trackHingeAngle)
         put("launcherStyle", settings.launcherStyle.key)
@@ -303,6 +308,11 @@ object LauncherBackupManager {
         foldAnimationSpeed = json.optDouble("foldAnimationSpeed", base.foldAnimationSpeed.toDouble())
             .toFloat()
             .coerceIn(FoldTunables.MIN_ANIMATION_SPEED, FoldTunables.MAX_ANIMATION_SPEED),
+        flexStandByEnabled = json.optBoolean("flexStandByEnabled", base.flexStandByEnabled),
+        flexStandByShowSeconds = json.optBoolean("flexStandByShowSeconds", base.flexStandByShowSeconds),
+        flexStandByMode = FlexStandByMode.fromKey(json.optString("flexStandByMode", base.flexStandByMode.key)),
+        flexStandByScene = FlexStandByScene.fromKey(json.optString("flexStandByScene", base.flexStandByScene.key)),
+        flexStandByClockStyle = FlexStandByClockStyle.fromKey(json.optString("flexStandByClockStyle", base.flexStandByClockStyle.key)),
         afterFold = FoldAfterFold.fromKey(json.optString("afterFold", base.afterFold.key)),
         trackHingeAngle = json.optBoolean("trackHingeAngle", base.trackHingeAngle),
         launcherStyle = LauncherStyle.fromKey(json.optString("launcherStyle", base.launcherStyle.key)),
@@ -568,6 +578,10 @@ object LauncherBackupManager {
                     put("offsetXFraction", entry.offsetXFraction.toDouble())
                     put("offsetYFraction", entry.offsetYFraction.toDouble())
                     put("isUnfolded", entry.isUnfolded)
+                    if (entry.stackId.isNotBlank()) {
+                        put("stackId", entry.stackId)
+                        put("stackOrder", entry.stackOrder)
+                    }
                 },
             )
         }
@@ -596,6 +610,8 @@ object LauncherBackupManager {
                     offsetXFraction = offX,
                     offsetYFraction = if (rawOffY < 0f) -1f else rawOffY.coerceIn(0f, 1f),
                     isUnfolded = obj.optBoolean("isUnfolded", false),
+                    stackId = obj.optString("stackId", "").trim(),
+                    stackOrder = obj.optInt("stackOrder", 0).coerceAtLeast(0),
                 ),
             )
         }

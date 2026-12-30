@@ -27,6 +27,15 @@ data class NotificationPreview(
     val autoCancel: Boolean = false,
 )
 
+/** Lightweight in-memory snapshot of an ongoing media notification for Flex StandBy fallback. */
+data class MediaNotificationSnapshot(
+    val packageName: String,
+    val appLabel: String,
+    val title: String,
+    val subtitle: String,
+    val postTime: Long,
+)
+
 /**
  * Current clearable notifications per package, filled by [NotificationPreviewService] while the user has
  * turned on notification previews and granted Notification access. Held in memory only.
@@ -35,7 +44,10 @@ object NotificationPreviewStore {
     private val _byPackage = MutableStateFlow<Map<String, List<NotificationPreview>>>(emptyMap())
     val byPackage: StateFlow<Map<String, List<NotificationPreview>>> = _byPackage.asStateFlow()
 
-    /** Mirrors the "Notification previews" setting; when off nothing is kept. */
+    private val _activeMediaNotification = MutableStateFlow<MediaNotificationSnapshot?>(null)
+    val activeMediaNotification: StateFlow<MediaNotificationSnapshot?> = _activeMediaNotification.asStateFlow()
+
+    /** Mirrors the "Notification previews" setting; when off nothing is kept for icon long-press previews. */
     @Volatile
     var enabled: Boolean = false
         set(value) {
@@ -45,6 +57,10 @@ object NotificationPreviewStore {
 
     internal fun publish(previews: List<NotificationPreview>) {
         _byPackage.value = if (enabled) previews.groupBy { it.packageName } else emptyMap()
+    }
+
+    internal fun publishActiveMedia(snapshot: MediaNotificationSnapshot?) {
+        _activeMediaNotification.value = snapshot
     }
 
     /** Swipe-to-dismiss from the menu: removes it here at once and clears it in the system. */
@@ -94,8 +110,8 @@ object NotificationPreviewStore {
 }
 
 /**
- * Notification listener behind the long-press menu previews. Android binds it only after the user grants
- * Notification access; it keeps nothing unless [NotificationPreviewStore.enabled] is on.
+ * Notification listener behind the long-press menu previews and Flex StandBy's live media session lookup.
+ * Android binds it only after the user grants Notification access; everything stays strictly in memory.
  */
 class NotificationPreviewService : NotificationListenerService() {
     override fun onListenerConnected() {
@@ -106,6 +122,7 @@ class NotificationPreviewService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
         NotificationPreviewStore.publish(emptyList())
+        NotificationPreviewStore.publishActiveMedia(null)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()
@@ -113,13 +130,40 @@ class NotificationPreviewService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = refresh()
 
     fun refresh() {
+        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
+        NotificationPreviewStore.publishActiveMedia(
+            active.mapNotNull { it.toMediaSnapshot() }.maxByOrNull { it.postTime },
+        )
         if (!NotificationPreviewStore.enabled) {
             NotificationPreviewStore.publish(emptyList())
             return
         }
-        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         NotificationPreviewStore.publish(
             active.mapNotNull { it.toPreview() }.sortedByDescending { it.postTime },
+        )
+    }
+
+    private fun StatusBarNotification.toMediaSnapshot(): MediaNotificationSnapshot? {
+        val n = notification ?: return null
+        val extras = n.extras ?: return null
+        val hasMediaToken = extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        val isTransport = n.category == Notification.CATEGORY_TRANSPORT
+        if (!hasMediaToken && !isTransport) return null
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val subtitle = (extras.getCharSequence(Notification.EXTRA_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+            ?.toString()?.trim().orEmpty()
+        if (title.isBlank()) return null
+        val appLabel = runCatching {
+            val ai = packageManager.getApplicationInfo(packageName, 0)
+            packageManager.getApplicationLabel(ai).toString()
+        }.getOrDefault("")
+        return MediaNotificationSnapshot(
+            packageName = packageName,
+            appLabel = appLabel,
+            title = title,
+            subtitle = subtitle,
+            postTime = postTime,
         )
     }
 
