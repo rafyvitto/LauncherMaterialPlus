@@ -28,11 +28,7 @@ jobs:
             ' CHANGELOG.md > release_notes.md
           fi
           if [ ! -s release_notes.md ]; then
-            if [ -f CHANGELOG.md ]; then
-              cp CHANGELOG.md release_notes.md
-            else
-              echo "Release $TAG" > release_notes.md
-            fi
+            echo "Release $TAG" > release_notes.md
           fi
 
       - name: Create or Update GitHub Release with APK
@@ -44,17 +40,21 @@ jobs:
           if [ ! -f "$APK_FILE" ]; then
             APK_FILE="releases/MotoFoldcher-${TAG}.apk"
           fi
-          if [ ! -f "$APK_FILE" ]; then
-            APK_FILE=$(ls -t releases/*.apk | head -n 1)
-          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" \
               --title "LauncherMaterialPlus ${TAG}" \
               --notes-file release_notes.md \
               --latest
-            gh release upload "$TAG" "$APK_FILE" --clobber
-          else
+            if [ -f "$APK_FILE" ]; then
+              gh release upload "$TAG" "$APK_FILE" --clobber
+            fi
+          elif [ -f "$APK_FILE" ]; then
             gh release create "$TAG" "$APK_FILE" \
+              --title "LauncherMaterialPlus ${TAG}" \
+              --notes-file release_notes.md \
+              --latest
+          else
+            gh release create "$TAG" \
               --title "LauncherMaterialPlus ${TAG}" \
               --notes-file release_notes.md \
               --latest

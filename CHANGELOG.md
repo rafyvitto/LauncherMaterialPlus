@@ -2,6 +2,24 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.14] - 2026-12-30
+
+### Added
+- **Smart Widget Stacks with Live 3D Card-Deck Flip (`WidgetStackLogic.kt`, `SmartWidgetStackUi.kt`, `LawnchairHomeComponents.kt`, `WidgetPickerSheet.kt`, `MainActivity.kt`)**:
+  - Stack up to **6 Android AppWidgets** into a single Home slot on both Cover and Unfolded screens — drag any widget directly onto another to stack, or tap **Stack** on a widget's edit bar / resize toolbar to open **Manage Widget Stack** (add, reorder, unstack, or remove).
+  - Live **3D card-deck stack flip animation**: every peeking card underneath is a real stacked widget that visibly rises, expands, tilts in 3D perspective, and shades dynamically as you swipe vertically, paired with clickable right-edge pill dots and full Home swipe-up gesture protection.
+  - Full persistence across restarts and `.lawnchair` backup/restore archives.
+- **Full-Screen Flex / Tabletop StandBy Mode (`FoldPosture.kt`, `FlexStandByOverlay.kt`, `FlexMediaController.kt`, `FlexStandByData.kt`, `FoldableSettingsSheet.kt`)**:
+  - Automatically launches into an immersive full-screen split StandBy desk dashboard when a foldable is half-opened horizontally (`HALF_OPENED`), or test anytime via **Settings → Foldable screen → Preview Flex StandBy**.
+  - **Simple Setup Mode + Foldate Animated Scenes & Clocks (`FoldateStandByBackdrop.kt`, `FoldateStandByClock.kt`)**: Keep the clean Aurora/theme **Simple setup** or switch live into **9 Foldate animated OLED backgrounds** (*Aurora, Silk, Lava, Waves, Stars, Rain, Snow, Fireflies, Ripples*) paired with **8 clock styles** (*Sculptural, Line, Stacked, Outline, Flip, Ring, Dial, Words*) — adapted from [wasimahin/Foldate](https://github.com/wasimahin/Foldate) (`GPL-3.0`).
+  - **Weather & Up Next Event Viewer**: Live Weather card on the left of the clock (tap to toggle °F/°C) and upcoming Calendar Event Viewer card on the right.
+  - **Live Background Media Deck & Sleep Mode Dim**: Real-time `MediaSession` track title, artist, album artwork, playback progress bar, and transport controls below the hinge, plus a one-tap **Sleep / Wake** button that dims the screen to low-glare OLED nightstand mode and cleanly restores system brightness (`BRIGHTNESS_OVERRIDE_NONE`) on Wake or exit.
+
+### Updated
+- Updated `PRIVACY.md` with transparent disclosures for optional Calendar access, in-memory Media Deck metadata, and ephemeral local weather forecasts.
+- Added v1.7.14 feature showcase renders and Foldate animated StandBy credits to `README.md`.
+- Verified with **188/188 passing unit tests** on both `github` and `play` flavors.
+
 ## [v1.7.13] - 2026-12-30
 
 ### Improved
