@@ -7,17 +7,22 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -25,11 +30,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,14 +54,10 @@ import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,17 +69,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rafyvitto.MotoFoldcher.R
 import com.rafyvitto.MotoFoldcher.fold.AppIconCache
 import com.rafyvitto.MotoFoldcher.fold.AppInfo
@@ -148,75 +159,105 @@ fun WelcomeOnboardingScreen(
     val steps = WelcomeStep.entries
     val currentStep = steps[stepIndex]
     val previewTime = if (isFoldableDevice) rememberFoldPreviewTime() else null
+    val cs = MaterialTheme.colorScheme
 
-    // Solid opaque Material You surface so text and cards always have crisp contrast
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = cs.surface,
+        contentColor = cs.onSurface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Centered readable column (Foldate PageColumn discipline on wide unfolded screens)
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
                     .padding(
-                        horizontal = if (screenState.isLargeScreen) 32.dp else 20.dp,
-                        vertical = 16.dp,
+                        horizontal = if (screenState.isLargeScreen) 28.dp else 20.dp,
+                        vertical = 14.dp,
                     ),
             ) {
+                // Quiet Foldate-style Step Eyebrow + Skip Pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(cs.primary.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = if (isFoldableDevice) Icons.Default.DevicesFold else Icons.Default.AutoAwesome,
                                 contentDescription = null,
+                                tint = cs.primary,
                                 modifier = Modifier.size(16.dp),
                             )
-                            Text(
-                                text = stringResource(
-                                    R.string.welcome_step_indicator,
-                                    stepIndex + 1,
-                                    steps.size,
-                                    stringResource(currentStep.tagRes),
-                                ),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
                         }
+                        Text(
+                            text = stringResource(
+                                R.string.welcome_step_indicator,
+                                stepIndex + 1,
+                                steps.size,
+                                stringResource(currentStep.tagRes),
+                            ).uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = cs.primary,
+                        )
                     }
+
                     TextButton(onClick = onComplete) {
-                        Text(stringResource(R.string.action_skip), fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = stringResource(R.string.action_skip),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.onSurfaceVariant,
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { (stepIndex + 1f) / steps.size },
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape),
-                )
+                Spacer(modifier = Modifier.height(10.dp))
 
-                Spacer(modifier = Modifier.height(20.dp))
+                // 6-Segment Pill Step Progress Track
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    steps.forEachIndexed { idx, _ ->
+                        val reached = idx <= stepIndex
+                        val pillColor by animateColorAsState(
+                            targetValue = if (reached) cs.primary else cs.surfaceContainerHighest,
+                            animationSpec = tween(220),
+                            label = "WelcomeStepPill_$idx",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(pillColor),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
                 val stepTitle = stringResource(
                     when {
                         !isFoldableDevice && currentStep == WelcomeStep.FOLDABLE_HOME -> R.string.welcome_title_home_phone
@@ -233,14 +274,17 @@ fun WelcomeOnboardingScreen(
                 Text(
                     text = stepTitle,
                     style = MaterialTheme.typography.headlineMedium,
+                    fontSize = 28.sp,
+                    lineHeight = 33.sp,
+                    letterSpacing = (-0.5).sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = cs.onSurface,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(5.dp))
                 Text(
                     text = stepSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = cs.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(18.dp))
 
@@ -248,19 +292,23 @@ fun WelcomeOnboardingScreen(
                     targetState = currentStep,
                     transitionSpec = {
                         val forward = targetState.ordinal >= initialState.ordinal
-                        (slideInHorizontally(M3ExpressiveMotion.defaultSpatial()) { if (forward) it / 4 else -it / 4 } +
-                            fadeIn(M3ExpressiveMotion.defaultEffects())) togetherWith
-                            (slideOutHorizontally(M3ExpressiveMotion.fastSpatial()) { if (forward) -it / 5 else it / 5 } +
-                                fadeOut(M3ExpressiveMotion.fastEffects()))
+                        val slideIn = slideInHorizontally(
+                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                        ) { fullWidth -> if (forward) fullWidth / 4 else -fullWidth / 4 }
+                        val slideOut = slideOutHorizontally(
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                        ) { fullWidth -> if (forward) -fullWidth / 4 else fullWidth / 4 }
+                        (slideIn + fadeIn(animationSpec = M3ExpressiveMotion.defaultEffects()))
+                            .togetherWith(slideOut + fadeOut(animationSpec = M3ExpressiveMotion.fastEffects()))
                     },
-                    modifier = Modifier.weight(1f),
                     label = "WelcomeStepContent",
+                    modifier = Modifier.weight(1f),
                 ) { step ->
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         when (step) {
                             WelcomeStep.FEATURE_TOUR -> {
@@ -269,19 +317,21 @@ fun WelcomeOnboardingScreen(
                                     isLargeScreen = screenState.isLargeScreen,
                                 )
                             }
+
                             WelcomeStep.VISUAL_STYLE -> WelcomeStyleStep(settings = settings, onUpdate = onUpdate)
-                            WelcomeStep.ICON_PACK -> WelcomeIconPackStep(settings = settings, apps = apps, onUpdate = onUpdate)
+
+                            WelcomeStep.ICON_PACK -> WelcomeIconPackStep(
+                                settings = settings,
+                                apps = apps,
+                                onUpdate = onUpdate,
+                            )
+
                             WelcomeStep.DRAWER_LAYOUT -> {
                                 if (isFoldableDevice && previewTime != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(modifier = Modifier.padding(14.dp)) {
+                                    WelcomeSectionCard(title = stringResource(R.string.welcome_unfolded_drawer_layout)) {
+                                        Box(modifier = Modifier.padding(14.dp)) {
                                             FoldOptionGridPicker(
-                                                title = stringResource(R.string.welcome_unfolded_drawer_layout),
+                                                title = "",
                                                 options = FoldDrawerLayout.entries,
                                                 selected = settings.drawerLayout,
                                                 previewAnimation = null,
@@ -291,16 +341,9 @@ fun WelcomeOnboardingScreen(
                                         }
                                     }
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
+
+                                WelcomeSectionCard {
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                         SwitchPreferenceRow(
                                             title = stringResource(R.string.welcome_bottom_search_bar),
                                             subtitle = stringResource(R.string.welcome_bottom_search_bar_desc),
@@ -309,7 +352,12 @@ fun WelcomeOnboardingScreen(
                                                 onUpdate { it.copy(drawerSearchAtBottom = checked) }
                                             },
                                         )
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 16.dp),
+                                        color = cs.outlineVariant.copy(alpha = 0.5f),
+                                    )
+                                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                                         SwitchPreferenceRow(
                                             title = stringResource(R.string.welcome_app_suggestions),
                                             subtitle = stringResource(R.string.welcome_app_suggestions_desc),
@@ -321,17 +369,13 @@ fun WelcomeOnboardingScreen(
                                     }
                                 }
                             }
+
                             WelcomeStep.FOLDABLE_HOME -> {
                                 if (isFoldableDevice && previewTime != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(modifier = Modifier.padding(14.dp)) {
+                                    WelcomeSectionCard(title = stringResource(R.string.welcome_unfolded_home_layout)) {
+                                        Box(modifier = Modifier.padding(14.dp)) {
                                             FoldOptionGridPicker(
-                                                title = stringResource(R.string.welcome_unfolded_home_layout),
+                                                title = "",
                                                 options = FoldHomeLayout.entries,
                                                 selected = settings.homeLayout,
                                                 previewAnimation = settings.transitionStyle,
@@ -342,60 +386,53 @@ fun WelcomeOnboardingScreen(
                                     }
                                 }
 
-                                Text(
-                                    text = stringResource(R.string.welcome_search_provider),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                SearchBarProvider.entries.forEach { provider ->
-                                    val selected = settings.searchBarProvider == provider
-                                    WelcomeOptionCard(
-                                        title = provider.label,
-                                        subtitle = provider.subtitle,
-                                        icon = Icons.Default.Search,
-                                        selected = selected,
-                                        onClick = {
-                                            onUpdate {
-                                                it.copy(
-                                                    showSearchBar = true,
-                                                    searchBarProvider = provider,
-                                                )
-                                            }
-                                        },
-                                    )
+                                WelcomeSectionCard(title = stringResource(R.string.welcome_search_provider)) {
+                                    SearchBarProvider.entries.forEachIndexed { idx, provider ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 62.dp),
+                                                color = cs.outlineVariant.copy(alpha = 0.45f),
+                                            )
+                                        }
+                                        WelcomeGroupedOptionRow(
+                                            title = provider.label,
+                                            subtitle = provider.subtitle,
+                                            icon = Icons.Default.Search,
+                                            selected = settings.searchBarProvider == provider,
+                                            onClick = {
+                                                onUpdate {
+                                                    it.copy(
+                                                        showSearchBar = true,
+                                                        searchBarProvider = provider,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
 
-                                Text(
-                                    text = stringResource(R.string.welcome_search_placement),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    SearchBarPlacement.entries.forEach { placement ->
-                                        FilterChip(
-                                            selected = settings.searchBarPlacement == placement,
-                                            onClick = { onUpdate { it.copy(searchBarPlacement = placement) } },
-                                            label = {
-                                                Text(
-                                                    text = stringResource(
-                                                        when (placement) {
-                                                            SearchBarPlacement.ABOVE_DOCK -> R.string.welcome_placement_above_dock
-                                                            SearchBarPlacement.BELOW_DOCK -> R.string.welcome_placement_below_dock
-                                                            SearchBarPlacement.TOP -> R.string.welcome_placement_top
-                                                        },
-                                                    ),
-                                                    maxLines = 1,
+                                WelcomeSectionCard(title = stringResource(R.string.welcome_search_placement)) {
+                                    Box(modifier = Modifier.padding(14.dp)) {
+                                        WelcomeSegmentedTrack(
+                                            options = SearchBarPlacement.entries,
+                                            selected = settings.searchBarPlacement,
+                                            label = { placement ->
+                                                stringResource(
+                                                    when (placement) {
+                                                        SearchBarPlacement.ABOVE_DOCK -> R.string.welcome_placement_above_dock
+                                                        SearchBarPlacement.BELOW_DOCK -> R.string.welcome_placement_below_dock
+                                                        SearchBarPlacement.TOP -> R.string.welcome_placement_top
+                                                    },
                                                 )
+                                            },
+                                            onSelect = { placement ->
+                                                onUpdate { it.copy(searchBarPlacement = placement) }
                                             },
                                         )
                                     }
                                 }
                             }
+
                             WelcomeStep.DEFAULT_LAUNCHER -> WelcomeDefaultLauncherStep()
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -403,18 +440,20 @@ fun WelcomeOnboardingScreen(
                 }
             }
 
-            // Solid Material You bottom navigation bar
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = 2.dp,
-                modifier = Modifier.fillMaxWidth(),
+            // Clean bottom bar with subtle hairline divider
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.35f))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cs.surface),
+                contentAlignment = Alignment.Center,
             ) {
                 Row(
                     modifier = Modifier
+                        .widthIn(max = 720.dp)
                         .fillMaxWidth()
                         .padding(
-                            horizontal = if (screenState.isLargeScreen) 32.dp else 20.dp,
+                            horizontal = if (screenState.isLargeScreen) 28.dp else 20.dp,
                             vertical = 14.dp,
                         ),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -424,7 +463,7 @@ fun WelcomeOnboardingScreen(
                         ExpressiveButton(
                             onClick = { stepIndex -= 1 },
                             size = ExpressiveButtonSize.M,
-                            variant = ExpressiveButtonVariant.OUTLINED,
+                            variant = ExpressiveButtonVariant.TONAL,
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
@@ -435,41 +474,28 @@ fun WelcomeOnboardingScreen(
                             Text(stringResource(R.string.action_back), style = MaterialTheme.typography.labelLarge)
                         }
                     } else {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                     }
 
-                    if (stepIndex < steps.lastIndex) {
-                        ExpressiveButton(
-                            onClick = { stepIndex += 1 },
-                            size = ExpressiveButtonSize.L,
-                            variant = ExpressiveButtonVariant.FILLED,
-                        ) {
-                            Text(
-                                text = stringResource(if (stepIndex == 0) R.string.action_get_started else R.string.action_continue),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    } else {
-                        ExpressiveButton(
-                            onClick = onComplete,
-                            size = ExpressiveButtonSize.L,
-                            variant = ExpressiveButtonVariant.FILLED,
-                        ) {
-                            Icon(
-                                Icons.Default.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.action_finish_launch), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        }
+                    val isLast = stepIndex == steps.lastIndex
+                    ExpressiveButton(
+                        onClick = {
+                            if (isLast) onComplete() else stepIndex += 1
+                        },
+                        size = ExpressiveButtonSize.M,
+                        variant = ExpressiveButtonVariant.FILLED,
+                    ) {
+                        Text(
+                            text = stringResource(if (isLast) R.string.action_finish_launch else R.string.action_continue),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = if (isLast) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                 }
             }
@@ -477,86 +503,205 @@ fun WelcomeOnboardingScreen(
     }
 }
 
+/** Foldate-style quiet grouped 24dp section card with optional uppercase kicker above. */
 @Composable
-private fun WelcomeOptionCard(
+private fun WelcomeSectionCard(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp,
+                color = cs.onSurfaceVariant,
+                modifier = Modifier.padding(start = 14.dp),
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = cs.surfaceContainerLow,
+            contentColor = cs.onSurface,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = content,
+            )
+        }
+    }
+}
+
+/** Foldate-style selectable row inside a grouped card with a tinted 34dp IconTile and check badge. */
+@Composable
+private fun WelcomeGroupedOptionRow(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    icon: ImageVector?,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val primaryTextColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val secondaryTextColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        contentColor = primaryTextColor,
-        border = if (selected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        },
+    val cs = MaterialTheme.colorScheme
+    val rowBg by animateColorAsState(
+        targetValue = if (selected) cs.primary.copy(alpha = 0.12f) else Color.Transparent,
+        animationSpec = tween(180),
+        label = "WelcomeRowBg",
+    )
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .background(rowBg)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 58.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) cs.primary.copy(alpha = 0.22f) else cs.primary.copy(alpha = 0.12f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (icon != null) {
-                ExpressiveHeroBadge(
-                    icon = icon,
-                    size = 44.dp,
-                    iconSize = 22.dp,
-                    shape = if (selected) M3ExpressivePolygons.Cookie9Sided else RoundedCornerShape(14.dp),
-                    containerColor = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    contentColor = if (selected) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = primaryTextColor,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryTextColor,
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            RadioButton(
-                selected = selected,
-                onClick = onClick,
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) cs.primary else cs.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
             )
         }
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (selected) cs.primary else cs.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = cs.onPrimary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Foldate-style raised segmented pill track for 2–3 concise choices. */
+@Composable
+private fun <T> WelcomeSegmentedTrack(
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(cs.surfaceContainerHigh)
+            .padding(3.dp),
+    ) {
+        options.forEach { option ->
+            val on = option == selected
+            val bg by animateColorAsState(
+                targetValue = if (on) cs.primary else Color.Transparent,
+                animationSpec = tween(180),
+                label = "WelcomeSegBg",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (on) cs.onPrimary else cs.onSurfaceVariant,
+                animationSpec = tween(180),
+                label = "WelcomeSegFg",
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(option) }
+                    .padding(vertical = 9.dp, horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label(option),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    color = fg,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Foldate-style wrap choice pill. */
+@Composable
+private fun WelcomeChoicePill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (selected) cs.primary else cs.surfaceContainerHigh,
+        animationSpec = tween(180),
+        label = "WelcomePillBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) cs.onPrimary else cs.onSurface,
+        animationSpec = tween(180),
+        label = "WelcomePillFg",
+    )
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 38.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
 
@@ -565,6 +710,7 @@ private fun WelcomeStyleStep(
     settings: LauncherSettings,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     val activeStyleTitle = when (settings.launcherStyle) {
         LauncherStyle.AURORA_EXPRESSIVE -> "Aurora Expressive"
         LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
@@ -573,90 +719,110 @@ private fun WelcomeStyleStep(
         LauncherStyle.LITE -> "Material You Lite"
     }
 
-    // Solid Material You summary banner
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
+    // One signature gradient hero banner (Foldate brandBrush aesthetic adapted to active style)
+    val heroBrush = when (settings.launcherStyle) {
+        LauncherStyle.AURORA_EXPRESSIVE -> Brush.linearGradient(
+            listOf(Color(0xFF4B287C), Color(0xFF2F3AC0), Color(0xFF106F84)),
+        )
+        LauncherStyle.LIQUID_GLASS -> Brush.linearGradient(
+            listOf(Color(0xFF1F3878), Color(0xFF17607E), Color(0xFF2A4A8C)),
+        )
+        LauncherStyle.FROSTED_GLASS -> Brush.linearGradient(
+            listOf(Color(0xFF333952), Color(0xFF243B55), Color(0xFF3D3456)),
+        )
+        else -> Brush.linearGradient(
+            listOf(cs.primary.copy(alpha = 0.85f), cs.tertiary.copy(alpha = 0.85f)),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(heroBrush)
+            .padding(18.dp),
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Surface(
-                shape = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
-                    M3ExpressivePolygons.Cookie10Sided
-                } else {
-                    RoundedCornerShape(16.dp)
-                },
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(46.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = when (settings.launcherStyle) {
-                            LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
-                            LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
-                            LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
-                            else -> Icons.Default.Palette
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(
+                        if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+                            M3ExpressivePolygons.Cookie10Sided
+                        } else {
+                            RoundedCornerShape(15.dp)
                         },
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
                     )
-                }
+                    .background(Color.White.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = when (settings.launcherStyle) {
+                        LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
+                        LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+                        LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
+                        LauncherStyle.LITE -> Icons.Default.Bolt
+                        LauncherStyle.EXPRESSIVE -> Icons.Default.Palette
+                    },
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
             }
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.welcome_selected_style, activeStyleTitle),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = Color.White,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = settings.launcherStyle.tagline,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                    color = Color.White.copy(alpha = 0.86f),
                 )
             }
         }
     }
 
-    LauncherStyle.entries.forEach { style ->
-        val selected = settings.launcherStyle == style
-        val icon = when (style) {
-            LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
-            LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
-            LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
-            LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
-            LauncherStyle.LITE -> Icons.Default.Bolt
+    WelcomeSectionCard(title = "Design system") {
+        LauncherStyle.entries.forEachIndexed { idx, style ->
+            if (idx > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 62.dp),
+                    color = cs.outlineVariant.copy(alpha = 0.45f),
+                )
+            }
+            val icon = when (style) {
+                LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
+                LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
+                LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+                LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
+                LauncherStyle.LITE -> Icons.Default.Bolt
+            }
+            val title = when (style) {
+                LauncherStyle.AURORA_EXPRESSIVE -> "Aurora Expressive"
+                LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
+                LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
+                LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
+                LauncherStyle.LITE -> "Material You Lite"
+            }
+            WelcomeGroupedOptionRow(
+                title = title,
+                subtitle = style.tagline,
+                icon = icon,
+                selected = settings.launcherStyle == style,
+                onClick = { onUpdate { it.withLauncherStyle(style) } },
+            )
         }
-        val title = when (style) {
-            LauncherStyle.AURORA_EXPRESSIVE -> "Aurora Expressive"
-            LauncherStyle.EXPRESSIVE -> "Material You (Expressive)"
-            LauncherStyle.LIQUID_GLASS -> "Liquid Glass"
-            LauncherStyle.FROSTED_GLASS -> "Material 3 Frosted"
-            LauncherStyle.LITE -> "Material You Lite"
-        }
-        WelcomeOptionCard(
-            title = title,
-            subtitle = style.tagline,
-            icon = icon,
-            selected = selected,
-            onClick = { onUpdate { it.withLauncherStyle(style) } },
-        )
     }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Box(modifier = Modifier.padding(14.dp)) {
+    WelcomeSectionCard {
+        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             SwitchPreferenceRow(
                 title = stringResource(R.string.welcome_dynamic_colors),
                 subtitle = stringResource(R.string.welcome_dynamic_colors_desc),
@@ -675,58 +841,53 @@ private fun WelcomeIconPackStep(
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
     var installedPacks by remember { mutableStateOf<List<InstalledIconPack>>(emptyList()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(context) {
         installedPacks = AppIconCache.discoverInstalledIconPacks(context)
     }
 
     val previewApps = remember(apps) { apps.take(5) }
     if (previewApps.isNotEmpty()) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        WelcomeSectionCard(title = stringResource(R.string.welcome_live_icon_preview)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                Text(
-                    text = stringResource(R.string.welcome_live_icon_preview),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    previewApps.forEach { app ->
-                        Box(modifier = Modifier.weight(1f)) {
-                            FastAppIconTile(
-                                app = app,
-                                iconSizeDp = 48f,
-                                iconShape = settings.iconShape,
-                                showLabel = false,
-                                onWallpaper = false,
-                                onClick = {},
-                                onLongClick = null,
-                                interactive = false,
-                                iconPackMode = settings.iconPackMode,
-                                customIconPackPackage = settings.customIconPackPackage,
-                            )
-                        }
+                previewApps.forEach { app ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        FastAppIconTile(
+                            app = app,
+                            iconSizeDp = 48f,
+                            iconShape = settings.iconShape,
+                            showLabel = false,
+                            onWallpaper = false,
+                            onClick = {},
+                            onLongClick = null,
+                            interactive = false,
+                            iconPackMode = settings.iconPackMode,
+                            customIconPackPackage = settings.customIconPackPackage,
+                        )
                     }
                 }
             }
         }
     }
 
-    IconPackOption.entries
+    val packModes = IconPackOption.entries
         .filter { (it != IconPackOption.CUSTOM_PACK) || installedPacks.isNotEmpty() }
-        .forEach { packMode ->
-            WelcomeOptionCard(
+
+    WelcomeSectionCard(title = "Icon pack") {
+        packModes.forEachIndexed { idx, packMode ->
+            if (idx > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 16.dp),
+                    color = cs.outlineVariant.copy(alpha = 0.45f),
+                )
+            }
+            WelcomeGroupedOptionRow(
                 title = packMode.label,
                 subtitle = packMode.description,
                 icon = null,
@@ -743,24 +904,14 @@ private fun WelcomeIconPackStep(
                 },
             )
         }
+    }
 
     if (settings.iconPackMode == IconPackOption.CUSTOM_PACK && installedPacks.isNotEmpty()) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        WelcomeSectionCard(title = stringResource(R.string.welcome_installed_icon_packs)) {
             Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.welcome_installed_icon_packs),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
                 installedPacks.forEach { pack ->
                     RadioOptionRow(
                         label = pack.label,
@@ -779,27 +930,24 @@ private fun WelcomeIconPackStep(
         }
     }
 
-    Text(
-        text = stringResource(R.string.welcome_icon_shape),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        listOf(
-            IconShapeOption.ROUNDED_SQUARE,
-            IconShapeOption.SQUIRCLE,
-            IconShapeOption.CIRCLE,
-            IconShapeOption.CLOVER,
-        ).forEach { shape ->
-            FilterChip(
-                selected = settings.iconShape == shape,
-                onClick = { onUpdate { it.copy(iconShape = shape) } },
-                label = { Text(shape.label, maxLines = 1) },
-            )
+    WelcomeSectionCard(title = stringResource(R.string.welcome_icon_shape)) {
+        FlowRow(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                IconShapeOption.ROUNDED_SQUARE,
+                IconShapeOption.SQUIRCLE,
+                IconShapeOption.CIRCLE,
+                IconShapeOption.CLOVER,
+            ).forEach { shape ->
+                WelcomeChoicePill(
+                    text = shape.label,
+                    selected = settings.iconShape == shape,
+                    onClick = { onUpdate { it.copy(iconShape = shape) } },
+                )
+            }
         }
     }
 }
@@ -818,6 +966,7 @@ private fun isDefaultHomeApp(context: Context): Boolean {
 private fun WelcomeDefaultLauncherStep() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val cs = MaterialTheme.colorScheme
     var isDefault by remember { mutableStateOf(isDefaultHomeApp(context)) }
 
     val roleLauncher = rememberLauncherForActivityResult(
@@ -837,29 +986,17 @@ private fun WelcomeDefaultLauncherStep() {
     }
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = if (isDefault) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        contentColor = if (isDefault) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
+        shape = RoundedCornerShape(26.dp),
+        color = if (isDefault) cs.primaryContainer else cs.surfaceContainerLow,
+        contentColor = if (isDefault) cs.onPrimaryContainer else cs.onSurface,
         border = BorderStroke(
             width = if (isDefault) 1.5.dp else 1.dp,
-            color = if (isDefault) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            },
+            color = if (isDefault) cs.primary else cs.outlineVariant.copy(alpha = 0.42f),
         ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -868,16 +1005,8 @@ private fun WelcomeDefaultLauncherStep() {
                 size = 64.dp,
                 iconSize = 32.dp,
                 shape = M3ExpressivePolygons.Cookie10Sided,
-                containerColor = if (isDefault) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.secondaryContainer
-                },
-                contentColor = if (isDefault) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                },
+                containerColor = if (isDefault) cs.primary else cs.primary.copy(alpha = 0.16f),
+                contentColor = if (isDefault) cs.onPrimary else cs.primary,
             )
 
             Column(
@@ -890,16 +1019,18 @@ private fun WelcomeDefaultLauncherStep() {
                     ),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
                 )
                 Text(
                     text = stringResource(
                         if (isDefault) R.string.welcome_default_home_active_desc else R.string.welcome_default_home_prompt_desc,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
                     color = if (isDefault) {
-                        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        cs.onPrimaryContainer.copy(alpha = 0.85f)
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        cs.onSurfaceVariant
                     },
                 )
             }

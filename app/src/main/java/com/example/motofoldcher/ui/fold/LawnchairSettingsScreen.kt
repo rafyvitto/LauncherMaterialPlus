@@ -161,6 +161,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
@@ -576,8 +577,7 @@ fun LawnchairSettingsOverlay(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(horizontal = 12.dp),
                 ) {
                     SettingsDashboardList(
                         selected = activeDestination,
@@ -587,16 +587,22 @@ fun LawnchairSettingsOverlay(
                         isFoldableDevice = isFoldableDevice,
                         onSelect = { activeDestination = it },
                         modifier = Modifier
-                            .weight(0.42f)
-                            .fillMaxHeight(),
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        modifier = Modifier
-                            .weight(0.58f)
+                            .weight(0.40f)
                             .fillMaxHeight()
-                            .padding(bottom = 12.dp),
+                            .padding(end = 12.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .padding(vertical = 8.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(0.60f)
+                            .fillMaxHeight()
+                            .padding(start = 6.dp),
                     ) {
                         AnimatedContent(
                             targetState = activeDestination ?: SettingsDestination.THEME,
@@ -730,112 +736,74 @@ private fun SettingsDashboardList(
         }
     }
 
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = settingsGlassBorder(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (searchQuery.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.settings_search_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 14.sp,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+    val cs = MaterialTheme.colorScheme
+
+    @Composable
+    fun compactValueFor(dest: SettingsDestination): String = when (dest) {
+        SettingsDestination.THEME -> when (settings.launcherStyle) {
+            LauncherStyle.AURORA_EXPRESSIVE -> "Aurora"
+            LauncherStyle.LIQUID_GLASS -> "Glass"
+            LauncherStyle.FROSTED_GLASS -> "Frosted"
+            LauncherStyle.EXPRESSIVE -> "Expressive"
+            LauncherStyle.LITE -> "Lite"
+        }
+        SettingsDestination.HOME_SCREEN -> "${settings.coverColumns} cols"
+        SettingsDestination.APP_DRAWER ->
+            if (isFoldableDevice) {
+                when (settings.drawerLayout) {
+                    FoldDrawerLayout.PAGES -> "2 pages"
+                    FoldDrawerLayout.EXPAND -> "Expand"
+                    FoldDrawerLayout.BIG_ICONS -> "Big icons"
                 }
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear), modifier = Modifier.size(18.dp))
-                    }
-                }
+            } else if (settings.hiddenPackages.isNotEmpty()) {
+                "${settings.hiddenPackages.size} hidden"
+            } else {
+                "Standard"
             }
-        }
+        SettingsDestination.FOLDABLE -> settings.transitionStyle.label
+        SettingsDestination.DOCK ->
+            if (settings.showDock) "${settings.coverDockSlots} slots"
+            else stringResource(R.string.settings_summary_hidden)
+        SettingsDestination.TASKBAR ->
+            if (settings.taskbarEnabled) {
+                when (settings.taskbarDisplayMode) {
+                    TaskbarDisplayMode.ALWAYS_VISIBLE -> "Pill"
+                    TaskbarDisplayMode.AUTO_HIDE_HANDLE -> "Auto-hide"
+                }
+            } else {
+                "Off"
+            }
+        SettingsDestination.GESTURES ->
+            if (isFoldableDevice) "Pairs" else "Active"
+        SettingsDestination.BACKUP -> ".lawnchair"
+        SettingsDestination.ABOUT -> "v${BuildConfig.VERSION_NAME}"
+    }
 
-        Spacer(modifier = Modifier.height(6.dp))
+    fun iconTintFor(dest: SettingsDestination): Color = when (dest) {
+        SettingsDestination.THEME -> cs.primary
+        SettingsDestination.HOME_SCREEN -> cs.secondary
+        SettingsDestination.APP_DRAWER -> cs.tertiary
+        SettingsDestination.FOLDABLE -> cs.tertiary
+        SettingsDestination.DOCK -> cs.primary
+        SettingsDestination.TASKBAR -> cs.secondary
+        SettingsDestination.GESTURES -> cs.primary
+        SettingsDestination.BACKUP -> cs.onSurfaceVariant
+        SettingsDestination.ABOUT -> cs.primary
+    }
 
-        val badgeShapes = remember {
-            listOf(
-                M3ExpressivePolygons.Cookie9Sided,
-                M3ExpressivePolygons.Clover4Leaf,
-                M3ExpressivePolygons.SoftBurst,
-                M3ExpressivePolygons.Sunny,
-                M3ExpressivePolygons.Gem,
-                M3ExpressivePolygons.Cookie12Sided,
-            )
-        }
-        ExpressiveSegmentedColumn {
-            filtered.forEachIndexed { idx, dest ->
+    @Composable
+    fun RenderSection(
+        sectionTitle: String?,
+        entries: List<SettingsDestination>,
+        startIndex: Int,
+    ) {
+        if (entries.isEmpty()) return
+        SettingsSectionGroup(title = sectionTitle) {
+            entries.forEachIndexed { localIdx, dest ->
                 val isSelected = dest == selected
-                val dynamicSubtitle = when (dest) {
-                    SettingsDestination.THEME ->
-                        "${settings.launcherStyle.label} • ${settings.iconShape.label}"
-                    SettingsDestination.FOLDABLE ->
-                        "${settings.homeLayout.label} • ${settings.transitionStyle.label}"
-                    SettingsDestination.HOME_SCREEN ->
-                        if (isFoldableDevice) {
-                            "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} cols cover"
-                        } else {
-                            "${if (settings.allowMovableItems) "Movable" else "Fixed"} • ${settings.coverColumns} columns"
-                        }
-                    SettingsDestination.DOCK ->
-                        if (settings.showDock) {
-                            if (isFoldableDevice) {
-                                "${settings.dockMode.label} • ${settings.coverDockSlots} cover slots"
-                            } else {
-                                "${settings.coverDockSlots} dock slots"
-                            }
-                        } else {
-                            stringResource(R.string.settings_summary_hidden)
-                        }
-                    SettingsDestination.TASKBAR ->
-                        if (settings.taskbarEnabled) {
-                            "${settings.taskbarDisplayMode.label} • ${settings.taskbarRecentCount} recents"
-                        } else {
-                            stringResource(R.string.settings_summary_taskbar_off)
-                        }
-                    SettingsDestination.APP_DRAWER ->
-                        if (isFoldableDevice) {
-                            "${settings.drawerLayout.label} • ${settings.hiddenPackages.size} hidden"
-                        } else {
-                            "${settings.hiddenPackages.size} hidden"
-                        }
-                    SettingsDestination.GESTURES ->
-                        stringResource(
-                            if (isFoldableDevice) R.string.settings_cat_gestures_sub else R.string.settings_cat_gestures_sub_phone,
-                        )
-                    else -> stringResource(dest.subtitleRes)
+                val prevSelected = localIdx > 0 && entries[localIdx - 1] == selected
+                if (localIdx > 0 && !isSelected && !prevSelected) {
+                    SettingsRowDivider(inset = 60.dp)
                 }
                 val displayTitle = stringResource(
                     if (dest == SettingsDestination.GESTURES && !isFoldableDevice) {
@@ -844,52 +812,110 @@ private fun SettingsDashboardList(
                         dest.titleRes
                     },
                 )
-                val badgeShape = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
-                    M3ExpressivePolygons.Cookie10Sided
-                } else {
-                    badgeShapes[dest.ordinal % badgeShapes.size]
-                }
-                ExpressiveSegmentedRow(
-                    index = idx,
-                    count = filtered.size,
+                SettingsMenuRow(
+                    title = displayTitle,
+                    icon = dest.icon,
+                    value = compactValueFor(dest),
+                    iconTint = iconTintFor(dest),
                     selected = isSelected,
+                    iconModifier = Modifier.iconGesture(dest.iconGesture(), index = startIndex + localIdx),
                     onClick = { onSelect(dest) },
-                ) {
-                    ExpressiveHeroBadge(
-                        icon = dest.icon,
-                        size = 44.dp,
-                        iconSize = 21.dp,
-                        shape = badgeShape,
-                        containerColor = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary
-                        else MaterialTheme.colorScheme.onPrimaryContainer,
-                        iconModifier = Modifier.iconGesture(dest.iconGesture(), index = idx),
-                    )
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
+                )
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Sleek Foldate-style pill search bar
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
+            shape = CircleShape,
+            color = cs.surfaceContainerLow,
+            border = settingsGlassBorder()
+                ?: BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searchQuery.isEmpty()) {
                         Text(
-                            text = displayTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = dynamicSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            text = stringResource(R.string.settings_search_placeholder),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = cs.onSurface,
+                            fontSize = 14.sp,
+                        ),
+                        cursorBrush = SolidColor(cs.primary),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                }
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = stringResource(R.string.action_clear),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
+
+        if (q.isNotEmpty()) {
+            RenderSection(sectionTitle = "Results", entries = filtered, startIndex = 0)
+        } else {
+            val appearanceGroup = listOf(
+                SettingsDestination.THEME,
+                SettingsDestination.HOME_SCREEN,
+                SettingsDestination.APP_DRAWER,
+            )
+            val controlsGroup = buildList {
+                if (isFoldableDevice) add(SettingsDestination.FOLDABLE)
+                add(SettingsDestination.DOCK)
+                add(SettingsDestination.TASKBAR)
+                add(SettingsDestination.GESTURES)
+            }
+            val systemGroup = listOf(
+                SettingsDestination.BACKUP,
+                SettingsDestination.ABOUT,
+            )
+            RenderSection(sectionTitle = "Appearance", entries = appearanceGroup, startIndex = 0)
+            RenderSection(
+                sectionTitle = if (isFoldableDevice) "Foldable & Controls" else "Controls",
+                entries = controlsGroup,
+                startIndex = appearanceGroup.size,
+            )
+            RenderSection(
+                sectionTitle = "System",
+                entries = systemGroup,
+                startIndex = appearanceGroup.size + controlsGroup.size,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 
@@ -1076,496 +1102,539 @@ private fun ThemeDesignSettingsContent(
             )
         }
     } else {
+        val cs = MaterialTheme.colorScheme
         val systemDark = isSystemInDarkTheme()
         val useDarkPreview = when (settings.darkTheme) {
             DarkThemeOption.SYSTEM -> systemDark
             DarkThemeOption.DARK -> true
             DarkThemeOption.LIGHT -> false
         }
+        val activeHeroIcon = when (settings.launcherStyle) {
+            LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
+            LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
+            LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
+            LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
+            LauncherStyle.LITE -> Icons.Default.Bolt
+        }
+        val activeHeroBrush = when (settings.launcherStyle) {
+            LauncherStyle.AURORA_EXPRESSIVE -> Brush.linearGradient(
+                listOf(Color(0xFF4B287C), Color(0xFF2F3AC0), Color(0xFF106F84)),
+            )
+            LauncherStyle.LIQUID_GLASS -> Brush.linearGradient(
+                listOf(Color(0xFF1F3878), Color(0xFF17607E), Color(0xFF2A4A8C)),
+            )
+            LauncherStyle.FROSTED_GLASS -> Brush.linearGradient(
+                listOf(Color(0xFF333952), Color(0xFF243B55), Color(0xFF3D3456)),
+            )
+            else -> Brush.linearGradient(
+                listOf(cs.primary.copy(alpha = 0.88f), cs.tertiary.copy(alpha = 0.88f)),
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-        Text("Launcher design system", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        LauncherStyle.entries.forEach { style ->
-            val selected = settings.launcherStyle == style
-            val styleIcon = when (style) {
-                LauncherStyle.AURORA_EXPRESSIVE -> Icons.Default.Home
-                LauncherStyle.LIQUID_GLASS -> Icons.Default.BlurOn
-                LauncherStyle.FROSTED_GLASS -> Icons.Default.BlurLinear
-                LauncherStyle.EXPRESSIVE -> Icons.Default.AutoAwesome
-                LauncherStyle.LITE -> Icons.Default.Bolt
-            }
-            val cardBorder = when {
-                selected && style == LauncherStyle.AURORA_EXPRESSIVE ->
-                    AuroraPalette.rimBorder(glow = settings.auroraRimGlow.coerceAtLeast(0.55f), dark = isDarkTheme, width = 1.5.dp)
-                selected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-                else -> null
-            }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (style == LauncherStyle.AURORA_EXPRESSIVE) 0.92f else 0.65f)
+            // Signature active-style Hero Banner (Foldate brandBrush pattern)
+            SettingsHeroBanner(
+                title = settings.launcherStyle.label,
+                subtitle = settings.launcherStyle.tagline,
+                icon = activeHeroIcon,
+                brush = activeHeroBrush,
+                badgeText = "Active style",
+                iconShape = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+                    M3ExpressivePolygons.Cookie10Sided
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
+                    RoundedCornerShape(15.dp)
                 },
-                border = cardBorder,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.withLauncherStyle(style) } },
+            )
+
+            // Design System grouped card with Foldate wrap pills + style-specific options
+            SettingsSectionGroup(
+                title = "Design system",
+                footer = if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
+                    "Aurora Expressive uses your icon's signature aubergine, orchid, and cyan palette in both dark and light modes."
+                } else {
+                    "Applies to Home folders, Dock, Search bar, App Drawer, and glass Settings."
+                },
             ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (style == LauncherStyle.AURORA_EXPRESSIVE) {
-                        ExpressiveHeroBadge(
-                            icon = styleIcon,
-                            shape = M3ExpressivePolygons.Cookie10Sided,
-                            size = 38.dp,
-                            iconSize = 20.dp,
-                            containerColor = if (selected) Color(0xFF211A36) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (selected) AuroraPalette.CyanSoft else MaterialTheme.colorScheme.primary,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier.size(38.dp),
-                            contentAlignment = Alignment.Center,
+                Box(modifier = Modifier.padding(16.dp)) {
+                    SettingsChoicePills(
+                        options = LauncherStyle.entries,
+                        selected = settings.launcherStyle,
+                        label = { it.label },
+                        onPick = { style -> onUpdate { it.withLauncherStyle(style) } },
+                    )
+                }
+
+                when (settings.launcherStyle) {
+                    LauncherStyle.AURORA_EXPRESSIVE -> {
+                        SettingsRowDivider(inset = 16.dp)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(
-                                imageVector = styleIcon,
-                                contentDescription = null,
-                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Aurora rim glow", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${(settings.auroraRimGlow * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = cs.primary,
+                                )
+                            }
+                            Slider(
+                                value = settings.auroraRimGlow,
+                                onValueChange = { v -> onUpdate { it.copy(auroraRimGlow = v) } },
+                                valueRange = 0f..1.2f,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Spring bounce intensity", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${(settings.expressiveBounce * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = cs.primary,
+                                )
+                            }
+                            Slider(
+                                value = settings.expressiveBounce,
+                                onValueChange = { v -> onUpdate { it.copy(expressiveBounce = v) } },
+                                valueRange = 0f..1f,
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(style.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(style.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    LauncherStyle.LIQUID_GLASS -> {
+                        SettingsRowDivider(inset = 16.dp)
+                        SettingsCategoryCard(
+                            title = "Liquid Glass options",
+                            icon = Icons.Default.Palette,
+                            subMenu = true,
+                            summary = "Opacity, blur, rim highlight, refraction, tilt light, glass settings screen",
+                        ) {
+                            Text("Glass opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.glassOpacity,
+                                onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
+                                valueRange = 0.18f..0.75f,
+                            )
+                            Text("Optical blur depth: ${(settings.glassBlurStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.glassBlurStrength,
+                                onValueChange = { v -> onUpdate { it.copy(glassBlurStrength = v) } },
+                                valueRange = 0f..1f,
+                            )
+                            Text("Specular rim highlight: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.glassHighlightStrength,
+                                onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
+                                valueRange = 0f..1.4f,
+                            )
+                            Text("Refraction & chromatic dispersion: ${(settings.liquidRefractionStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.liquidRefractionStrength,
+                                onValueChange = { v -> onUpdate { it.copy(liquidRefractionStrength = v) } },
+                                valueRange = 0f..1f,
+                            )
+                            SwitchPreferenceRow(
+                                title = "Tilt-reactive specular light",
+                                subtitle = "Uses gravity sensor so glass edge highlights shift smoothly as you tilt your phone",
+                                checked = settings.liquidSensorLighting,
+                                onCheckedChange = { checked -> onUpdate { it.copy(liquidSensorLighting = checked) } },
+                            )
+                            SwitchPreferenceRow(
+                                title = "Glass settings screen",
+                                subtitle = "Show these settings as Liquid Glass over your blurred wallpaper",
+                                checked = settings.glassSettingsScreen,
+                                onCheckedChange = { checked -> onUpdate { it.copy(glassSettingsScreen = checked) } },
+                            )
+                            SwitchPreferenceRow(
+                                title = "Reduce transparency",
+                                subtitle = "Fallback to opaque high-contrast Material 3 containers",
+                                checked = settings.frostedReduceTransparency,
+                                onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
+                            )
+                        }
                     }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.withLauncherStyle(style) } },
-                    )
+
+                    LauncherStyle.FROSTED_GLASS -> {
+                        SettingsRowDivider(inset = 16.dp)
+                        SettingsCategoryCard(
+                            title = "Material 3 Frosted options",
+                            icon = Icons.Default.Palette,
+                            subMenu = true,
+                            summary = "Opacity, blur, sheen, glass settings screen, wallpaper source",
+                        ) {
+                            Text("Frost opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.glassOpacity,
+                                onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
+                                valueRange = 0.20f..0.78f,
+                            )
+                            Text("Frosted blur radius: ${(settings.glassBlurStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.glassBlurStrength,
+                                onValueChange = { v -> onUpdate { it.copy(glassBlurStrength = v) } },
+                                valueRange = 0f..1f,
+                            )
+                            Text("Frost sheen & hairline edge: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                            Slider(
+                                value = settings.glassHighlightStrength,
+                                onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
+                                valueRange = 0f..1.4f,
+                            )
+                            SwitchPreferenceRow(
+                                title = "Glass settings screen",
+                                subtitle = "Show these settings as frosted glass over your blurred wallpaper",
+                                checked = settings.glassSettingsScreen,
+                                onCheckedChange = { checked -> onUpdate { it.copy(glassSettingsScreen = checked) } },
+                            )
+                            SwitchPreferenceRow(
+                                title = "Reduce transparency",
+                                subtitle = "Automatically swaps frosted surfaces to opaque high-contrast Material 3 chrome",
+                                checked = settings.frostedReduceTransparency,
+                                onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
+                            )
+                            FrostedWallpaperSourceCard()
+                        }
+                    }
+
+                    LauncherStyle.EXPRESSIVE -> {
+                        SettingsRowDivider(inset = 16.dp)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Spring bounce intensity", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${(settings.expressiveBounce * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = cs.primary,
+                                )
+                            }
+                            Slider(
+                                value = settings.expressiveBounce,
+                                onValueChange = { v -> onUpdate { it.copy(expressiveBounce = v) } },
+                                valueRange = 0f..1f,
+                            )
+                        }
+                    }
+
+                    LauncherStyle.LITE -> Unit
                 }
             }
-        }
 
-        if (settings.launcherStyle == LauncherStyle.AURORA_EXPRESSIVE) {
-            HorizontalDivider()
-            Text("Aurora Expressive options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text("Aurora rim glow: ${(settings.auroraRimGlow * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.auroraRimGlow,
-                onValueChange = { v -> onUpdate { it.copy(auroraRimGlow = v) } },
-                valueRange = 0f..1.2f,
-            )
-            Text("Spring bounce intensity: ${(settings.expressiveBounce * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.expressiveBounce,
-                onValueChange = { v -> onUpdate { it.copy(expressiveBounce = v) } },
-                valueRange = 0f..1f,
-            )
-            Text(
-                text = "Aurora Expressive uses your icon's signature aubergine, orchid, and cyan palette in both dark and light modes.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else if (settings.launcherStyle == LauncherStyle.LIQUID_GLASS) {
-            SettingsCategoryCard(
-                title = "Liquid Glass options",
-                icon = Icons.Default.Palette,
-                subMenu = true,
-                summary = "Opacity, blur, rim highlight, refraction, tilt light, glass settings screen",
-            ) {
-            Text("Glass opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.glassOpacity,
-                onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
-                valueRange = 0.18f..0.75f,
-            )
-            Text("Optical blur depth: ${(settings.glassBlurStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.glassBlurStrength,
-                onValueChange = { v -> onUpdate { it.copy(glassBlurStrength = v) } },
-                valueRange = 0f..1f,
-            )
-            Text("Specular rim highlight: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.glassHighlightStrength,
-                onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
-                valueRange = 0f..1.4f,
-            )
-            Text("Refraction & chromatic dispersion: ${(settings.liquidRefractionStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.liquidRefractionStrength,
-                onValueChange = { v -> onUpdate { it.copy(liquidRefractionStrength = v) } },
-                valueRange = 0f..1f,
-            )
-            SwitchPreferenceRow(
-                title = "Tilt-reactive specular light",
-                subtitle = "Uses gravity sensor so glass edge highlights shift smoothly as you tilt your phone",
-                checked = settings.liquidSensorLighting,
-                onCheckedChange = { checked -> onUpdate { it.copy(liquidSensorLighting = checked) } },
-            )
-            SwitchPreferenceRow(
-                title = "Glass settings screen",
-                subtitle = "Show these settings as Liquid Glass over your blurred wallpaper",
-                checked = settings.glassSettingsScreen,
-                onCheckedChange = { checked -> onUpdate { it.copy(glassSettingsScreen = checked) } },
-            )
-            SwitchPreferenceRow(
-                title = "Reduce transparency",
-                subtitle = "Fallback to opaque high-contrast Material 3 containers",
-                checked = settings.frostedReduceTransparency,
-                onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
-            )
-            } // Liquid Glass options
-        } else if (settings.launcherStyle == LauncherStyle.FROSTED_GLASS) {
-            SettingsCategoryCard(
-                title = "Material 3 Frosted options",
-                icon = Icons.Default.Palette,
-                subMenu = true,
-                summary = "Opacity, blur, sheen, glass settings screen, wallpaper source",
-            ) {
-            Text("Frost opacity: ${(settings.glassOpacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.glassOpacity,
-                onValueChange = { v -> onUpdate { it.copy(glassOpacity = v) } },
-                valueRange = 0.20f..0.78f,
-            )
-            Text("Frosted blur radius: ${(settings.glassBlurStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.glassBlurStrength,
-                onValueChange = { v -> onUpdate { it.copy(glassBlurStrength = v) } },
-                valueRange = 0f..1f,
-            )
-            Text("Frost sheen & hairline edge: ${(settings.glassHighlightStrength * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.glassHighlightStrength,
-                onValueChange = { v -> onUpdate { it.copy(glassHighlightStrength = v) } },
-                valueRange = 0f..1.4f,
-            )
-            SwitchPreferenceRow(
-                title = "Glass settings screen",
-                subtitle = "Show these settings as frosted glass over your blurred wallpaper",
-                checked = settings.glassSettingsScreen,
-                onCheckedChange = { checked -> onUpdate { it.copy(glassSettingsScreen = checked) } },
-            )
-            SwitchPreferenceRow(
-                title = "Reduce transparency",
-                subtitle = "Automatically swaps frosted surfaces to opaque high-contrast Material 3 chrome",
-                checked = settings.frostedReduceTransparency,
-                onCheckedChange = { checked -> onUpdate { it.copy(frostedReduceTransparency = checked) } },
-            )
-            FrostedWallpaperSourceCard()
-            } // Material 3 Frosted options
-        } else if (settings.launcherStyle == LauncherStyle.EXPRESSIVE) {
-            HorizontalDivider()
-            Text("Material 3 Expressive options", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text("Spring bounce intensity: ${(settings.expressiveBounce * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.expressiveBounce,
-                onValueChange = { v -> onUpdate { it.copy(expressiveBounce = v) } },
-                valueRange = 0f..1f,
-            )
-        }
-
-        HorizontalDivider()
-        Text("Color mode", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        ExpressiveConnectedButtonGroup(
-            items = DarkThemeOption.entries.map { ExpressiveButtonGroupItem(it, it.label) },
-            selectedValue = settings.darkTheme,
-            onSelect = { option -> onUpdate { it.copy(darkTheme = option) } },
-            height = 46.dp,
-        )
-
-        SwitchPreferenceRow(
-            title = "Material You dynamic colors",
-            subtitle = "Extract base accent automatically from your wallpaper",
-            checked = settings.useDynamicColors,
-            onCheckedChange = { checked ->
-                onUpdate {
-                    it.copy(
-                        useDynamicColors = checked,
-                        accentColor = if (checked) AccentColorOption.WALLPAPER else it.accentColor,
+            // Color & Surfaces grouped card with Foldate SegmentedTrack, Dynamic toggle, Accents & Color Style
+            SettingsSectionGroup(title = "Color & surfaces") {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Appearance",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = cs.onSurface,
+                    )
+                    SettingsSegmentedTrack(
+                        options = DarkThemeOption.entries,
+                        selected = settings.darkTheme,
+                        label = { it.label },
+                        onPick = { option -> onUpdate { it.copy(darkTheme = option) } },
                     )
                 }
-            },
-        )
 
-        HorizontalDivider()
-        Text("Accent color", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            text = "Active: ${settings.accentColor.label}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            AccentColorOption.entries.forEach { option ->
-                val isSelected = settings.accentColor == option
-                val swatchColor = if (option == AccentColorOption.WALLPAPER) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    Color(option.seedColorArgb)
-                }
-                val swatchShape = if (isSelected) M3ExpressivePolygons.Cookie9Sided else CircleShape
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(if (isSelected) 48.dp else 44.dp)
-                        .clip(swatchShape)
-                        .background(swatchColor)
-                        .then(
-                            if (!isSelected) {
-                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, swatchShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable {
-                            onUpdate { cur ->
-                                cur.copy(
-                                    accentColor = option,
-                                    useDynamicColors = option == AccentColorOption.WALLPAPER,
+                SettingsRowDivider(inset = 16.dp)
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    SwitchPreferenceRow(
+                        title = "Material You dynamic colors",
+                        subtitle = "Extract base accent automatically from your wallpaper",
+                        checked = settings.useDynamicColors,
+                        onCheckedChange = { checked ->
+                            onUpdate {
+                                it.copy(
+                                    useDynamicColors = checked,
+                                    accentColor = if (checked) AccentColorOption.WALLPAPER else it.accentColor,
                                 )
                             }
                         },
-                ) {
-                    when {
-                        isSelected -> Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = option.label,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        option == AccentColorOption.WALLPAPER -> Icon(
-                            imageVector = Icons.Default.Wallpaper,
-                            contentDescription = option.label,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        HorizontalDivider()
-        Text("Color style", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        val previewSeed = if (settings.accentColor == AccentColorOption.WALLPAPER) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            Color(settings.accentColor.seedColorArgb)
-        }
-        ColorStyleOption.entries.forEach { style ->
-            val selected = settings.colorStyle == style
-            val (c1, c2, c3) = remember(previewSeed, style, useDarkPreview) {
-                previewColorStyleSwatches(previewSeed, style, useDarkPreview)
-            }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onUpdate { it.copy(colorStyle = style) } },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c1))
-                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c2))
-                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c3))
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(style.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            style.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onUpdate { it.copy(colorStyle = style) } },
                     )
                 }
-            }
-        }
 
-        Column {
-            Text(
-                text = "Wallpaper dim scrim: ${(settings.wallpaperScrimAlpha * 100).roundToInt()}%",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = settings.wallpaperScrimAlpha,
-                onValueChange = { value -> onUpdate { it.copy(wallpaperScrimAlpha = value) } },
-                valueRange = 0f..0.75f,
-            )
-        }
-
-        HorizontalDivider()
-        SettingsCategoryCard(title = "Icon Pack", icon = Icons.Default.Apps) {
-            val (installedPacks, _, _) = rememberLiveInstalledIconPacks()
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isIconPackPickerOpen = true },
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                SettingsRowDivider(inset = 16.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(42.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Apps,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Accent color", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "Icon pack",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                            text = settings.accentColor.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
                         )
-                        val packSubtitle = when (settings.iconPackMode) {
-                            IconPackOption.SYSTEM -> "System (Default app icons)"
-                            IconPackOption.MATERIAL_YOU -> "Material You (Dynamic wallpaper themed)"
-                            IconPackOption.MONOCHROME_INK -> "Monochrome Ink (High-contrast ink)"
-                            IconPackOption.CUSTOM_PACK -> {
-                                val pack = installedPacks.firstOrNull { it.packageName == settings.customIconPackPackage }
-                                pack?.label ?: settings.customIconPackPackage.ifBlank { "Custom icon pack" }
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        AccentColorOption.entries.forEach { option ->
+                            val isSelected = settings.accentColor == option
+                            val swatchColor = if (option == AccentColorOption.WALLPAPER) {
+                                cs.primary
+                            } else {
+                                Color(option.seedColorArgb)
+                            }
+                            val swatchShape = if (isSelected) M3ExpressivePolygons.Cookie9Sided else CircleShape
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(if (isSelected) 44.dp else 40.dp)
+                                    .clip(swatchShape)
+                                    .background(swatchColor)
+                                    .then(
+                                        if (!isSelected) {
+                                            Modifier.border(1.dp, cs.outlineVariant, swatchShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .clickable {
+                                        onUpdate { cur ->
+                                            cur.copy(
+                                                accentColor = option,
+                                                useDynamicColors = option == AccentColorOption.WALLPAPER,
+                                            )
+                                        }
+                                    },
+                            ) {
+                                when {
+                                    isSelected -> Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = option.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    option == AccentColorOption.WALLPAPER -> Icon(
+                                        imageVector = Icons.Default.Wallpaper,
+                                        contentDescription = option.label,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
+                    }
+                }
+
+                SettingsRowDivider(inset = 16.dp)
+                SettingsSubMenuEntry(
+                    title = "Color style",
+                    summary = settings.colorStyle.label,
+                    icon = Icons.Default.Palette,
+                    content = {
+                        val previewSeed = if (settings.accentColor == AccentColorOption.WALLPAPER) {
+                            cs.primary
+                        } else {
+                            Color(settings.accentColor.seedColorArgb)
+                        }
+                        SettingsSectionGroup(title = "Tonal palette style") {
+                            ColorStyleOption.entries.forEachIndexed { idx, style ->
+                                if (idx > 0) SettingsRowDivider(inset = 16.dp)
+                                val selected = settings.colorStyle == style
+                                val (c1, c2, c3) = remember(previewSeed, style, useDarkPreview) {
+                                    previewColorStyleSwatches(previewSeed, style, useDarkPreview)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (selected) cs.primary.copy(alpha = 0.12f) else Color.Transparent)
+                                        .clickable { onUpdate { it.copy(colorStyle = style) } }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c1))
+                                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c2))
+                                        Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(c3))
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            style.label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (selected) cs.primary else cs.onSurface,
+                                        )
+                                        Text(
+                                            style.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                        )
+                                    }
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { onUpdate { it.copy(colorStyle = style) } },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
+
+                SettingsRowDivider(inset = 16.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Wallpaper dim scrim", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            text = packSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            "${(settings.wallpaperScrimAlpha * 100).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = cs.primary,
                         )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Select Icon Pack",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Slider(
+                        value = settings.wallpaperScrimAlpha,
+                        onValueChange = { value -> onUpdate { it.copy(wallpaperScrimAlpha = value) } },
+                        valueRange = 0f..0.75f,
                     )
                 }
             }
-        }
 
-        HorizontalDivider()
-        var showIconShapePicker by remember { mutableStateOf(false) }
-        SubMenuOptionRow(
-            title = "Icon shape",
-            subtitle = "Corner geometry applied to app icons & folders",
-            currentValueLabel = settings.iconShape.label,
-            onClick = { showIconShapePicker = !showIconShapePicker },
-        )
-        AnimatedVisibility(
-            visible = showIconShapePicker,
-            enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
-                expandVertically(
-                    animationSpec = M3ExpressiveMotion.defaultSpatial(),
-                    expandFrom = Alignment.Top,
-                ) +
-                scaleIn(
-                    initialScale = 0.94f,
-                    transformOrigin = TransformOrigin(0.5f, 0f),
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                ),
-            exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
-                shrinkVertically(
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                    shrinkTowards = Alignment.Top,
-                ) +
-                scaleOut(
-                    targetScale = 0.94f,
-                    transformOrigin = TransformOrigin(0.5f, 0f),
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                ),
-        ) {
-            OptionSelectorCard(
-                title = "Icon shape",
-                subtitle = "Select mask silhouette for app icons",
-                options = IconShapeOption.entries,
-                selectedOption = settings.iconShape,
-                getLabel = { it.label },
-                getDescription = { "" },
-                onSelect = { shape -> onUpdate { it.copy(iconShape = shape) } },
-                onDismiss = { showIconShapePicker = false },
-                getLeadingIcon = { shape -> IconShapePreview(shapeOption = shape) },
-            )
-        }
-
-        Column {
-            Text("Icon size: ${settings.iconSizeDp.roundToInt()}dp", style = MaterialTheme.typography.bodyMedium)
-            Slider(
-                value = settings.iconSizeDp,
-                onValueChange = { value -> onUpdate { it.copy(iconSizeDp = value) } },
-                valueRange = 40f..68f,
-            )
-        }
-
-        HorizontalDivider()
-        FilledTonalButton(
-            onClick = { onUpdate { it.copy(hasCompletedOnboarding = false) } },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Run Welcome Setup Wizard again")
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FilledTonalButton(
-                onClick = {
-                    context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-                },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Default launcher")
+            // Icons grouped card
+            val (installedPacks, _, _) = rememberLiveInstalledIconPacks()
+            val packValue = when (settings.iconPackMode) {
+                IconPackOption.SYSTEM -> "System"
+                IconPackOption.MATERIAL_YOU -> "Material You"
+                IconPackOption.MONOCHROME_INK -> "Monochrome"
+                IconPackOption.CUSTOM_PACK -> {
+                    val pack = installedPacks.firstOrNull { it.packageName == settings.customIconPackPackage }
+                    pack?.label ?: settings.customIconPackPackage.ifBlank { "Custom" }
+                }
             }
-            FilledTonalButton(
-                onClick = { onUpdate { LauncherSettings(hasCompletedOnboarding = true) } },
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Reset all")
+            var showIconShapePicker by remember { mutableStateOf(false) }
+
+            SettingsSectionGroup(title = "Icons") {
+                SettingsMenuRow(
+                    title = "Icon pack",
+                    icon = Icons.Default.Apps,
+                    value = packValue,
+                    iconTint = cs.tertiary,
+                    onClick = { isIconPackPickerOpen = true },
+                )
+                SettingsRowDivider(inset = 60.dp)
+                SettingsMenuRow(
+                    title = "Icon shape",
+                    icon = Icons.Default.Palette,
+                    value = settings.iconShape.label,
+                    iconTint = cs.primary,
+                    onClick = { showIconShapePicker = !showIconShapePicker },
+                )
+                AnimatedVisibility(
+                    visible = showIconShapePicker,
+                    enter = fadeIn(M3ExpressiveMotion.fastEffects()) +
+                        expandVertically(
+                            animationSpec = M3ExpressiveMotion.defaultSpatial(),
+                            expandFrom = Alignment.Top,
+                        ),
+                    exit = fadeOut(M3ExpressiveMotion.fastEffects()) +
+                        shrinkVertically(
+                            animationSpec = M3ExpressiveMotion.fastSpatial(),
+                            shrinkTowards = Alignment.Top,
+                        ),
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        OptionSelectorCard(
+                            title = "Icon shape",
+                            subtitle = "Select mask silhouette for app icons",
+                            options = IconShapeOption.entries,
+                            selectedOption = settings.iconShape,
+                            getLabel = { it.label },
+                            getDescription = { "" },
+                            onSelect = { shape -> onUpdate { it.copy(iconShape = shape) } },
+                            onDismiss = { showIconShapePicker = false },
+                            getLeadingIcon = { shape -> IconShapePreview(shapeOption = shape) },
+                        )
+                    }
+                }
+                SettingsRowDivider(inset = 16.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Icon size", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            "${settings.iconSizeDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = cs.primary,
+                        )
+                    }
+                    Slider(
+                        value = settings.iconSizeDp,
+                        onValueChange = { value -> onUpdate { it.copy(iconSizeDp = value) } },
+                        valueRange = 40f..68f,
+                    )
+                }
             }
+
+            // Setup & Reset grouped card
+            SettingsSectionGroup(title = "Setup & reset") {
+                SettingsMenuRow(
+                    title = "Run Welcome Setup Wizard",
+                    icon = Icons.Default.AutoAwesome,
+                    iconTint = cs.primary,
+                    onClick = { onUpdate { it.copy(hasCompletedOnboarding = false) } },
+                )
+                SettingsRowDivider(inset = 60.dp)
+                SettingsMenuRow(
+                    title = "Default launcher",
+                    icon = Icons.Default.Home,
+                    iconTint = cs.secondary,
+                    onClick = { context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) },
+                )
+                SettingsRowDivider(inset = 60.dp)
+                SettingsMenuRow(
+                    title = "Reset all settings",
+                    icon = Icons.Default.Restore,
+                    iconTint = cs.error,
+                    onClick = { onUpdate { LauncherSettings(hasCompletedOnboarding = true) } },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
-}
 }
 
 @Composable
@@ -1575,11 +1644,13 @@ private fun SubMenuOptionRow(
     currentValueLabel: String,
     onClick: () -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surfaceContainerHigh.copy(alpha = 0.65f),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -1587,41 +1658,38 @@ private fun SubMenuOptionRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurface,
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+                if (subtitle.isNotBlank()) {
                     Text(
-                        text = currentValueLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(16.dp),
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
                     )
                 }
             }
+            Text(
+                text = currentValueLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = cs.primary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = cs.onSurfaceVariant.copy(alpha = 0.72f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -4805,53 +4873,17 @@ private fun SettingsCategoryCard(
         SettingsSubMenuEntry(title = title, summary = summary, icon = icon, content = content, modifier = modifier)
         return
     }
-    val glass = LocalSettingsGlass.current
-    val cardShape = RoundedCornerShape(22.dp)
-    Surface(
-        shape = cardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = settingsGlassBorder(glass)
-            ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .settingsGlassSheen(glass),
+    val sectionHeading = title ?: eyebrow
+    SettingsSectionGroup(
+        title = sectionHeading,
+        modifier = modifier,
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(ExpressiveShapeMath.SETTINGS_CARD_GAP_DP.dp),
         ) {
-            if (!eyebrow.isNullOrBlank()) {
-                Text(
-                    text = eyebrow.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    letterSpacing = 1.2.sp,
-                )
-            }
-            if (title != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(bottom = 2.dp),
-                ) {
-                    if (icon != null) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
             content()
         }
     }

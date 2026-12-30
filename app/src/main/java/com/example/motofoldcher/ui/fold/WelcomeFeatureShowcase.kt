@@ -5,10 +5,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,13 +42,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BlurOn
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DevicesFold
 import androidx.compose.material.icons.filled.FolderCopy
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -70,23 +65,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -94,18 +91,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveHeroBadge
-import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressiveMotion
 import com.rafyvitto.MotoFoldcher.ui.theme.M3ExpressivePolygons
 import com.rafyvitto.MotoFoldcher.ui.theme.rememberReducedMotion
-import com.rafyvitto.MotoFoldcher.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -134,24 +130,24 @@ internal object WelcomeFeatureShowcaseCatalog {
     fun buildFeatures(isFoldableDevice: Boolean): List<WelcomeShowcaseFeature> = listOf(
         WelcomeShowcaseFeature(
             id = WelcomeShowcaseFeatureId.DESIGN_SYSTEMS,
-            chipLabel = "Glass & Frost",
-            eyebrow = "DESIGN SYSTEMS",
-            title = "Liquid Glass & M3 Frosted",
-            description = "AGSL refractive rims that react as you tilt your phone, silky Haze 2 wallpaper blur, and tight-bounds widget glass.",
+            chipLabel = "Themes",
+            eyebrow = "FIVE DESIGN SYSTEMS",
+            title = "Aurora, Liquid Glass & Frost",
+            description = "Switch effortlessly between Aurora Expressive orchid-to-cyan rims, AGSL refractive Liquid Glass, and Haze 2 Material 3 Frosted.",
             badgeIcon = Icons.Default.BlurOn,
-            badgeShape = M3ExpressivePolygons.Cookie9Sided,
-            highlights = listOf("AGSL Refraction", "Haze 2 Blur", "Tilt Specular Rim"),
+            badgeShape = M3ExpressivePolygons.Cookie10Sided,
+            highlights = listOf("Aurora Expressive", "AGSL Refraction", "Haze 2 Frosted"),
         ),
         if (isFoldableDevice) {
             WelcomeShowcaseFeature(
                 id = WelcomeShowcaseFeatureId.FOLDABLE_OR_WIDGETS,
                 chipLabel = "Foldable",
                 eyebrow = "FOLDABLE ARCHITECTURE",
-                title = "Dual-Pane & Hinge Blur",
-                description = "Live hinge-angle projection clears smoothly as you unfold into Two Pages, Expand, Mirror, or Independent layouts.",
+                title = "Unfold Reveals & Dual-Pane",
+                description = "Silky hinge-paced Doors, Stretch, Curtain, Iris, Blinds & Hinge Blur reveals opening into Two Pages, Expand, Mirror, or Independent layouts.",
                 badgeIcon = Icons.Default.DevicesFold,
                 badgeShape = M3ExpressivePolygons.Sunny,
-                highlights = listOf("Hinge Blur Unfold", "4 Unfolded Modes", "Merged Dock"),
+                highlights = listOf("10 Unfold Styles", "Speed Slider", "Dual-Pane Spread"),
             )
         } else {
             WelcomeShowcaseFeature(
@@ -159,7 +155,7 @@ internal object WelcomeFeatureShowcaseCatalog {
                 chipLabel = "Widgets",
                 eyebrow = "WIDGET ENGINE",
                 title = "Tight Glass & Live Resize",
-                description = "Snap widgets anywhere, resize with non-crushing bounds, and frame compact clocks cleanly in glass.",
+                description = "Snap widgets anywhere, resize with non-crushing bounds, and frame compact clocks cleanly in glass or Aurora rims.",
                 badgeIcon = Icons.Default.Widgets,
                 badgeShape = M3ExpressivePolygons.Sunny,
                 highlights = listOf("Tight 7dp Cushion", "Non-Crushing Resize", "Rounded Corners"),
@@ -170,27 +166,27 @@ internal object WelcomeFeatureShowcaseCatalog {
             chipLabel = "Folders",
             eyebrow = "WORKSPACE & FOLDERS",
             title = "Supernova Folders & Free Grid",
-            description = "Keep gaps in your Home layout, nest folders inside folders, use 2×2 large folders, and peek notification previews.",
+            description = "Keep gaps in your Home layout, morph 3×3 folders straight out of their icon, nest folders, and peek notification previews.",
             badgeIcon = Icons.Default.FolderCopy,
             badgeShape = M3ExpressivePolygons.Clover4Leaf,
-            highlights = listOf("Large 2×2 & Nested", "Notification Previews", "Free-Gap Snapping"),
+            highlights = listOf("In-Place Morph", "Large 2×2 & Nested", "Free-Gap Grid"),
         ),
         WelcomeShowcaseFeature(
             id = WelcomeShowcaseFeatureId.DRAWER_GLASS_SETTINGS,
             chipLabel = "Drawer & UI",
             eyebrow = "APP DRAWER & SETTINGS",
             title = "Categorized Drawer & Glass UI",
-            description = "Filter apps by category chip, browse drawer folders with an auto-fading search pill, and style Settings on blurred wallpaper.",
+            description = "Filter apps with expressive category pills, browse drawer folders with an auto-fading search bar, and style Settings on blurred wallpaper.",
             badgeIcon = Icons.Default.Apps,
             badgeShape = M3ExpressivePolygons.Cookie12Sided,
-            highlights = listOf("Category Chips", "Drawer Folders", "Glass Settings"),
+            highlights = listOf("Category Pills", "Drawer Folders", "Glass Settings"),
         ),
         WelcomeShowcaseFeature(
             id = WelcomeShowcaseFeatureId.PERSISTENT_TASKBAR,
             chipLabel = "Taskbar",
             eyebrow = "EXPERIMENTAL TASKBAR",
             title = "One UI-Style Floating Taskbar",
-            description = "Pinned dock apps, live recent switches, and a blurred in-app drawer hover over open apps—auto-hidden on Home & Lock.",
+            description = "Pinned dock apps, live recent switches, and a blurred in-app drawer float cleanly over open apps—auto-hidden on Home & Lock.",
             badgeIcon = Icons.Default.ViewCarousel,
             badgeShape = M3ExpressivePolygons.Gem,
             highlights = listOf("Live Recents", "Blurred In-App Drawer", "Lock & Cover Guard"),
@@ -200,18 +196,18 @@ internal object WelcomeFeatureShowcaseCatalog {
             chipLabel = "M3 Expressive",
             eyebrow = "MATERIAL 3 1.5.0",
             title = "Expressive Controls & Physics",
-            description = "Canonical 6-spring Spatial & Effects motion, RoundedPolygon badges, thick pill sliders, and morphing switches.",
+            description = "Canonical 6-spring Spatial & Effects motion, scalloped RoundedPolygon badges, raised segmented tracks, and pill sliders.",
             badgeIcon = Icons.Default.AutoAwesome,
             badgeShape = M3ExpressivePolygons.SoftBurst,
-            highlights = listOf("6-Spring Physics", "Pill Sliders", "Connected Buttons"),
+            highlights = listOf("6-Spring Physics", "Segmented Tracks", "Scalloped Shapes"),
         ),
     )
 }
 
 /**
- * Interactive Material 3 Expressive feature tour card embedded in [WelcomeOnboardingScreen].
- * Auto-advances smoothly through all major launcher capabilities, supports swipe & chip jumps,
- * and pauses automatically when the user taps pause or interacts manually.
+ * Interactive Foldate-inspired studio showcase card embedded in [WelcomeOnboardingScreen].
+ * Renders realistic mini-device animations on a quiet obsidian studio stage, supports swipe & pill
+ * jumps, and respects reduced-motion preferences.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -228,32 +224,31 @@ fun WelcomeFeatureShowcaseCard(
     val reducedMotion = rememberReducedMotion()
     var autoPlay by remember(reducedMotion) { mutableStateOf(!reducedMotion) }
 
-    // Shared 0..1 sawtooth phase for silky continuous Compose animations inside whichever page is visible
-    val loopPhase = if (reducedMotion) {
-        0.28f
+    // Longer 12s master clock so multi-style showcases (e.g. Doors -> Stretch -> Iris -> Blinds,
+    // Aurora -> Glass -> Frosted) cycle cleanly without feeling rushed.
+    val masterPhase = if (reducedMotion) {
+        0.32f
     } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "WelcomeShowcaseClock")
+        val infiniteTransition = rememberInfiniteTransition(label = "WelcomeStudioClock")
         infiniteTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                animation = tween(durationMillis = 12000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
-            label = "WelcomeShowcasePhase",
+            label = "WelcomeStudioPhase",
         ).value
     }
 
     val spatialSlowSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.slowSpatialSpec()
     val spatialDefaultSpec = if (reducedMotion) snap<Float>() else MaterialTheme.motionScheme.defaultSpatialSpec()
-    val cornerChipSpec = if (reducedMotion) snap<Dp>() else MaterialTheme.motionScheme.fastSpatialSpec()
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     val contentFadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
-    // Auto-advance slides cleanly every ~4.0 seconds while autoPlay is on and user isn't dragging
     LaunchedEffect(reducedMotion, autoPlay, pagerState.currentPage, pagerState.isScrollInProgress, features.size) {
         if (reducedMotion || !autoPlay || pagerState.isScrollInProgress) return@LaunchedEffect
-        delay(4000L)
+        delay(5600L)
         if (!pagerState.isScrollInProgress && autoPlay) {
             val next = (pagerState.currentPage + 1) % features.size
             pagerState.animateScrollToPage(next, animationSpec = spatialSlowSpec)
@@ -264,16 +259,16 @@ fun WelcomeFeatureShowcaseCard(
     val activeFeature = features[pagerState.currentPage]
 
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(26.dp),
         color = cs.surfaceContainerLow,
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.42f)),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Top bar: horizontal quick-jump M3E chips (48dp touch target) + pause/play toggle (48dp touch target)
+            // Top bar: Foldate-style crisp pill tabs + pause/play toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -288,20 +283,15 @@ fun WelcomeFeatureShowcaseCard(
                 ) {
                     features.forEachIndexed { idx, feature ->
                         val isSelected = pagerState.currentPage == idx
-                        val chipBg by animateColorAsState(
+                        val pillBg by animateColorAsState(
                             targetValue = if (isSelected) cs.primary else cs.surfaceContainerHigh,
                             animationSpec = effectsSpec,
-                            label = "TourChipBg_$idx",
+                            label = "StudioPillBg_$idx",
                         )
-                        val chipFg by animateColorAsState(
+                        val pillFg by animateColorAsState(
                             targetValue = if (isSelected) cs.onPrimary else cs.onSurfaceVariant,
                             animationSpec = effectsSpec,
-                            label = "TourChipFg_$idx",
-                        )
-                        val corner by animateDpAsState(
-                            targetValue = if (isSelected) 16.dp else 10.dp,
-                            animationSpec = cornerChipSpec,
-                            label = "TourChipCorner_$idx",
+                            label = "StudioPillFg_$idx",
                         )
                         Box(
                             modifier = Modifier
@@ -322,17 +312,16 @@ fun WelcomeFeatureShowcaseCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(corner),
-                                color = chipBg,
-                                contentColor = chipFg,
-                                modifier = Modifier.clip(RoundedCornerShape(corner)),
+                                shape = CircleShape,
+                                color = pillBg,
+                                contentColor = pillFg,
                             ) {
                                 Text(
                                     text = feature.chipLabel,
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                 )
                             }
                         }
@@ -361,12 +350,12 @@ fun WelcomeFeatureShowcaseCard(
                 }
             }
 
-            // Animated M3 Expressive Render Stage inside HorizontalPager with screen-reader actions
+            // Studio-Grade Animated Render Stage (Foldate-inspired dark obsidian canvas)
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (isLargeScreen) 236.dp else 214.dp)
+                    .height(if (isLargeScreen) 276.dp else 244.dp)
                     .semantics {
                         customActions = listOf(
                             CustomAccessibilityAction("Previous feature") {
@@ -386,42 +375,20 @@ fun WelcomeFeatureShowcaseCard(
                 pageSpacing = 12.dp,
             ) { page ->
                 val feature = features[page]
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = cs.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        cs.primaryContainer.copy(alpha = 0.45f),
-                                        cs.surfaceContainerLow,
-                                        cs.tertiaryContainer.copy(alpha = 0.36f),
-                                    ),
-                                ),
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ShowcaseVisualStage(
-                            featureId = feature.id,
-                            isFoldableDevice = isFoldableDevice,
-                            phase = loopPhase,
-                        )
-                    }
+                StudioStageFrame(accentPrimary = cs.primary, accentTertiary = cs.tertiary) {
+                    ShowcaseVisualStage(
+                        featureId = feature.id,
+                        isFoldableDevice = isFoldableDevice,
+                        masterPhase = masterPhase,
+                    )
                 }
             }
 
-            // Active Feature Copy + Contrasting Polygon Hero Badge
+            // Clean Feature Caption + Highlight Pills
             AnimatedContent(
                 targetState = activeFeature,
-                transitionSpec = {
-                    fadeIn(contentFadeSpec) togetherWith fadeOut(contentFadeSpec)
-                },
-                label = "ShowcaseFeatureCopy",
+                transitionSpec = { fadeIn(contentFadeSpec) togetherWith fadeOut(contentFadeSpec) },
+                label = "WelcomeStudioCaption",
             ) { feature ->
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -430,19 +397,20 @@ fun WelcomeFeatureShowcaseCard(
                     ) {
                         ExpressiveHeroBadge(
                             icon = feature.badgeIcon,
+                            size = 44.dp,
+                            iconSize = 21.dp,
                             shape = feature.badgeShape,
-                            size = 46.dp,
-                            iconSize = 22.dp,
-                            containerColor = cs.primaryContainer,
-                            contentColor = cs.onPrimaryContainer,
+                            containerColor = cs.primary.copy(alpha = 0.16f),
+                            contentColor = cs.primary,
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${pagerState.currentPage + 1}/${features.size} • ${feature.eyebrow}",
-                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                text = feature.eyebrow,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
                                 color = cs.primary,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
                             )
                             Text(
                                 text = feature.title,
@@ -459,22 +427,23 @@ fun WelcomeFeatureShowcaseCard(
                         text = feature.description,
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
+                        lineHeight = 19.sp,
                     )
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        feature.highlights.forEachIndexed { hIdx, label ->
+                        feature.highlights.forEach { tag ->
                             Surface(
                                 shape = CircleShape,
-                                color = if (hIdx == 0) cs.secondaryContainer else cs.surfaceContainerHigh,
-                                contentColor = if (hIdx == 0) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                                color = cs.surfaceContainerHigh,
                             ) {
                                 Text(
-                                    text = label,
+                                    text = tag,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                             }
@@ -483,1031 +452,1251 @@ fun WelcomeFeatureShowcaseCard(
                 }
             }
 
-            // M3E ExpressivePageDot indicator row (visual state mirrored for TalkBack; quick-jump chips handle single-tap)
+            // Bottom animated pill pager indicator
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = "Feature ${pagerState.currentPage + 1} of ${features.size}: ${activeFeature.title}"
-                    },
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                repeat(features.size) { idx ->
-                    ExpressivePageDot(
-                        selected = pagerState.currentPage == idx,
-                        activeColor = cs.primary,
-                        inactiveColor = cs.outlineVariant,
-                        activeWidthDp = 22.dp,
-                        inactiveWidthDp = 7.dp,
-                        dotHeightDp = 7.dp,
+                features.forEachIndexed { idx, _ ->
+                    val selected = pagerState.currentPage == idx
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) 24.dp else 7.dp,
+                        animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+                        label = "StudioDot_$idx",
+                    )
+                    val dotColor by animateColorAsState(
+                        targetValue = if (selected) cs.primary else cs.outlineVariant,
+                        animationSpec = effectsSpec,
+                        label = "StudioDotColor_$idx",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .height(7.dp)
+                            .width(dotWidth)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                            .clickable {
+                                autoPlay = false
+                                scope.launch {
+                                    pagerState.animateScrollToPage(idx, animationSpec = spatialDefaultSpec)
+                                }
+                            },
                     )
                 }
             }
         }
     }
+}
+
+/**
+ * Quiet dark-obsidian studio container modeled on Foldate's showcase cards, softly bloomed with the
+ * active theme's primary/tertiary accents so every mini-device render pops with crisp contrast.
+ */
+@Composable
+private fun StudioStageFrame(
+    accentPrimary: Color,
+    accentTertiary: Color,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val stageShape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(stageShape)
+            .background(Color(0xFF0A0B14))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(accentPrimary.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(120f, 80f),
+                    radius = 420f,
+                ),
+            )
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(accentTertiary.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset(640f, 440f),
+                    radius = 440f,
+                ),
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.10f), stageShape),
+        content = content,
+    )
 }
 
 @Composable
 private fun ShowcaseVisualStage(
     featureId: WelcomeShowcaseFeatureId,
     isFoldableDevice: Boolean,
-    phase: Float,
+    masterPhase: Float,
 ) {
+    val fastPhase = (masterPhase * 3f) % 1f
     when (featureId) {
-        WelcomeShowcaseFeatureId.DESIGN_SYSTEMS -> DesignSystemsRender(phase)
+        WelcomeShowcaseFeatureId.DESIGN_SYSTEMS -> DesignSystemsStudioRender(masterPhase)
         WelcomeShowcaseFeatureId.FOLDABLE_OR_WIDGETS -> {
-            if (isFoldableDevice) FoldableHingeBlurRender(phase) else TightWidgetResizeRender(phase)
+            if (isFoldableDevice) {
+                FoldableStudioUnfoldRender(masterPhase)
+            } else {
+                WidgetResizeStudioRender(fastPhase)
+            }
         }
-        WelcomeShowcaseFeatureId.FOLDERS_FREE_GRID -> SupernovaFoldersRender(phase)
-        WelcomeShowcaseFeatureId.DRAWER_GLASS_SETTINGS -> CategorizedDrawerRender(phase)
-        WelcomeShowcaseFeatureId.PERSISTENT_TASKBAR -> PersistentTaskbarRender(phase)
-        WelcomeShowcaseFeatureId.M3_EXPRESSIVE_MOTION -> M3ExpressiveControlsRender(phase)
+        WelcomeShowcaseFeatureId.FOLDERS_FREE_GRID -> SupernovaFolderStudioRender(fastPhase)
+        WelcomeShowcaseFeatureId.DRAWER_GLASS_SETTINGS -> DrawerGlassStudioRender(fastPhase)
+        WelcomeShowcaseFeatureId.PERSISTENT_TASKBAR -> TaskbarStudioRender(fastPhase)
+        WelcomeShowcaseFeatureId.M3_EXPRESSIVE_MOTION -> ExpressiveControlsStudioRender(fastPhase)
     }
 }
 
-/** Smooth 0->1->0 ping-pong wave. */
 private fun pingPong(phase: Float): Float = (0.5f - 0.5f * cos(phase * 2f * PI.toFloat()))
+private fun easeInOutCubic(t: Float): Float {
+    val x = t.coerceIn(0f, 1f)
+    return if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).let { it * it * it } / 2f
+}
 
-@Composable
-private fun DesignSystemsRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val sweep = pingPong(phase)
-    val tiltX = sin(phase * 2f * PI.toFloat()) * 14f
+/**
+ * Draws a rich, recognizable miniature Android launcher screen inside [rect] on a Compose Canvas:
+ * abstract wallpaper bloom, status bar, weather/clock widget, colorful icon tiles with crisp
+ * glyph details, search pill, dock, and optional dual-pane center hinge crease.
+ */
+private fun DrawScope.drawMiniLauncherScreen(
+    rect: Rect,
+    dualPane: Boolean,
+    rimBrush: Brush? = null,
+    surfaceTint: Color = Color(0xFF211A3A),
+    surfaceAlpha: Float = 0.84f,
+    highlightAccent: Color = AuroraPalette.OrchidSoft,
+    secondaryAccent: Color = AuroraPalette.CyanSoft,
+    cornerRadius: Float = rect.height * 0.085f,
+    dimAlpha: Float = 0f,
+    drawContentOverlay: (DrawScope.(Rect) -> Unit)? = null,
+) {
+    val screenPath = Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                rect = rect,
+                cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+            ),
+        )
+    }
 
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Liquid Glass Card with sweeping specular corner sheen
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(22.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            cs.primary.copy(alpha = 0.24f),
-                            cs.tertiary.copy(alpha = 0.14f),
-                        ),
-                        start = Offset(sweep * 180f, 0f),
-                        end = Offset(180f + sweep * 120f, 220f),
-                    ),
+    // Outer subtle metallic bezel glow
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f), secondaryAccent.copy(alpha = 0.25f)),
+            start = rect.topLeft,
+            end = rect.bottomRight,
+        ),
+        topLeft = Offset(rect.left - 2.5f, rect.top - 2.5f),
+        size = Size(rect.width + 5f, rect.height + 5f),
+        cornerRadius = CornerRadius(cornerRadius + 2.5f, cornerRadius + 2.5f),
+    )
+
+    clipPath(screenPath) {
+        // Rich dark abstract wallpaper
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF20133D), Color(0xFF121024), Color(0xFF0D2138)),
+                start = rect.topLeft,
+                end = rect.bottomRight,
+            ),
+            topLeft = rect.topLeft,
+            size = rect.size,
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(highlightAccent.copy(alpha = 0.34f), Color.Transparent),
+                center = Offset(rect.left + rect.width * 0.78f, rect.top + rect.height * 0.24f),
+                radius = rect.width * 0.45f,
+            ),
+            radius = rect.width * 0.45f,
+            center = Offset(rect.left + rect.width * 0.78f, rect.top + rect.height * 0.24f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(secondaryAccent.copy(alpha = 0.28f), Color.Transparent),
+                center = Offset(rect.left + rect.width * 0.22f, rect.top + rect.height * 0.74f),
+                radius = rect.width * 0.45f,
+            ),
+            radius = rect.width * 0.45f,
+            center = Offset(rect.left + rect.width * 0.22f, rect.top + rect.height * 0.74f),
+        )
+
+        val padX = rect.width * (if (dualPane) 0.055f else 0.08f)
+        val padTop = rect.height * 0.08f
+
+        // Subtle status bar pills
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.55f),
+            topLeft = Offset(rect.left + padX, rect.top + padTop * 0.45f),
+            size = Size(rect.width * 0.11f, rect.height * 0.022f),
+            cornerRadius = CornerRadius(4f, 4f),
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.45f),
+            topLeft = Offset(rect.right - padX - rect.width * 0.10f, rect.top + padTop * 0.45f),
+            size = Size(rect.width * 0.10f, rect.height * 0.022f),
+            cornerRadius = CornerRadius(4f, 4f),
+        )
+
+        val iconPalette = listOf(
+            Color(0xFF7B61FF),
+            Color(0xFF2CCCE4),
+            Color(0xFFFF72D2),
+            Color(0xFF4ADE80),
+            Color(0xFFFBBF24),
+            Color(0xFF60A5FA),
+            Color(0xFFA78BFA),
+            Color(0xFF38BDF8),
+        )
+
+        if (dualPane) {
+            val midX = rect.left + rect.width * 0.5f
+            val paneW = rect.width * 0.5f - padX * 1.45f
+
+            // Left pane: Weather/Clock glass widget + 4 app icons
+            val widgetRect = Rect(
+                left = rect.left + padX,
+                top = rect.top + padTop * 1.45f,
+                right = rect.left + padX + paneW,
+                bottom = rect.top + rect.height * 0.44f,
+            )
+            drawMiniGlassSurface(widgetRect, surfaceTint.copy(alpha = surfaceAlpha), rimBrush, widgetRect.height * 0.28f)
+            // Clock pill & sun medallion inside widget
+            drawCircle(
+                color = highlightAccent,
+                radius = widgetRect.height * 0.22f,
+                center = Offset(widgetRect.left + widgetRect.height * 0.36f, widgetRect.center.y),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.90f),
+                topLeft = Offset(widgetRect.left + widgetRect.height * 0.72f, widgetRect.top + widgetRect.height * 0.28f),
+                size = Size(widgetRect.width * 0.38f, widgetRect.height * 0.20f),
+                cornerRadius = CornerRadius(6f, 6f),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.45f),
+                topLeft = Offset(widgetRect.left + widgetRect.height * 0.72f, widgetRect.top + widgetRect.height * 0.58f),
+                size = Size(widgetRect.width * 0.28f, widgetRect.height * 0.13f),
+                cornerRadius = CornerRadius(4f, 4f),
+            )
+
+            // Left pane 4x1 icons
+            val iconSize = (paneW / 4.9f).coerceAtLeast(10f)
+            val gapX = (paneW - iconSize * 4f) / 3f
+            val row1Y = rect.top + rect.height * 0.53f
+            val row2Y = row1Y + iconSize + rect.height * 0.07f
+            for (c in 0 until 4) {
+                val x = rect.left + padX + c * (iconSize + gapX)
+                drawMiniAppTile(Offset(x, row1Y), iconSize, iconPalette[c], isFolder = c == 0)
+            }
+            // Right pane: 2 rows of 4 icons + search bar
+            val rightStart = midX + padX * 0.45f
+            for (r in 0 until 2) {
+                val y = rect.top + padTop * 1.65f + r * (iconSize + rect.height * 0.085f)
+                for (c in 0 until 4) {
+                    val x = rightStart + c * (iconSize + gapX)
+                    drawMiniAppTile(Offset(x, y), iconSize, iconPalette[(r * 4 + c) % iconPalette.size])
+                }
+            }
+            val searchRect = Rect(
+                left = rightStart,
+                top = row2Y - rect.height * 0.02f,
+                right = rightStart + paneW,
+                bottom = row2Y + iconSize * 0.82f,
+            )
+            drawMiniGlassSurface(searchRect, surfaceTint.copy(alpha = surfaceAlpha), rimBrush, searchRect.height * 0.5f)
+            drawCircle(
+                color = secondaryAccent,
+                radius = searchRect.height * 0.24f,
+                center = Offset(searchRect.left + searchRect.height * 0.5f, searchRect.center.y),
+            )
+
+            // Center-bottom floating Dock across both halves
+            val dockW = rect.width * 0.56f
+            val dockH = rect.height * 0.145f
+            val dockRect = Rect(
+                left = midX - dockW * 0.5f,
+                top = rect.bottom - dockH - rect.height * 0.055f,
+                right = midX + dockW * 0.5f,
+                bottom = rect.bottom - rect.height * 0.055f,
+            )
+            drawMiniGlassSurface(dockRect, surfaceTint.copy(alpha = surfaceAlpha), rimBrush, dockH * 0.5f)
+            val dockIcon = dockH * 0.58f
+            val dockStep = (dockRect.width - dockIcon * 5f) / 6f
+            for (i in 0 until 5) {
+                drawMiniAppTile(
+                    Offset(dockRect.left + dockStep + i * (dockIcon + dockStep), dockRect.center.y - dockIcon * 0.5f),
+                    dockIcon,
+                    iconPalette[(i + 2) % iconPalette.size],
                 )
-                .border(
-                    width = 1.4.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.78f),
-                            Color.White.copy(alpha = 0.18f),
-                            cs.primary.copy(alpha = 0.55f),
-                        ),
-                        start = Offset(tiltX * 3f, 0f),
-                        end = Offset(160f + tiltX * 4f, 180f),
-                    ),
-                    shape = RoundedCornerShape(22.dp),
+            }
+
+            // Center hinge crease subtle highlight
+            drawLine(
+                color = Color.Black.copy(alpha = 0.45f),
+                start = Offset(midX, rect.top),
+                end = Offset(midX, rect.bottom),
+                strokeWidth = 2.2f,
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.12f),
+                start = Offset(midX + 1.5f, rect.top),
+                end = Offset(midX + 1.5f, rect.bottom),
+                strokeWidth = 1f,
+            )
+        } else {
+            val contentW = rect.width - padX * 2f
+            // Widget card
+            val widgetRect = Rect(
+                left = rect.left + padX,
+                top = rect.top + padTop * 1.5f,
+                right = rect.right - padX,
+                bottom = rect.top + rect.height * 0.37f,
+            )
+            drawMiniGlassSurface(widgetRect, surfaceTint.copy(alpha = surfaceAlpha), rimBrush, widgetRect.height * 0.28f)
+            drawCircle(
+                color = highlightAccent,
+                radius = widgetRect.height * 0.22f,
+                center = Offset(widgetRect.left + widgetRect.height * 0.36f, widgetRect.center.y),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.90f),
+                topLeft = Offset(widgetRect.left + widgetRect.height * 0.72f, widgetRect.top + widgetRect.height * 0.26f),
+                size = Size(widgetRect.width * 0.42f, widgetRect.height * 0.20f),
+                cornerRadius = CornerRadius(6f, 6f),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.45f),
+                topLeft = Offset(widgetRect.left + widgetRect.height * 0.72f, widgetRect.top + widgetRect.height * 0.56f),
+                size = Size(widgetRect.width * 0.30f, widgetRect.height * 0.14f),
+                cornerRadius = CornerRadius(4f, 4f),
+            )
+
+            // 2 rows of 4 icons
+            val iconSize = (contentW / 4.8f).coerceAtLeast(10f)
+            val gapX = (contentW - iconSize * 4f) / 3f
+            for (r in 0 until 2) {
+                val y = rect.top + rect.height * 0.44f + r * (iconSize + rect.height * 0.06f)
+                for (c in 0 until 4) {
+                    val x = rect.left + padX + c * (iconSize + gapX)
+                    drawMiniAppTile(Offset(x, y), iconSize, iconPalette[(r * 4 + c) % iconPalette.size], isFolder = r == 0 && c == 0)
+                }
+            }
+
+            // Bottom Dock pill
+            val dockH = rect.height * 0.15f
+            val dockRect = Rect(
+                left = rect.left + padX,
+                top = rect.bottom - dockH - rect.height * 0.055f,
+                right = rect.right - padX,
+                bottom = rect.bottom - rect.height * 0.055f,
+            )
+            drawMiniGlassSurface(dockRect, surfaceTint.copy(alpha = surfaceAlpha), rimBrush, dockH * 0.5f)
+            val dockIcon = dockH * 0.58f
+            val dockStep = (dockRect.width - dockIcon * 4f) / 5f
+            for (i in 0 until 4) {
+                drawMiniAppTile(
+                    Offset(dockRect.left + dockStep + i * (dockIcon + dockStep), dockRect.center.y - dockIcon * 0.5f),
+                    dockIcon,
+                    iconPalette[(i + 1) % iconPalette.size],
                 )
-                .padding(12.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = cs.primaryContainer.copy(alpha = 0.85f),
-                ) {
-                    Text(
-                        text = "Liquid Glass",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
-                }
-                // Mini clock pill inside tight glass cushion
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.16f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(cs.primary)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text("11:24", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = cs.onPrimary)
-                        }
-                        Text("73°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
-                    }
-                }
-                // Glass Dock Pill
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f))
-                        .border(1.dp, Color.White.copy(alpha = 0.50f), CircleShape),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        listOf(cs.primary, cs.secondary, cs.tertiary, cs.primaryContainer).forEach { c ->
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(c),
-                            )
-                        }
-                    }
-                }
             }
         }
 
-        // Material 3 Frosted acrylic bevel card
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(22.dp))
-                .background(cs.surfaceContainerHigh.copy(alpha = 0.86f))
-                .border(
-                    width = 1.2.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.65f),
-                            cs.outlineVariant.copy(alpha = 0.30f),
-                        ),
-                    ),
-                    shape = RoundedCornerShape(22.dp),
-                )
-                .padding(12.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = cs.secondaryContainer,
-                ) {
-                    Text(
-                        text = "M3 Frosted",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    repeat(2) { idx ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = cs.surfaceContainerHighest.copy(alpha = 0.85f),
-                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.32f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(if (idx == 0) M3ExpressivePolygons.Clover4Leaf else CircleShape)
-                                        .background(if (idx == 0) cs.secondary else cs.tertiary),
-                                )
-                            }
-                        }
-                    }
-                }
-                // Frosted Search pill
-                Surface(
-                    shape = CircleShape,
-                    color = cs.surfaceContainerHighest.copy(alpha = 0.90f),
-                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.38f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(30.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp), tint = cs.primary)
-                        Text("Search Google", fontSize = 10.sp, color = cs.onSurfaceVariant)
-                    }
-                }
-            }
+        if (dimAlpha > 0.01f) {
+            drawRect(color = Color.Black.copy(alpha = dimAlpha), topLeft = rect.topLeft, size = rect.size)
         }
+
+        drawContentOverlay?.invoke(this, rect)
     }
 }
 
+private fun DrawScope.drawMiniGlassSurface(
+    rect: Rect,
+    fillColor: Color,
+    rimBrush: Brush?,
+    radius: Float,
+) {
+    drawRoundRect(
+        color = fillColor,
+        topLeft = rect.topLeft,
+        size = rect.size,
+        cornerRadius = CornerRadius(radius, radius),
+    )
+    if (rimBrush != null) {
+        drawRoundRect(
+            brush = rimBrush,
+            topLeft = rect.topLeft,
+            size = rect.size,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = 2.0f),
+        )
+    } else {
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.18f),
+            topLeft = rect.topLeft,
+            size = rect.size,
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = 1.2f),
+        )
+    }
+}
+
+private fun DrawScope.drawMiniAppTile(
+    topLeft: Offset,
+    sizePx: Float,
+    tint: Color,
+    isFolder: Boolean = false,
+) {
+    val r = sizePx * 0.28f
+    drawRoundRect(
+        color = tint.copy(alpha = if (isFolder) 0.34f else 0.92f),
+        topLeft = topLeft,
+        size = Size(sizePx, sizePx),
+        cornerRadius = CornerRadius(r, r),
+    )
+    if (isFolder) {
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.35f),
+            topLeft = topLeft,
+            size = Size(sizePx, sizePx),
+            cornerRadius = CornerRadius(r, r),
+            style = Stroke(width = 1.2f),
+        )
+        val dot = sizePx * 0.26f
+        val inset = sizePx * 0.18f
+        val step = sizePx * 0.36f
+        val miniColors = listOf(AuroraPalette.Orchid, AuroraPalette.CyanSoft, Color(0xFF818CF8), Color(0xFF4ADE80))
+        for (idx in 0 until 4) {
+            drawRoundRect(
+                color = miniColors[idx],
+                topLeft = Offset(topLeft.x + inset + (idx % 2) * step, topLeft.y + inset + (idx / 2) * step),
+                size = Size(dot, dot),
+                cornerRadius = CornerRadius(dot * 0.35f, dot * 0.35f),
+            )
+        }
+    } else {
+        // Subtle crisp white inner glyph pill so icons read as real apps
+        drawCircle(
+            color = Color.White.copy(alpha = 0.85f),
+            radius = sizePx * 0.21f,
+            center = Offset(topLeft.x + sizePx * 0.5f, topLeft.y + sizePx * 0.5f),
+        )
+    }
+}
+
+/**
+ * Render 1: Five Design Systems studio showcase smoothly morphing a realistic mini-phone between
+ * Aurora Expressive (orchid→cyan luminous rim), Liquid Glass (specular sweep), and M3 Frosted.
+ */
 @Composable
-private fun FoldableHingeBlurRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val unfold = pingPong(phase)
-    val leftRotY = (1f - unfold) * 44f
-    val rightRotY = (1f - unfold) * -44f
-    val deg = (40 + unfold * 140).roundToInt()
+private fun DesignSystemsStudioRender(masterPhase: Float) {
+    val styleCount = 3
+    val scaled = masterPhase * styleCount
+    val activeIdx = scaled.toInt().coerceIn(0, styleCount - 1)
+    val localT = scaled - activeIdx
+    val styleLabels = listOf("Aurora Expressive", "Liquid Glass", "M3 Frosted")
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = cs.primaryContainer,
-        ) {
-            Text(
-                text = "Hinge Angle: $deg° • ${if (unfold > 0.72f) "Dual-Pane Spread" else "Hinge Blur"}",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = cs.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
-
+        // Top Foldate-style active style strip
         Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(top = 8.dp),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left pane
-            Box(
-                modifier = Modifier
-                    .width((82 + 24 * unfold).dp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        rotationY = leftRotY
-                        transformOrigin = TransformOrigin(1f, 0.5f)
-                        cameraDistance = 12f * density
-                    }
-                    .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 4.dp, bottomEnd = 4.dp))
-                    .background(cs.surfaceContainerHigh)
-                    .border(
-                        1.dp,
-                        cs.outlineVariant,
-                        RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp, topEnd = 4.dp, bottomEnd = 4.dp),
-                    )
-                    .padding(10.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(cs.primary.copy(alpha = 0.25f)),
-                    )
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        repeat(3) { i ->
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (i == 0) cs.primary else if (i == 1) cs.secondary else cs.tertiary),
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(18.dp)
-                            .clip(CircleShape)
-                            .background(cs.primaryContainer),
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight(0.92f)
-                    .background(cs.outlineVariant.copy(alpha = 0.8f)),
-            )
-
-            // Opening right pane with crease shadow clearing as unfold -> 1
-            Box(
-                modifier = Modifier
-                    .width((82 + 24 * unfold).dp)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        rotationY = rightRotY
-                        transformOrigin = TransformOrigin(0f, 0.5f)
-                        cameraDistance = 12f * density
-                    }
-                    .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 18.dp, bottomEnd = 18.dp))
-                    .background(cs.surfaceContainer)
-                    .border(
-                        1.dp,
-                        cs.outlineVariant,
-                        RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 18.dp, bottomEnd = 18.dp),
-                    ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        repeat(3) { i ->
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(if (i == 0) cs.tertiary else cs.secondary),
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(cs.tertiaryContainer.copy(alpha = 0.85f)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(18.dp)
-                            .clip(CircleShape)
-                            .background(cs.surfaceContainerHighest),
-                    )
-                }
-                // Hinge crease dimming that clears cleanly at 180°
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = (1f - unfold) * 0.45f),
-                                    Color.Transparent,
-                                ),
-                            ),
-                        ),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TightWidgetResizeRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val resize = pingPong(phase)
-    val cardW = 148.dp + (resize * 76f).dp
-    val cardH = 74.dp + (resize * 34f).dp
-
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(width = cardW, height = cardH)
-                .clip(RoundedCornerShape(22.dp))
-                .background(cs.surfaceContainerHigh)
-                .border(2.dp, cs.primary, RoundedCornerShape(22.dp))
-                .padding(12.dp),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (resize > 0.5f) "4 × 2 Span" else "2 × 1 Span",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.primary,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(cs.primary),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.72f)
-                        .height(10.dp)
-                        .clip(CircleShape)
-                        .background(cs.secondaryContainer),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(14.dp)
-                        .clip(CircleShape)
-                        .background(cs.primaryContainer),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SupernovaFoldersRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val folderOpen = ((phase - 0.32f) / 0.32f).coerceIn(0f, 1f) *
-        (if (phase > 0.85f) (1f - (phase - 0.85f) / 0.15f) else 1f)
-    val iconDrop = (phase / 0.30f).coerceIn(0f, 1f)
-    val notifVis = ((phase - 0.58f) / 0.18f).coerceIn(0f, 1f) *
-        (if (phase > 0.88f) (1f - (phase - 0.88f) / 0.12f) else 1f)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-    ) {
-        // Left: Large 2x2 Folder + Free-gap cell with landing icon
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 2x2 Large Folder
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = cs.surfaceContainerHigh,
-                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.6f)),
-                modifier = Modifier.size(108.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    repeat(2) { r ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            repeat(2) { c ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(
-                                            when (r * 2 + c) {
-                                                0 -> cs.primary
-                                                1 -> cs.secondary
-                                                2 -> cs.tertiary
-                                                else -> cs.primaryContainer
-                                            },
-                                        ),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Right side: Free-gap grid + dragging icon
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Empty dashed cell showing preserved gap
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp),
-                    ) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            drawRoundRect(
-                                color = cs.primary.copy(alpha = 0.55f),
-                                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                                style = Stroke(
-                                    width = 1.5.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
-                                ),
-                            )
-                        }
-                    }
-                    // Dropped icon snapping cleanly into place
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .offset {
-                                IntOffset(
-                                    x = ((1f - iconDrop) * -36f).roundToInt(),
-                                    y = ((1f - iconDrop) * -18f).roundToInt(),
-                                )
-                            }
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(cs.tertiary),
-                    )
-                }
-
-                // Notification preview pill popping up below
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = cs.secondaryContainer,
-                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(notifVis)
-                        .graphicsLayer {
-                            translationY = (1f - notifVis) * 16f
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.Notifications,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Notification Preview",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = cs.onSecondaryContainer,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Morphing Nested Folder overlay
-        if (folderOpen > 0.05f) {
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = cs.surfaceContainerHighest,
-                tonalElevation = 6.dp,
-                shadowElevation = 10.dp,
-                border = BorderStroke(1.2.dp, cs.primary.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .width(196.dp)
-                    .graphicsLayer {
-                        val s = 0.55f + 0.45f * folderOpen
-                        scaleX = s
-                        scaleY = s
-                        alpha = folderOpen
-                    },
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Work", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Surface(shape = CircleShape, color = cs.primaryContainer) {
-                            Text(
-                                "Nested",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        // Mini nested folder icon
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = cs.surfaceContainerLow,
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(cs.primary))
-                                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(cs.secondary))
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(cs.tertiary))
-                                    Box(Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(cs.primaryContainer))
-                                }
-                            }
-                        }
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(cs.primary))
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(cs.secondary))
-                        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(cs.tertiary))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategorizedDrawerRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val activeChip = when {
-        phase < 0.33f -> 0
-        phase < 0.66f -> 1
-        else -> 2
-    }
-    val chips = listOf("All Apps", "Games", "Social")
-    val scrollY = pingPong(phase) * 32f
-    val searchAlpha = 1f - pingPong(phase) * 0.55f
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // Frosted auto-fading search pill
-        Surface(
-            shape = CircleShape,
-            color = cs.surfaceContainerHigh.copy(alpha = searchAlpha),
-            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .alpha(0.55f + 0.45f * searchAlpha),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp), tint = cs.primary)
-                Text("Search apps...", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            }
-        }
-
-        // Pinned Category Chips
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            chips.forEachIndexed { idx, label ->
-                val sel = idx == activeChip
+            styleLabels.forEachIndexed { idx, label ->
+                val active = idx == activeIdx
                 Surface(
                     shape = CircleShape,
-                    color = if (sel) cs.primary else cs.surfaceContainerHigh,
-                    contentColor = if (sel) cs.onPrimary else cs.onSurfaceVariant,
+                    color = if (active) {
+                        when (idx) {
+                            0 -> AuroraPalette.OrchidSoft.copy(alpha = 0.26f)
+                            1 -> Color.White.copy(alpha = 0.20f)
+                            else -> AuroraPalette.CyanSoft.copy(alpha = 0.24f)
+                        }
+                    } else {
+                        Color.White.copy(alpha = 0.06f)
+                    },
+                    border = if (active) BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)) else null,
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
             }
         }
 
-        // Scrolling mini icon grid
-        Box(
+        // Dual realistic mini-devices: Cover Phone + Compact Card reacting to active style
+        Canvas(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .clipToBounds(),
+                .weight(1f)
+                .padding(top = 10.dp),
         ) {
-            Column(
-                modifier = Modifier.graphicsLayer { translationY = -scrollY },
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                repeat(3) { r ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        repeat(5) { c ->
-                            val cIdx = (r * 5 + c + activeChip) % 3
-                            val bg = when (cIdx) {
-                                0 -> cs.primaryContainer
-                                1 -> cs.secondaryContainer
-                                else -> cs.tertiaryContainer
-                            }
-                            val fg = when (cIdx) {
-                                0 -> cs.primary
-                                1 -> cs.secondary
-                                else -> cs.tertiary
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(bg),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(if (c == 0 && r == 0) RoundedCornerShape(4.dp) else CircleShape)
-                                        .background(fg),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+            val w = size.width
+            val h = size.height
+            val sweepX = pingPong(localT) * w
 
-@Composable
-private fun PersistentTaskbarRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val barSlide = (phase / 0.25f).coerceIn(0f, 1f)
-    val drawerPop = ((phase - 0.35f) / 0.25f).coerceIn(0f, 1f) *
-        (if (phase > 0.85f) (1f - (phase - 0.85f) / 0.15f) else 1f)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-    ) {
-        // Running app window mock
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = cs.surfaceContainerHigh.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(96.dp).height(10.dp).clip(CircleShape).background(cs.primary.copy(alpha = 0.45f)))
-                    Text("Open App", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(cs.primaryContainer.copy(alpha = 0.45f)),
+            val (surfaceTint, surfaceAlpha, rimBrush, hiAccent, secAccent) = when (activeIdx) {
+                0 -> StyleVisualSpec(
+                    tint = Color(0xFF231A3E),
+                    alpha = 0.88f,
+                    rim = Brush.linearGradient(
+                        listOf(AuroraPalette.Orchid, AuroraPalette.Iris, AuroraPalette.Cyan),
+                        start = Offset(sweepX * 0.25f, 0f),
+                        end = Offset(w, h),
+                    ),
+                    primary = AuroraPalette.OrchidSoft,
+                    secondary = AuroraPalette.CyanSoft,
+                )
+                1 -> StyleVisualSpec(
+                    tint = Color(0xFFFFFFFF),
+                    alpha = 0.16f,
+                    rim = Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.92f),
+                            Color.White.copy(alpha = 0.20f),
+                            AuroraPalette.Cyan.copy(alpha = 0.72f),
+                        ),
+                        start = Offset(sweepX * 0.6f, 0f),
+                        end = Offset(sweepX * 0.6f + w * 0.45f, h),
+                    ),
+                    primary = Color(0xFF9CEBFF),
+                    secondary = Color(0xFFE0C3FF),
+                )
+                else -> StyleVisualSpec(
+                    tint = Color(0xFF2B2F40),
+                    alpha = 0.74f,
+                    rim = Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.10f)),
+                    ),
+                    primary = Color(0xFFAFB8FF),
+                    secondary = Color(0xFF72D8EB),
                 )
             }
-        }
 
-        // Blurred in-app taskbar drawer card
-        if (drawerPop > 0.04f) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cs.surfaceContainerHighest.copy(alpha = 0.96f),
-                shadowElevation = 8.dp,
-                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.4f)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 10.dp)
-                    .fillMaxWidth(0.84f)
-                    .height(106.dp)
-                    .graphicsLayer {
-                        alpha = drawerPop
-                        val s = 0.84f + 0.16f * drawerPop
-                        scaleX = s
-                        scaleY = s
-                        translationY = (1f - drawerPop) * 18f
-                    },
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        "Floating App Drawer",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = cs.onSurface,
+            // Main wide mini-launcher frame centered
+            val devH = h * 0.94f
+            val devW = (devH * 1.48f).coerceAtMost(w * 0.88f)
+            val rect = Rect(
+                left = (w - devW) * 0.5f,
+                top = (h - devH) * 0.5f,
+                right = (w + devW) * 0.5f,
+                bottom = (h + devH) * 0.5f,
+            )
+            drawMiniLauncherScreen(
+                rect = rect,
+                dualPane = true,
+                rimBrush = rimBrush,
+                surfaceTint = surfaceTint,
+                surfaceAlpha = surfaceAlpha,
+                highlightAccent = hiAccent,
+                secondaryAccent = secAccent,
+            ) { inner ->
+                // Subtle diagonal glass specular reflection band for Liquid Glass
+                if (activeIdx == 1) {
+                    val bandX = inner.left + (inner.width + inner.height) * localT - inner.height * 0.5f
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            listOf(Color.Transparent, Color.White.copy(alpha = 0.26f), Color.Transparent),
+                            start = Offset(bandX - 40f, inner.top),
+                            end = Offset(bandX + 40f, inner.bottom),
+                        ),
+                        start = Offset(bandX, inner.top - 20f),
+                        end = Offset(bandX - inner.height * 0.45f, inner.bottom + 20f),
+                        strokeWidth = inner.width * 0.16f,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        listOf(cs.primary, cs.secondary, cs.tertiary, cs.primaryContainer, cs.secondaryContainer).forEach { col ->
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(col),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Floating Taskbar Pill
-        Surface(
-            shape = CircleShape,
-            color = cs.surfaceContainerHighest,
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp)
-                .graphicsLayer {
-                    translationY = (1f - barSlide) * 32f
-                },
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = cs.primaryContainer,
-                    modifier = Modifier.size(24.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(15.dp), tint = cs.onPrimaryContainer)
-                    }
-                }
-                Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(cs.primary))
-                Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(cs.secondary))
-                Box(Modifier.width(1.dp).height(18.dp).background(cs.outlineVariant))
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(cs.tertiary))
-                    Box(Modifier.size(4.dp).clip(CircleShape).background(cs.primary))
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Box(Modifier.size(22.dp).clip(RoundedCornerShape(7.dp)).background(cs.secondaryContainer))
-                    Box(Modifier.size(4.dp).clip(CircleShape).background(cs.primary))
                 }
             }
         }
     }
 }
 
+private data class StyleVisualSpec(
+    val tint: Color,
+    val alpha: Float,
+    val rim: Brush,
+    val primary: Color,
+    val secondary: Color,
+)
+
+/**
+ * Render 2 (Foldables): Foldate-inspired unfold animation showcase!
+ * Displays an animated hinge-angle arm diagram (30° → 90° → 180°), active animation pill cycling
+ * through Doors, Stretch, Iris & Blinds, and a crisp unfolded dual-pane Home screen revealed by
+ * the real geometric veil animation on Canvas.
+ */
 @Composable
-private fun M3ExpressiveControlsRender(phase: Float) {
-    val cs = MaterialTheme.colorScheme
-    val wave = pingPong(phase)
-    val switchOn = phase > 0.25f && phase < 0.78f
-    val thumbOffset by animateDpAsState(
-        targetValue = if (switchOn) 24.dp else 4.dp,
-        animationSpec = M3ExpressiveMotion.fastSpatial(),
-        label = "ShowcaseSwitchThumb",
-    )
-    val selectedSeg = when {
-        phase < 0.34f -> 0
-        phase < 0.67f -> 1
-        else -> 2
+private fun FoldableStudioUnfoldRender(masterPhase: Float) {
+    val styles = listOf("Doors", "Stretch", "Iris", "Blinds")
+    val scaled = masterPhase * styles.size
+    val styleIdx = scaled.toInt().coerceIn(0, styles.size - 1)
+    val localT = scaled - styleIdx
+    // Smooth unfold ramp: 0..0.14 closed hold, 0.14..0.72 smooth unfold, 0.72..1.0 open admire
+    val progress = when {
+        localT < 0.12f -> 0f
+        localT < 0.74f -> easeInOutCubic((localT - 0.12f) / 0.62f)
+        else -> 1f
     }
+    val hingeDeg = (30f + progress * 150f).roundToInt()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Row 1: Contrasting RoundedPolygon Hero Badges rotating smoothly
+        // Foldate-style Hinge Angle + Unfold Style header strip
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(
-                Triple(M3ExpressivePolygons.Cookie9Sided, cs.primaryContainer, cs.onPrimaryContainer),
-                Triple(M3ExpressivePolygons.Clover4Leaf, cs.secondaryContainer, cs.onSecondaryContainer),
-                Triple(M3ExpressivePolygons.Sunny, cs.tertiaryContainer, cs.onTertiaryContainer),
-                Triple(M3ExpressivePolygons.SoftBurst, cs.primary, cs.onPrimary),
-            ).forEachIndexed { i, (shape, bg, fg) ->
-                val spin = phase * 360f * (if (i % 2 == 0) 0.25f else -0.25f)
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .graphicsLayer { rotationZ = spin }
-                        .clip(shape)
-                        .background(bg),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(fg),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Live mini hinge arm diagram (just like Foldate's flow.png!)
+                Canvas(modifier = Modifier.size(width = 34.dp, height = 20.dp)) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.82f
+                    val armLen = size.width * 0.42f
+                    val rad = (hingeDeg.toFloat() * PI.toFloat() / 180f)
+                    // Base left half lies flat
+                    drawLine(
+                        color = Color(0xFF8B95B8),
+                        start = Offset(cx - armLen, cy),
+                        end = Offset(cx, cy),
+                        strokeWidth = 4.2f,
+                        cap = StrokeCap.Round,
                     )
+                    // Opening right half pivots by hingeDeg from left arm
+                    val endX = cx - cos(rad) * armLen
+                    val endY = cy - sin(rad) * armLen
+                    drawLine(
+                        color = AuroraPalette.CyanSoft,
+                        start = Offset(cx, cy),
+                        end = Offset(endX, endY),
+                        strokeWidth = 4.2f,
+                        cap = StrokeCap.Round,
+                    )
+                    drawCircle(color = Color.White, radius = 3.2f, center = Offset(cx, cy))
                 }
+                Text(
+                    text = "${hingeDeg}°",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
             }
 
-            // Morphing ExpressiveSwitch
-            Box(
-                modifier = Modifier
-                    .size(width = 50.dp, height = 30.dp)
-                    .clip(CircleShape)
-                    .background(if (switchOn) cs.primary else cs.surfaceContainerHighest)
-                    .border(1.5.dp, if (switchOn) cs.primary else cs.outline, CircleShape),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(thumbOffset.roundToPx(), 0) }
-                        .size(if (switchOn) 22.dp else 16.dp)
-                        .clip(CircleShape)
-                        .background(if (switchOn) cs.onPrimary else cs.outline),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (switchOn) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = cs.primary, modifier = Modifier.size(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                styles.forEachIndexed { idx, name ->
+                    val active = idx == styleIdx
+                    Surface(
+                        shape = CircleShape,
+                        color = if (active) Color(0xFF3B4CE0) else Color.White.copy(alpha = 0.08f),
+                    ) {
+                        Text(
+                            text = name,
+                            fontSize = 10.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
                     }
                 }
             }
         }
 
-        // Row 2: 16dp Thick Pill ExpressiveSlider
-        val sliderFrac = 0.22f + 0.62f * wave
+        // Wide Dual-Pane Foldable Device with Live Foldate Veil Reveal
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp),
+                .weight(1f)
+                .padding(top = 10.dp),
         ) {
-            val trackH = 14.dp.toPx()
-            val trackY = (size.height - trackH) / 2f
-            val handleW = 4.dp.toPx()
-            val handleH = 30.dp.toPx()
-            val gap = 5.dp.toPx()
-            val handleX = size.width * sliderFrac
-            val cr = CornerRadius(trackH / 2f, trackH / 2f)
-
-            val activeEnd = (handleX - handleW / 2f - gap).coerceAtLeast(0f)
-            if (activeEnd > 2f) {
-                drawRoundRect(cs.primary, Offset(0f, trackY), Size(activeEnd, trackH), cr)
-            }
-            val inStart = (handleX + handleW / 2f + gap).coerceAtMost(size.width)
-            if (size.width - inStart > 2f) {
-                drawRoundRect(cs.secondaryContainer, Offset(inStart, trackY), Size(size.width - inStart, trackH), cr)
-            }
-            drawRoundRect(
-                color = cs.primary,
-                topLeft = Offset(handleX - handleW / 2f, (size.height - handleH) / 2f),
-                size = Size(handleW, handleH),
-                cornerRadius = CornerRadius(handleW / 2f, handleW / 2f),
+            val w = size.width
+            val h = size.height
+            val devH = h * 0.94f
+            val devW = (devH * 1.48f).coerceAtMost(w * 0.92f)
+            val rect = Rect(
+                left = (w - devW) * 0.5f,
+                top = (h - devH) * 0.5f,
+                right = (w + devW) * 0.5f,
+                bottom = (h + devH) * 0.5f,
             )
-        }
 
-        // Row 3: Connected Button Group morphing segment corners
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            listOf("Spatial", "Spring", "Effects").forEachIndexed { idx, label ->
-                val sel = idx == selectedSeg
-                val weight by animateFloatAsState(
-                    targetValue = if (sel) 1.24f else 1f,
-                    animationSpec = M3ExpressiveMotion.fastSpatial(),
-                    label = "ShowcaseSegW_$idx",
-                )
-                val segShape = RoundedCornerShape(
-                    topStart = if (idx == 0 || sel) 20.dp else 8.dp,
-                    bottomStart = if (idx == 0 || sel) 20.dp else 8.dp,
-                    topEnd = if (idx == 2 || sel) 20.dp else 8.dp,
-                    bottomEnd = if (idx == 2 || sel) 20.dp else 8.dp,
-                )
-                Surface(
-                    shape = segShape,
-                    color = if (sel) cs.primary else cs.surfaceContainerHigh,
-                    contentColor = if (sel) cs.onPrimary else cs.onSurfaceVariant,
-                    modifier = Modifier
-                        .weight(weight)
-                        .heightIn(min = 34.dp),
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            drawMiniLauncherScreen(
+                rect = rect,
+                dualPane = true,
+                rimBrush = Brush.linearGradient(listOf(AuroraPalette.Orchid, AuroraPalette.Cyan)),
+            ) { inner ->
+                if (progress < 0.995f) {
+                    val veilAlpha = (1f - ((progress - 0.84f) / 0.16f).coerceIn(0f, 1f)) * 0.94f
+                    val veilBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF2834B8).copy(alpha = veilAlpha),
+                            Color(0xFF3F2378).copy(alpha = veilAlpha),
+                            Color(0xFF0E6E82).copy(alpha = veilAlpha),
+                        ),
+                        start = inner.topLeft,
+                        end = inner.bottomRight,
+                    )
+                    val glowColor = AuroraPalette.Cyan.copy(alpha = 0.80f * (1f - progress * 0.65f))
+
+                    when (styleIdx) {
+                        0 -> {
+                            // DOORS: two glass halves parting cleanly from center crease
+                            val halfW = inner.width * 0.5f
+                            val panelW = halfW * (1f - progress)
+                            if (panelW > 1f) {
+                                drawRect(veilBrush, inner.topLeft, Size(panelW, inner.height))
+                                drawRect(
+                                    veilBrush,
+                                    Offset(inner.right - panelW, inner.top),
+                                    Size(panelW, inner.height),
+                                )
+                                drawLine(
+                                    color = glowColor,
+                                    start = Offset(inner.left + panelW, inner.top),
+                                    end = Offset(inner.left + panelW, inner.bottom),
+                                    strokeWidth = 2.6f,
+                                )
+                                drawLine(
+                                    color = glowColor,
+                                    start = Offset(inner.right - panelW, inner.top),
+                                    end = Offset(inner.right - panelW, inner.bottom),
+                                    strokeWidth = 2.6f,
+                                )
+                            }
+                        }
+                        1 -> {
+                            // STRETCH: curved elastic lens parting from the center crease
+                            val midX = inner.center.x
+                            val openHalf = inner.width * 0.58f * progress
+                            val bulge = inner.width * 0.22f * sin(progress * PI.toFloat())
+                            val veilPath = Path().apply {
+                                fillType = PathFillType.EvenOdd
+                                addRect(inner)
+                                moveTo(midX, inner.top)
+                                cubicTo(
+                                    midX - openHalf - bulge, inner.top + inner.height * 0.28f,
+                                    midX - openHalf - bulge, inner.top + inner.height * 0.72f,
+                                    midX, inner.bottom,
+                                )
+                                cubicTo(
+                                    midX + openHalf + bulge, inner.top + inner.height * 0.72f,
+                                    midX + openHalf + bulge, inner.top + inner.height * 0.28f,
+                                    midX, inner.top,
+                                )
+                                close()
+                            }
+                            drawPath(veilPath, veilBrush)
+                        }
+                        2 -> {
+                            // IRIS: luminous circular aperture opening from the center
+                            val maxR = hypot(inner.width * 0.5f, inner.height * 0.5f) * 1.05f
+                            val radius = maxR * progress
+                            val holePath = Path().apply {
+                                fillType = PathFillType.EvenOdd
+                                addRect(inner)
+                                addOval(
+                                    Rect(
+                                        left = inner.center.x - radius,
+                                        top = inner.center.y - radius,
+                                        right = inner.center.x + radius,
+                                        bottom = inner.center.y + radius,
+                                    ),
+                                )
+                            }
+                            drawPath(holePath, veilBrush)
+                            if (radius > 2f) {
+                                drawCircle(
+                                    color = glowColor,
+                                    radius = radius,
+                                    center = inner.center,
+                                    style = Stroke(width = 2.4f),
+                                )
+                            }
+                        }
+                        else -> {
+                            // BLINDS: 7 crisp louvers parting across the unfolded spread
+                            val slats = 7
+                            val slatW = inner.width / slats
+                            for (i in 0 until slats) {
+                                val distFromCenter = kotlin.math.abs((i + 0.5f) / slats - 0.5f) * 2f
+                                val localOpen = ((progress * 1.35f) - distFromCenter * 0.35f).coerceIn(0f, 1f)
+                                val wNow = slatW * (1f - localOpen)
+                                if (wNow > 0.8f) {
+                                    val x = inner.left + i * slatW + (slatW - wNow) * 0.5f
+                                    drawRect(veilBrush, Offset(x, inner.top), Size(wNow, inner.height))
+                                    drawLine(
+                                        color = glowColor.copy(alpha = 0.45f),
+                                        start = Offset(x, inner.top),
+                                        end = Offset(x, inner.bottom),
+                                        strokeWidth = 1.2f,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+/** Render 2 (Standard Phones): Live non-crushing widget resize with crisp white circular handles. */
+@Composable
+private fun WidgetResizeStudioRender(phase: Float) {
+    val expand = easeInOutCubic(pingPong(phase))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val devH = size.height * 0.96f
+            val devW = (devH * 0.56f).coerceAtMost(size.width * 0.64f)
+            val rect = Rect(
+                left = (size.width - devW) * 0.5f,
+                top = (size.height - devH) * 0.5f,
+                right = (size.width + devW) * 0.5f,
+                bottom = (size.height + devH) * 0.5f,
+            )
+            drawMiniLauncherScreen(rect = rect, dualPane = false) { inner ->
+                val pad = inner.width * 0.08f
+                val wRect = Rect(
+                    left = inner.left + pad,
+                    top = inner.top + inner.height * 0.12f,
+                    right = inner.left + pad + (inner.width - pad * 2f) * (0.58f + 0.42f * expand),
+                    bottom = inner.top + inner.height * (0.34f + 0.14f * expand),
+                )
+                drawMiniGlassSurface(
+                    rect = wRect,
+                    fillColor = Color(0xFF281F4A).copy(alpha = 0.94f),
+                    rimBrush = Brush.linearGradient(listOf(AuroraPalette.Orchid, AuroraPalette.Cyan)),
+                    radius = 14f,
+                )
+                // Crisp white circular resize handles (left/right/top/bottom midpoints)
+                listOf(
+                    Offset(wRect.center.x, wRect.top),
+                    Offset(wRect.center.x, wRect.bottom),
+                    Offset(wRect.left, wRect.center.y),
+                    Offset(wRect.right, wRect.center.y),
+                ).forEach { handle ->
+                    drawCircle(color = Color.White, radius = 5.5f, center = handle)
+                    drawCircle(color = Color(0xFF3B4CE0), radius = 2.5f, center = handle)
+                }
+            }
+        }
+    }
+}
+
+/** Render 3: Supernova folder morphing straight out of its 2×2 cover icon into an elevated 3×3 panel. */
+@Composable
+private fun SupernovaFolderStudioRender(phase: Float) {
+    val open = easeInOutCubic(pingPong(phase))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val devH = size.height * 0.96f
+            val devW = (devH * 0.58f).coerceAtMost(size.width * 0.66f)
+            val rect = Rect(
+                left = (size.width - devW) * 0.5f,
+                top = (size.height - devH) * 0.5f,
+                right = (size.width + devW) * 0.5f,
+                bottom = (size.height + devH) * 0.5f,
+            )
+
+            drawMiniLauncherScreen(
+                rect = rect,
+                dualPane = false,
+                dimAlpha = 0.45f * open,
+            ) { inner ->
+                val closedRect = Rect(
+                    left = inner.left + inner.width * 0.08f,
+                    top = inner.top + inner.height * 0.44f,
+                    right = inner.left + inner.width * 0.27f,
+                    bottom = inner.top + inner.height * 0.44f + inner.width * 0.19f,
+                )
+                val openW = inner.width * 0.80f
+                val openRect = Rect(
+                    left = inner.center.x - openW * 0.5f,
+                    top = inner.center.y - openW * 0.56f,
+                    right = inner.center.x + openW * 0.5f,
+                    bottom = inner.center.y + openW * 0.56f,
+                )
+                val cur = Rect(
+                    left = lerp(closedRect.left, openRect.left, open),
+                    top = lerp(closedRect.top, openRect.top, open),
+                    right = lerp(closedRect.right, openRect.right, open),
+                    bottom = lerp(closedRect.bottom, openRect.bottom, open),
+                )
+                drawMiniGlassSurface(
+                    rect = cur,
+                    fillColor = Color(0xFF221B3E).copy(alpha = 0.92f),
+                    rimBrush = Brush.linearGradient(listOf(AuroraPalette.Orchid, AuroraPalette.Cyan)),
+                    radius = lerp(8f, 20f, open),
+                )
+                if (open > 0.18f) {
+                    val gridPad = cur.width * 0.12f
+                    val gridW = cur.width - gridPad * 2f
+                    val tile = gridW / 3.5f
+                    val gap = (gridW - tile * 3f) / 2f
+                    val colors = listOf(
+                        Color(0xFF7B61FF), Color(0xFF2CCCE4), Color(0xFFFF72D2),
+                        Color(0xFF4ADE80), Color(0xFFFBBF24), Color(0xFF60A5FA),
+                        Color(0xFFA78BFA), Color(0xFF38BDF8), Color(0xFFF472B6),
+                    )
+                    for (r in 0 until 3) {
+                        for (c in 0 until 3) {
+                            drawMiniAppTile(
+                                Offset(cur.left + gridPad + c * (tile + gap), cur.top + gridPad + r * (tile + gap)),
+                                tile,
+                                colors[r * 3 + c].copy(alpha = ((open - 0.18f) / 0.82f).coerceIn(0f, 1f)),
+                            )
+                        }
+                    }
+                    // Bottom pill page dots
+                    val dotY = cur.bottom - cur.height * 0.09f
+                    drawRoundRect(
+                        color = AuroraPalette.CyanSoft.copy(alpha = open),
+                        topLeft = Offset(cur.center.x - 10f, dotY),
+                        size = Size(14f, 4f),
+                        cornerRadius = CornerRadius(4f, 4f),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.35f * open),
+                        radius = 2f,
+                        center = Offset(cur.center.x + 10f, dotY + 2f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Render 4: Categorized frosted App Drawer sheet gliding smoothly over blurred Home wallpaper. */
+@Composable
+private fun DrawerGlassStudioRender(phase: Float) {
+    val lift = easeInOutCubic(pingPong(phase))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val devH = size.height * 0.96f
+            val devW = (devH * 1.46f).coerceAtMost(size.width * 0.90f)
+            val rect = Rect(
+                left = (size.width - devW) * 0.5f,
+                top = (size.height - devH) * 0.5f,
+                right = (size.width + devW) * 0.5f,
+                bottom = (size.height + devH) * 0.5f,
+            )
+
+            drawMiniLauncherScreen(rect = rect, dualPane = true, dimAlpha = 0.35f * lift) { inner ->
+                val sheetTop = lerp(inner.bottom - inner.height * 0.14f, inner.top + inner.height * 0.14f, lift)
+                val sheetRect = Rect(
+                    left = inner.left + inner.width * 0.04f,
+                    top = sheetTop,
+                    right = inner.right - inner.width * 0.04f,
+                    bottom = inner.bottom - inner.height * 0.04f,
+                )
+                drawMiniGlassSurface(
+                    rect = sheetRect,
+                    fillColor = Color(0xFF1A162D).copy(alpha = 0.94f),
+                    rimBrush = Brush.linearGradient(listOf(AuroraPalette.Iris, AuroraPalette.CyanSoft)),
+                    radius = 16f,
+                )
+                // Category chips row
+                val chipY = sheetRect.top + 12f
+                var chipX = sheetRect.left + 14f
+                val chipWidths = listOf(34f, 44f, 42f, 46f)
+                chipWidths.forEachIndexed { idx, cw ->
+                    val active = idx == ((phase * 3f).toInt() % 3)
+                    drawRoundRect(
+                        color = if (active) AuroraPalette.OrchidSoft else Color.White.copy(alpha = 0.12f),
+                        topLeft = Offset(chipX, chipY),
+                        size = Size(cw, 11f),
+                        cornerRadius = CornerRadius(6f, 6f),
+                    )
+                    chipX += cw + 8f
+                }
+                // Categorized 6x2 icon grid
+                val gridPad = 14f
+                val cols = 6
+                val tile = ((sheetRect.width - gridPad * 2f) / 7.4f).coerceAtLeast(8f)
+                val gap = (sheetRect.width - gridPad * 2f - tile * cols) / (cols - 1)
+                val palette = listOf(
+                    Color(0xFF7B61FF), Color(0xFF2CCCE4), Color(0xFFFF72D2),
+                    Color(0xFF4ADE80), Color(0xFFFBBF24), Color(0xFF60A5FA),
+                )
+                for (r in 0 until 2) {
+                    val y = chipY + 22f + r * (tile + 12f)
+                    if (y + tile < sheetRect.bottom - 10f) {
+                        for (c in 0 until cols) {
+                            drawMiniAppTile(
+                                Offset(sheetRect.left + gridPad + c * (tile + gap), y),
+                                tile,
+                                palette[(r * 3 + c) % palette.size],
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Render 5: One UI-style floating Taskbar hovering over an open app with blurred drawer pop-up. */
+@Composable
+private fun TaskbarStudioRender(phase: Float) {
+    val rise = easeInOutCubic(pingPong(phase))
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val devH = size.height * 0.96f
+            val devW = (devH * 1.48f).coerceAtMost(size.width * 0.90f)
+            val rect = Rect(
+                left = (size.width - devW) * 0.5f,
+                top = (size.height - devH) * 0.5f,
+                right = (size.width + devW) * 0.5f,
+                bottom = (size.height + devH) * 0.5f,
+            )
+
+            // Draw an OPEN APP inside the unfolded device (not Home) so taskbar-over-apps is crystal clear!
+            val cr = rect.height * 0.085f
+            val clip = Path().apply {
+                addRoundRect(androidx.compose.ui.geometry.RoundRect(rect, CornerRadius(cr, cr)))
+            }
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.22f),
+                topLeft = Offset(rect.left - 2f, rect.top - 2f),
+                size = Size(rect.width + 4f, rect.height + 4f),
+                cornerRadius = CornerRadius(cr + 2f, cr + 2f),
+            )
+            clipPath(clip) {
+                drawRect(Color(0xFF141622), rect.topLeft, rect.size)
+                // Simulated open browser/notes split-pane app chrome
+                val pad = rect.width * 0.06f
+                drawRoundRect(
+                    color = Color(0xFF222536),
+                    topLeft = Offset(rect.left + pad, rect.top + rect.height * 0.10f),
+                    size = Size(rect.width * 0.36f, rect.height * 0.58f),
+                    cornerRadius = CornerRadius(12f, 12f),
+                )
+                drawRoundRect(
+                    color = Color(0xFF1E2232),
+                    topLeft = Offset(rect.left + pad + rect.width * 0.40f, rect.top + rect.height * 0.10f),
+                    size = Size(rect.width * 0.48f, rect.height * 0.58f),
+                    cornerRadius = CornerRadius(12f, 12f),
+                )
+                // Simulated text lines inside open app
+                for (i in 0 until 4) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = if (i == 0) 0.35f else 0.14f),
+                        topLeft = Offset(rect.left + pad + rect.width * 0.45f, rect.top + rect.height * (0.18f + i * 0.10f)),
+                        size = Size(rect.width * (if (i == 0) 0.28f else 0.36f), 6f),
+                        cornerRadius = CornerRadius(3f, 3f),
+                    )
+                }
+
+                // Floating Aurora/Glass Taskbar pill gliding up at the bottom
+                val barW = rect.width * 0.72f
+                val barH = rect.height * 0.175f
+                val barY = lerp(rect.bottom + 4f, rect.bottom - barH - rect.height * 0.06f, rise)
+                val barRect = Rect(
+                    left = rect.center.x - barW * 0.5f,
+                    top = barY,
+                    right = rect.center.x + barW * 0.5f,
+                    bottom = barY + barH,
+                )
+                drawMiniGlassSurface(
+                    rect = barRect,
+                    fillColor = Color(0xFF221B3E).copy(alpha = 0.94f),
+                    rimBrush = Brush.linearGradient(listOf(AuroraPalette.Orchid, AuroraPalette.Cyan)),
+                    radius = barH * 0.5f,
+                )
+                val iconSz = barH * 0.56f
+                val count = 6
+                val step = (barRect.width - iconSz * count) / (count + 1)
+                val palette = listOf(
+                    AuroraPalette.OrchidSoft, Color(0xFF60A5FA), Color(0xFF4ADE80),
+                    Color(0xFFFBBF24), Color(0xFFFF72D2), AuroraPalette.CyanSoft,
+                )
+                for (i in 0 until count) {
+                    val x = barRect.left + step + i * (iconSz + step)
+                    drawMiniAppTile(Offset(x, barRect.center.y - iconSz * 0.5f), iconSz, palette[i])
+                    if (i == 4) {
+                        // Active recent app indicator dot
+                        drawCircle(
+                            color = AuroraPalette.Cyan,
+                            radius = 2.4f,
+                            center = Offset(x + iconSz * 0.5f, barRect.bottom - 4f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Render 6: Material 3 Expressive + Foldate living controls (scalloped polygons, segmented track, switch & slider). */
+@Composable
+private fun ExpressiveControlsStudioRender(phase: Float) {
+    val cs = MaterialTheme.colorScheme
+    val slide = pingPong(phase)
+    val segIndex = ((phase * 3f).toInt() % 3)
+    val switchOn = slide > 0.45f
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Row 1: Scalloped M3 Expressive Polygon Badges
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(
+                Triple(M3ExpressivePolygons.Cookie10Sided, AuroraPalette.OrchidSoft, "Cookie"),
+                Triple(M3ExpressivePolygons.Sunny, AuroraPalette.CyanSoft, "Sunny"),
+                Triple(M3ExpressivePolygons.Clover4Leaf, AuroraPalette.Iris, "Clover"),
+            ).forEachIndexed { idx, (shape, tint, label) ->
+                val active = idx == segIndex
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (active) 54.dp else 46.dp)
+                            .clip(shape)
+                            .background(tint.copy(alpha = if (active) 0.92f else 0.25f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (active) Color(0xFF170D2E) else tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = if (active) Color.White else Color.White.copy(alpha = 0.55f),
+                    )
+                }
+            }
+        }
+
+        // Row 2: Foldate Raised Segmented Pill Track
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .background(Color(0xFF1C1E2B))
+                .padding(4.dp),
+        ) {
+            listOf("System", "Dark", "Light").forEachIndexed { idx, label ->
+                val on = idx == segIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (on) Color(0xFF2F3347) else Color.Transparent)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.sp,
+                        fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                        color = if (on) Color.White else Color.White.copy(alpha = 0.55f),
+                    )
+                }
+            }
+        }
+
+        // Row 3: Live Gradient Slider + Spring Switch Pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(22.dp),
+            ) {
+                val cy = size.height * 0.5f
+                val fillW = size.width * (0.18f + 0.72f * slide)
+                drawRoundRect(
+                    color = Color(0xFF242738),
+                    topLeft = Offset(0f, cy - 4f),
+                    size = Size(size.width, 8f),
+                    cornerRadius = CornerRadius(8f, 8f),
+                )
+                drawRoundRect(
+                    brush = Brush.linearGradient(listOf(AuroraPalette.Orchid, AuroraPalette.Cyan)),
+                    topLeft = Offset(0f, cy - 4f),
+                    size = Size(fillW, 8f),
+                    cornerRadius = CornerRadius(8f, 8f),
+                )
+                drawCircle(color = Color.White, radius = 9f, center = Offset(fillW, cy))
+            }
+
+            // Animated Switch Pill
+            Box(
+                modifier = Modifier
+                    .width(48.dp)
+                    .height(28.dp)
+                    .clip(CircleShape)
+                    .background(if (switchOn) cs.primary else Color(0xFF2A2D3D))
+                    .padding(3.dp),
+                contentAlignment = if (switchOn) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (switchOn) cs.onPrimary else Color(0xFF8C90A6)),
+                )
+            }
+        }
+    }
+}
+
+private fun lerp(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction

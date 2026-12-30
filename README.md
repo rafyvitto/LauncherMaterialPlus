@@ -23,7 +23,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.7.12`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.12.apk`](releases/LauncherMaterialPlus-v1.7.12.apk).
+- **Latest Release (`v1.7.13`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.13.apk`](releases/LauncherMaterialPlus-v1.7.13.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -54,7 +54,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 - **[Eden Kollçinaku — ExpressiveUI](https://github.com/edenkollcinaku/ExpressiveUI)** — Canonical Material 3 Expressive 6-spring physics, segmented menu shapes, connected button groups, switches, sliders, and floating toolbar geometry (`edenkollcinaku/ExpressiveUI`)
 - **[tanujnotes — Supernova Launcher](https://github.com/tanujnotes/Supernova)** — Inspiration for the v1.7.0 folder system: cover-mode folders (tap to launch, swipe up to open), per-folder swipe actions, nested folders, app drawer folders with a custom order, 2×2 / 3×3 folder previews, auto-sized folder grids, large 2×2 folders, and notification previews in app menus. LauncherMaterialPlus's versions are written from scratch in Jetpack Compose; no Supernova code is included (`tanujnotes/Supernova`)
 - **[joeconsorti — duo-fold-live](https://github.com/joeconsorti/duo-fold-live)** and **[chuspeeism — iphone-duo](https://github.com/chuspeeism/iphone-duo)** (both MIT) — The projected-screen fold effect behind the v1.7.3 **Hinge blur** unfold transition: the opening half re-projected flat from the front, with the blur and shade curves toward its outer edge. Reimplemented as a Jetpack Compose AGSL effect (`joeconsorti/duo-fold-live`, `chuspeeism/iphone-duo`)
-- **[wasimahin — Foldate](https://github.com/wasimahin/Foldate)** (GPL-3.0) — Inspiration for the **Doors**, **Stretch**, **Curtain**, **Iris**, and **Blinds** unfold reveal animations and Samsung discrete 0°/90°/180° hinge sensor pacing, implemented cleanly in Jetpack Compose (`wasimahin/Foldate`)
+- **[wasimahin — Foldate](https://github.com/wasimahin/Foldate)** (GPL-3.0) — Inspiration for the **Doors**, **Stretch**, **Curtain**, **Iris**, and **Blinds** unfold reveal animations, Samsung discrete 0°/90°/180° hinge sensor pacing, and the modernized grouped-card Settings & studio-style Welcome showcase aesthetic, implemented cleanly in Jetpack Compose (`wasimahin/Foldate`)
 
 ---
 

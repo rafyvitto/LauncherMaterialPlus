@@ -2,6 +2,21 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.13] - 2026-12-30
+
+### Improved
+- **Modernized Launcher Settings (`SettingsFoldateKit.kt`, `LawnchairSettingsScreen.kt`, `SettingsSubPages.kt`)**:
+  - Redesigned Launcher Settings adopting Foldate's clean layout hierarchy while dynamically adapting accents, subtle surface tints, and Glass Settings wallpaper translucency to the active design system (**Option A**).
+  - Grouped the settings dashboard into **Appearance**, **Foldable & Controls** *(or **Controls** on non-foldables)*, and **System** cards with compact right-aligned live values, centered `32.dp` tinted `IconTile`s, `1.dp` inset hairlines, a sleek `46.dp` pill search bar, and a refined `40% / 60%` unfolded two-pane layout.
+  - Upgraded **Theme & Icon Pack** with an active-style luminous **Hero Banner**, wrap **Choice Pills** for all 5 Design Systems, raised **Segmented Pill Track** for `Follow system | Dark | Light`, **Color style** sub-menu, grouped **Icons** card, and grouped **Setup & reset** actions.
+  - Updated `SettingsCategoryCard`, `SettingsSubMenuEntry`, and `SubMenuOptionRow` so every Settings detail page inherits the grouped Foldate card aesthetic automatically.
+- **Modernized Welcome Onboarding & Studio-Grade Showcase Renders (`WelcomeFeatureShowcase.kt`, `WelcomeOnboardingScreen.kt`)**:
+  - Rebuilt all 6 interactive feature showcase stages on a deep obsidian studio canvas with realistic mini-device renders: live **Aurora / Liquid Glass / M3 Frosted** cross-morphing, a Foldate-style animated hinge-angle diagram (`30° → 90° → 180°`) with real geometric **Doors**, **Stretch**, **Iris**, and **Blinds** reveals over a dual-pane Home spread, live non-crushing widget resize, in-place `2×2 → 3×3` folder morphing, gliding frosted App Drawer, One UI Taskbar over an open app, and living M3 Expressive controls.
+  - Upgraded onboarding chrome with a 6-segment pill step indicator, centered `720.dp` unfolded column, grouped `24.dp` section cards, hero style banner, wrap icon-shape pills, and a segmented search-placement track.
+
+### Verification
+- **170 unit tests passing** on both `github` and `play` flavors.
+
 ## [v1.7.12] - 2026-12-29
 
 ### Added (GitHub Flavor Only)
