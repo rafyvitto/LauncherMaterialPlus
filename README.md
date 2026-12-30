@@ -60,6 +60,23 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Screenshots
 
+### New in v1.7.14 — Smart Widget Stacks &amp; Flex Tabletop StandBy
+
+<p align="center">
+  <img src="docs/renders/01-smart-widget-stacks.png" width="840" alt="Smart Widget Stacks &amp; Live 3D Flip" /><br />
+  <sub><b>Smart Widget Stacks &amp; Live 3D Card-Deck Flip</b> — Stack up to 6 widgets into one Home slot with real 3D flipping cards &amp; Manage Widget Stack dialog</sub>
+</p>
+
+<p align="center">
+  <img src="docs/renders/02-flex-tabletop-standby.png" width="840" alt="Flex Tabletop StandBy Simple Setup Mode" /><br />
+  <sub><b>Flex / Tabletop StandBy (Simple Setup Mode)</b> — Full-screen desk dashboard with Weather, Up Next Calendar, live background Media Deck &amp; Sleep Mode OLED dim</sub>
+</p>
+
+<p align="center">
+  <img src="docs/renders/03-foldate-animated-standby.png" width="840" alt="Foldate Animated StandBy Scenes and 8 Clock Faces" /><br />
+  <sub><b>Foldate Animated StandBy Scenes &amp; 8 Clock Faces</b> — 9 live animated OLED backgrounds &amp; 8 customizable clock styles, switchable live inside StandBy or Settings</sub>
+</p>
+
 ### Home Screen, Widgets & Menus
 
 <table>
