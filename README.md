@@ -94,6 +94,10 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 <table>
   <tr>
     <td align="center">
+      <img src="docs/screenshots/04-settings-dashboard.jpg" width="240" alt="Aurora Expressive Settings Dashboard" /><br />
+      <sub><b>Modernized Settings Dashboard</b><br />Grouped sections, tinted icon tiles &amp; right-aligned live values</sub>
+    </td>
+    <td align="center">
       <img src="docs/screenshots/13-settings-liquid-glass.jpg" width="240" alt="Liquid Glass Settings" /><br />
       <sub><b>Liquid Glass Settings</b><br />Glass cards over your blurred wallpaper</sub>
     </td>
@@ -101,52 +105,52 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
       <img src="docs/screenshots/14-settings-frosted-glass.jpg" width="240" alt="Material 3 Frosted Settings" /><br />
       <sub><b>Material 3 Frosted Settings</b><br />Milky frosted cards &amp; frosted top bar</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/04-settings-dashboard.jpg" width="240" alt="Material 3 Expressive Settings" /><br />
-      <sub><b>Material 3 Expressive Settings</b><br />Solid cards &amp; animated polygon category icons</sub>
-    </td>
   </tr>
 </table>
 
-### Material 3 Expressive Settings &amp; Features
+### Modernized Settings &amp; Features
 
 <table>
   <tr>
     <td align="center">
-      <img src="docs/screenshots/05-theme-design-system.jpg" width="240" alt="Theme &amp; Design Systems" /><br />
-      <sub><b>Theme &amp; Design Systems</b><br />5 design systems, color mode &amp; dynamic colors</sub>
+      <img src="docs/screenshots/05-theme-design-system.jpg" width="240" alt="Theme &amp; Icon Pack" /><br />
+      <sub><b>Theme &amp; Icon Pack</b><br />Aurora Expressive hero banner, 5 design system pills &amp; segmented appearance</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/06-home-search-bar-settings.jpg" width="240" alt="Home &amp; Search Bar Settings" /><br />
-      <sub><b>Home &amp; Search Bar</b><br />Sub-menus for editing, pages &amp; widgets, search bar &amp; animations</sub>
+      <sub><b>Home &amp; Search Bar</b><br />Grouped sub-menus for editing, pages &amp; widgets, search bar &amp; animations</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/07-foldable-screen-settings.jpg" width="240" alt="Foldable Screen Settings" /><br />
-      <sub><b>Foldable Screen Settings</b><br />Animated dual-pane preview &amp; 4 unfolded modes</sub>
+      <sub><b>Foldable Screen</b><br />Live dual-pane preview, 4 unfolded modes &amp; 10 unfold animations</sub>
     </td>
   </tr>
   <tr>
-    <td align="center">
-      <img src="docs/screenshots/08-taskbar-settings.jpg" width="240" alt="Persistent Taskbar Settings" /><br />
-      <sub><b>Persistent Taskbar</b><br />Permission status &amp; Taskbar Options sub-menu</sub>
-    </td>
     <td align="center">
       <img src="docs/screenshots/09-app-drawer-settings.jpg" width="240" alt="App Drawer Settings" /><br />
-      <sub><b>App Drawer</b><br />Use app drawer switch, Scrolling &amp; Search and Icons, Grid &amp; Animation sub-menus</sub>
+      <sub><b>App Drawer</b><br />Surface style, background tint swatches &amp; live opacity</sub>
     </td>
     <td align="center">
-      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
-      <sub><b>Gestures &amp; App Pair</b><br />1- &amp; 2-finger swipes, double tap &amp; split-screen pair</sub>
+      <img src="docs/screenshots/17-dock-settings.jpg" width="240" alt="Dock Settings" /><br />
+      <sub><b>Dock</b><br />Icon size, edge &amp; vertical padding, background style &amp; cover slots</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/08-taskbar-settings.jpg" width="240" alt="Persistent Taskbar Settings" /><br />
+      <sub><b>Persistent Taskbar</b><br />Permission status badges &amp; Taskbar Options sub-menu</sub>
     </td>
   </tr>
   <tr>
+    <td align="center">
+      <img src="docs/screenshots/10-gestures-app-pair.jpg" width="240" alt="Gestures &amp; App Pair" /><br />
+      <sub><b>Gestures &amp; App Pair</b><br />1- &amp; 2-finger swipes, double tap &amp; split-screen App Pair</sub>
+    </td>
     <td align="center">
       <img src="docs/screenshots/11-backup-restore.jpg" width="240" alt="Backup &amp; Restore" /><br />
       <sub><b>Backup &amp; Restore</b><br />Live snapshot &amp; selective .lawnchair backup and restore</sub>
     </td>
     <td align="center">
       <img src="docs/screenshots/12-about-credits.jpg" width="240" alt="About &amp; Credits" /><br />
-      <sub><b>About &amp; Credits</b><br />Update checker, GitHub repo &amp; credits</sub>
+      <sub><b>About &amp; In-App Updates</b><br />GitHub updater, Ko-fi support, privacy policy, credits &amp; restart menu</sub>
     </td>
   </tr>
 </table>
