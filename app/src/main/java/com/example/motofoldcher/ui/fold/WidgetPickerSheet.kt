@@ -140,6 +140,8 @@ import com.rafyvitto.MotoFoldcher.fold.PinnedWidgetEntry
 import com.rafyvitto.MotoFoldcher.fold.rememberAppIconBitmap
 import com.rafyvitto.MotoFoldcher.ui.theme.ExpressiveLoadingIndicator
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
+import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalAuroraGlow
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsExtractor
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
@@ -1190,12 +1192,14 @@ fun HostedWidgetCard(
                 // and only occupy their own bounds for free screen positioning!
                 val isDarkWidgetSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
                 val glassAvailable = LocalGlassAvailable.current
+                val auroraGlow = LocalAuroraGlow.current
                 val accent = rememberAccentColors()
                 val widgetShape = RoundedCornerShape(spec.uniformCorner ?: widgetCornerRadiusDp.dp)
                 val showLiquidBackdrop = spec.glass && glassAvailable
                 val showFrostedBackdrop = spec.frosted && glassAvailable
+                val showAuroraBackdrop = spec.aurora
                 val showOpaqueFallbackBackdrop = spec.isTranslucent && !glassAvailable
-                val showAnyBackdrop = showLiquidBackdrop || showFrostedBackdrop || showOpaqueFallbackBackdrop || widgetShowBackground
+                val showAnyBackdrop = showLiquidBackdrop || showFrostedBackdrop || showAuroraBackdrop || showOpaqueFallbackBackdrop || widgetShowBackground
 
                 var hostViewRef by remember(entry.appWidgetId) { mutableStateOf<LauncherAppWidgetHostView?>(null) }
                 var visualVersion by remember(entry.appWidgetId) { mutableIntStateOf(0) }
@@ -1260,6 +1264,9 @@ fun HostedWidgetCard(
                         }
                         frostBase.copy(alpha = (widgetFrostAlpha + 0.06f).coerceIn(0.30f, 0.62f))
                     }
+                    showAuroraBackdrop -> MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                        alpha = if (isDarkWidgetSurface) 0.86f else 0.90f,
+                    )
                     showOpaqueFallbackBackdrop -> MaterialTheme.colorScheme.surfaceContainerHigh
                     widgetShowBackground && spec.accentChrome -> accent.panel.copy(alpha = 0.88f)
                     widgetShowBackground && spec.lite -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1268,6 +1275,11 @@ fun HostedWidgetCard(
                 }
                 val widgetBorder = when {
                     !isResizing && (isEditMode || isBeingDragged) -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                    !isResizing && showAuroraBackdrop -> AuroraPalette.rimBorder(
+                        glow = auroraGlow,
+                        dark = isDarkWidgetSurface,
+                        width = 1.25.dp,
+                    )
                     !isResizing && widgetShowBackground && spec.lite -> BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -1287,7 +1299,7 @@ fun HostedWidgetCard(
                         .height(innerHeightDp.dp)
                         .alpha(if (isBeingDragged) 0.28f else 1f),
                 ) {
-                    // Layer 1: Translucent glass / frosted / expressive / lite backdrop card BEHIND
+                    // Layer 1: Translucent glass / frosted / aurora / expressive / lite backdrop card BEHIND
                     // the widget, tightly fitted to the widget's real height & width + ~7dp glass cushion.
                     if (renderBackdropNow) {
                         // With the live Home backdrop, the frame bends (Liquid Glass) or frosts (Frosted)
@@ -1302,7 +1314,7 @@ fun HostedWidgetCard(
                                 liveLiquid -> backdropColor.copy(alpha = (backdropColor.alpha * 0.45f).coerceIn(0.06f, 0.22f))
                                 else -> backdropColor
                             },
-                            shadowElevation = if (widgetShowBackground && spec.shadows) 4.dp else 0.dp,
+                            shadowElevation = if ((widgetShowBackground || showAuroraBackdrop) && spec.shadows) 4.dp else 0.dp,
                             border = widgetBorder,
                             modifier = Modifier
                                 .offset(x = cardFrame.leftDp.dp, y = cardFrame.topDp.dp)

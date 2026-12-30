@@ -2,6 +2,16 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.15] - 2026-12-30
+
+### Fixed
+- **Aurora Expressive Widget Backdrops (`WidgetPickerSheet.kt`, `PixelSearchWidget.kt`)**:
+  - Fixed a bug where switching from **Material 3 Frosted** (or **Liquid Glass**) to **Aurora Expressive** caused Home widget backdrops and the Pixel Search widget backdrop to disappear.
+  - Enabled Aurora Expressive's signature velvet aubergine / soft-orchid widget backdrop (`surfaceContainerLow`) with the live orchid-to-cyan gradient rim glow (`AuroraPalette.rimBorder`) synced to the **Aurora rim glow** slider.
+
+### Verification
+- Verified live on OnePlus 13R (`CPH2647`) and with **188/188 passing unit tests** on both `github` and `play` flavors.
+
 ## [v1.7.14] - 2026-12-30
 
 ### Added

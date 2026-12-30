@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import com.rafyvitto.MotoFoldcher.fold.LauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalGlassAvailable
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalHomeBackdropHazeState
+import com.rafyvitto.MotoFoldcher.ui.theme.AuroraPalette
+import com.rafyvitto.MotoFoldcher.ui.theme.LocalAuroraGlow
 import com.rafyvitto.MotoFoldcher.ui.theme.LocalThemeSpec
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsExtractor
 import com.rafyvitto.MotoFoldcher.ui.theme.WidgetBoundsMath
@@ -141,12 +143,14 @@ fun PixelSearchWidgetHost(
 ) {
     val spec = LocalThemeSpec.current
     val glassAvailable = LocalGlassAvailable.current
+    val auroraGlow = LocalAuroraGlow.current
     val liveBackdrop = LocalHomeBackdropHazeState.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val showLiquid = spec.glass && glassAvailable
     val showFrosted = spec.frosted && glassAvailable
+    val showAurora = spec.aurora
     val showOpaqueFallback = spec.isTranslucent && !glassAvailable
-    val showAnyBackdrop = showLiquid || showFrosted || showOpaqueFallback || settings.widgetShowBackground
+    val showAnyBackdrop = showLiquid || showFrosted || showAurora || showOpaqueFallback || settings.widgetShowBackground
     val frostAlpha = settings.glassOpacity
 
     var hostView by remember(widgetId) { mutableStateOf<AppWidgetHostView?>(null) }
@@ -192,12 +196,16 @@ fun PixelSearchWidgetHost(
                 showLiquid -> (if (isDark) Color(0xFF141C2B) else Color.White)
                     .copy(alpha = (frostAlpha * 0.62f).coerceIn(0.14f, 0.44f))
                 showFrosted -> Color.Transparent
+                showAurora -> MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                    alpha = if (isDark) 0.86f else 0.90f,
+                )
                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
             }
             Surface(
                 shape = cardShape,
                 color = if (liveLiquid) baseColor.copy(alpha = (baseColor.alpha * 0.45f).coerceIn(0.06f, 0.22f)) else baseColor,
-                shadowElevation = if (settings.widgetShowBackground && spec.shadows) 4.dp else 0.dp,
+                border = if (showAurora) AuroraPalette.rimBorder(glow = auroraGlow, dark = isDark, width = 1.25.dp) else null,
+                shadowElevation = if ((settings.widgetShowBackground || showAurora) && spec.shadows) 4.dp else 0.dp,
                 modifier = Modifier
                     .offset(x = frame.leftDp.dp, y = frame.topDp.dp)
                     .size(width = frame.widthDp.dp, height = frame.heightDp.dp)
