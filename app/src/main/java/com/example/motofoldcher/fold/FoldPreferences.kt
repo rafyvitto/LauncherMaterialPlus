@@ -825,6 +825,7 @@ object PrefKeys {
     val FLEX_STANDBY_MODE = stringPreferencesKey("flex_standby_mode")
     val FLEX_STANDBY_SCENE = stringPreferencesKey("flex_standby_scene")
     val FLEX_STANDBY_CLOCK_STYLE = stringPreferencesKey("flex_standby_clock_style")
+    val PHONE_STANDBY_AUTO_CHARGING_LANDSCAPE = booleanPreferencesKey("phone_standby_auto_charging_landscape")
     val FOLD_AFTER_FOLD = stringPreferencesKey("fold_after_fold")
     val FOLD_TRACK_HINGE = booleanPreferencesKey("fold_track_hinge")
     val FOLD_INDEPENDENT_INITIALIZED = booleanPreferencesKey("fold_independent_initialized")
@@ -1154,6 +1155,7 @@ data class LauncherSettings(
     val flexStandByMode: FlexStandByMode = FlexStandByMode.SIMPLE,
     val flexStandByScene: FlexStandByScene = FlexStandByScene.AURORA,
     val flexStandByClockStyle: FlexStandByClockStyle = FlexStandByClockStyle.SCULPTURAL,
+    val phoneStandByAutoChargingLandscape: Boolean = true,
     val afterFold: FoldAfterFold = FoldAfterFold.LAST_PANEL,
     val trackHingeAngle: Boolean = true,
     val independentInitialized: Boolean = false,
@@ -1646,6 +1648,7 @@ private fun parseLauncherSettings(
         flexStandByMode = FlexStandByMode.fromKey(prefs[PrefKeys.FLEX_STANDBY_MODE]),
         flexStandByScene = FlexStandByScene.fromKey(prefs[PrefKeys.FLEX_STANDBY_SCENE]),
         flexStandByClockStyle = FlexStandByClockStyle.fromKey(prefs[PrefKeys.FLEX_STANDBY_CLOCK_STYLE]),
+        phoneStandByAutoChargingLandscape = prefs[PrefKeys.PHONE_STANDBY_AUTO_CHARGING_LANDSCAPE] ?: true,
             afterFold = FoldAfterFold.fromKey(prefs[PrefKeys.FOLD_AFTER_FOLD]),
             trackHingeAngle = prefs[PrefKeys.FOLD_TRACK_HINGE] ?: true,
             independentInitialized = prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] ?: false,
@@ -1805,6 +1808,7 @@ suspend fun Context.updateLauncherSettings(
         prefs[PrefKeys.FLEX_STANDBY_MODE] = updated.flexStandByMode.key
         prefs[PrefKeys.FLEX_STANDBY_SCENE] = updated.flexStandByScene.key
         prefs[PrefKeys.FLEX_STANDBY_CLOCK_STYLE] = updated.flexStandByClockStyle.key
+        prefs[PrefKeys.PHONE_STANDBY_AUTO_CHARGING_LANDSCAPE] = updated.phoneStandByAutoChargingLandscape
         prefs[PrefKeys.FOLD_AFTER_FOLD] = updated.afterFold.key
         prefs[PrefKeys.FOLD_TRACK_HINGE] = updated.trackHingeAngle
         prefs[PrefKeys.FOLD_INDEPENDENT_INITIALIZED] = updated.independentInitialized

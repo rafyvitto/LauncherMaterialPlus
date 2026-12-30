@@ -89,6 +89,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.BlurLinear
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Bolt
@@ -261,6 +262,14 @@ enum class SettingsDestination(
         titleRes = R.string.settings_cat_foldable_title,
         subtitleRes = R.string.settings_cat_foldable_sub,
     ),
+    STANDBY(
+        title = "StandBy Desk Mode",
+        subtitle = "Panoramic landscape clock, Foldate scenes, media deck & lock-screen saver",
+        icon = Icons.Default.Bedtime,
+        keywords = "standby desk clock tabletop flex panoramic phone charging landscape screen saver daydream oled sleep mode night nightstand weather calendar media foldate aurora silk lava waves stars rain snow fireflies ripples flip ring dial",
+        titleRes = R.string.settings_cat_standby_title,
+        subtitleRes = R.string.settings_cat_standby_sub,
+    ),
     DOCK(
         title = "Dock",
         subtitle = "Dock visibility, background style & color, cover slots",
@@ -328,6 +337,7 @@ private fun SettingsDestination.iconGesture(): IconGesture = when (this) {
     SettingsDestination.THEME -> IconGesture.TWIST
     SettingsDestination.HOME_SCREEN -> IconGesture.HOP
     SettingsDestination.FOLDABLE -> IconGesture.FOLD
+    SettingsDestination.STANDBY -> IconGesture.NOD
     SettingsDestination.DOCK -> IconGesture.RISE
     SettingsDestination.TASKBAR -> IconGesture.SLIDE
     SettingsDestination.APP_DRAWER -> IconGesture.GROW
@@ -761,6 +771,12 @@ private fun SettingsDashboardList(
                 "Standard"
             }
         SettingsDestination.FOLDABLE -> settings.transitionStyle.label
+        SettingsDestination.STANDBY -> when {
+            !settings.flexStandByEnabled -> "Off"
+            settings.flexStandByMode == com.rafyvitto.MotoFoldcher.fold.FlexStandByMode.ANIMATED ->
+                settings.flexStandByScene.label
+            else -> "Simple"
+        }
         SettingsDestination.DOCK ->
             if (settings.showDock) "${settings.coverDockSlots} slots"
             else stringResource(R.string.settings_summary_hidden)
@@ -784,6 +800,7 @@ private fun SettingsDashboardList(
         SettingsDestination.HOME_SCREEN -> cs.secondary
         SettingsDestination.APP_DRAWER -> cs.tertiary
         SettingsDestination.FOLDABLE -> cs.tertiary
+        SettingsDestination.STANDBY -> cs.tertiary
         SettingsDestination.DOCK -> cs.primary
         SettingsDestination.TASKBAR -> cs.secondary
         SettingsDestination.GESTURES -> cs.primary
@@ -894,6 +911,7 @@ private fun SettingsDashboardList(
             )
             val controlsGroup = buildList {
                 if (isFoldableDevice) add(SettingsDestination.FOLDABLE)
+                add(SettingsDestination.STANDBY)
                 add(SettingsDestination.DOCK)
                 add(SettingsDestination.TASKBAR)
                 add(SettingsDestination.GESTURES)
@@ -985,6 +1003,66 @@ private fun SettingsDetailPaneContent(
                     allApps = allApps,
                     onUpdate = onUpdate,
                 )
+            }
+        }
+
+        SettingsDestination.STANDBY -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bedtime,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = if (isFoldableDevice) {
+                                    "Tabletop & Panoramic StandBy"
+                                } else {
+                                    "Panoramic StandBy Desk Mode"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = if (isFoldableDevice) {
+                                "Half-open your foldable on a desk for split Tabletop mode, or dock sideways while charging for full-bleed Panoramic StandBy."
+                            } else {
+                                "Set your phone sideways on a charger for an OLED landscape clock, live weather, upcoming calendar events, and Now Playing deck — or enable it as your Android Screen Saver on the lock screen."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                StandByDeskSettingsSection(
+                    settings = settings,
+                    isFoldableDevice = isFoldableDevice,
+                    onUpdate = onUpdate,
+                )
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
 

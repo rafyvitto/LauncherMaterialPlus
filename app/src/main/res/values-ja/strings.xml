@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">アニメーション、フォルダ、影、ポップアップ、検索バー、ウィジェット</string>
     <string name="settings_cat_foldable_title">折りたたみ画面</string>
     <string name="settings_cat_foldable_sub">大画面レイアウト、ドック、ドロワー、展開アニメーション</string>
+    <string name="settings_cat_standby_title">StandBy デスクモード</string>
+    <string name="settings_cat_standby_sub">横画面パノラマ時計、Foldateシーン、メディア操作、スクリーンセーバー</string>
     <string name="settings_cat_dock_title">ドック</string>
     <string name="settings_cat_dock_sub">ドックの表示、背景スタイル・色、カバー画面のスロット</string>
     <string name="settings_cat_dock_sub_phone">ドックの表示、背景スタイル・色、スロット数</string>

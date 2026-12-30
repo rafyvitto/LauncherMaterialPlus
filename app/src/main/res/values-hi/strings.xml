@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">एनीमेशन, फ़ोल्डर, शैडो, पॉपअप मेनू, सर्च बार और विजेट</string>
     <string name="settings_cat_foldable_title">फ़ोल्डेबल स्क्रीन</string>
     <string name="settings_cat_foldable_sub">बड़ी स्क्रीन लेआउट, डॉक, ड्रॉअर और ट्रांज़िशन</string>
+    <string name="settings_cat_standby_title">StandBy डेस्क मोड</string>
+    <string name="settings_cat_standby_sub">पैनोरमिक लैंडस्केप घड़ी, Foldate दृश्य, मीडिया डेक और स्क्रीन सेवर</string>
     <string name="settings_cat_dock_title">डॉक</string>
     <string name="settings_cat_dock_sub">डॉक दृश्यता, बैकग्राउंड स्टाइल और रंग, कवर स्लॉट</string>
     <string name="settings_cat_dock_sub_phone">डॉक दृश्यता, बैकग्राउंड स्टाइल और रंग, स्लॉट</string>

@@ -197,6 +197,8 @@
     <string name="settings_cat_home_sub">Animations, folders, depth shadow, popup menu, search bar &amp; widgets</string>
     <string name="settings_cat_foldable_title">Foldable screen</string>
     <string name="settings_cat_foldable_sub">Large screen layout, dock, drawer, transitions</string>
+    <string name="settings_cat_standby_title">StandBy Desk Mode</string>
+    <string name="settings_cat_standby_sub">Panoramic landscape clock, Foldate scenes, media deck &amp; lock-screen saver</string>
     <string name="settings_cat_dock_title">Dock</string>
     <string name="settings_cat_dock_sub">Dock visibility, background style &amp; color, cover slots</string>
     <string name="settings_cat_dock_sub_phone">Dock visibility, background style &amp; color, slots</string>

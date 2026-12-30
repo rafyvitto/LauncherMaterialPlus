@@ -147,5 +147,28 @@
             </intent-filter>
         </service>
 
+        <!-- Android System Screen Saver (DreamService) for Lock-Screen Panoramic StandBy Mode. -->
+        <service
+            android:name=".standby.StandByDreamService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/settings_cat_standby_title"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/standby_dream" />
+        </service>
+
+        <activity
+            android:name=".standby.StandByDreamSettingsActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
     </application>
 </manifest>

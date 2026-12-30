@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">Animations, dossiers, ombre, menu contextuel, recherche et widgets</string>
     <string name="settings_cat_foldable_title">Écran pliable</string>
     <string name="settings_cat_foldable_sub">Disposition grand écran, dock, tiroir et transitions</string>
+    <string name="settings_cat_standby_title">Mode StandBy bureau</string>
+    <string name="settings_cat_standby_sub">Horloge panoramique paysage, scènes Foldate, lecteur média et écran de veille</string>
     <string name="settings_cat_dock_title">Dock</string>
     <string name="settings_cat_dock_sub">Visibilité du dock, style et couleur du fond, emplacements externes</string>
     <string name="settings_cat_dock_sub_phone">Visibilité du dock, style et couleur du fond, emplacements</string>

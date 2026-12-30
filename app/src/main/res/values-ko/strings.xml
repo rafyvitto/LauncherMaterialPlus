@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">애니메이션, 폴더, 그림자, 팝업 메뉴, 검색창 및 위젯</string>
     <string name="settings_cat_foldable_title">폴더블 화면</string>
     <string name="settings_cat_foldable_sub">대화면 레이아웃, 독, 앱 서랍 및 전환 효과</string>
+    <string name="settings_cat_standby_title">StandBy 데스크 모드</string>
+    <string name="settings_cat_standby_sub">가로 파노라마 시계, Foldate 배경, 미디어 컨트롤 및 화면 보호기</string>
     <string name="settings_cat_dock_title">독</string>
     <string name="settings_cat_dock_sub">독 표시 여부, 배경 스타일 및 색상, 커버 슬롯</string>
     <string name="settings_cat_dock_sub_phone">독 표시 여부, 배경 스타일 및 색상, 슬롯</string>

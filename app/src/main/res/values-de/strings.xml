@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">Animationen, Ordner, Schatten, Popup-Menü, Suchleiste &amp; Widgets</string>
     <string name="settings_cat_foldable_title">Faltbares Display</string>
     <string name="settings_cat_foldable_sub">Großbild-Layout, Dock, App-Drawer und Übergänge</string>
+    <string name="settings_cat_standby_title">StandBy-Tischmodus</string>
+    <string name="settings_cat_standby_sub">Querformat-Uhr, Foldate-Szenen, Media-Deck &amp; Bildschirmschoner</string>
     <string name="settings_cat_dock_title">Dock</string>
     <string name="settings_cat_dock_sub">Dock-Sichtbarkeit, Hintergrundstil &amp; Farbe, Außendisplay-Plätze</string>
     <string name="settings_cat_dock_sub_phone">Dock-Sichtbarkeit, Hintergrundstil &amp; Farbe, Plätze</string>

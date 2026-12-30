@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">动画、文件夹、景深阴影、弹出菜单、搜索栏与微件</string>
     <string name="settings_cat_foldable_title">折叠屏</string>
     <string name="settings_cat_foldable_sub">大屏布局、Dock、抽屉与展开过渡动画</string>
+    <string name="settings_cat_standby_title">StandBy 桌面模式</string>
+    <string name="settings_cat_standby_sub">横屏全景时钟、Foldate 动态场景、媒体播放与锁屏屏保</string>
     <string name="settings_cat_dock_title">Dock 栏</string>
     <string name="settings_cat_dock_sub">Dock 可见性、背景样式与颜色、外屏槽位</string>
     <string name="settings_cat_dock_sub_phone">Dock 可见性、背景样式与颜色、槽位</string>

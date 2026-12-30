@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/rafyvitto/LauncherMaterialPlus/releases/latest"><img src="https://img.shields.io/github/v/release/rafyvitto/LauncherMaterialPlus?label=release&color=007ec6" alt="Latest release" /></a>
-  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-170%20passing-brightgreen" alt="Unit tests: 170 passing" /></a>
+  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-189%20passing-brightgreen" alt="Unit tests: 189 passing" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rafyvitto/LauncherMaterialPlus?color=007ec6" alt="License: GPL-3.0" /></a>
   <a href="https://github.com/rafyvitto/LauncherMaterialPlus/stargazers"><img src="https://img.shields.io/github/stars/rafyvitto/LauncherMaterialPlus?style=social" alt="GitHub stars" /></a>
 </p>
@@ -23,7 +23,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.7.13`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.13.apk`](releases/LauncherMaterialPlus-v1.7.13.apk).
+- **Latest Release (`v1.7.16`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page.
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
@@ -60,7 +60,12 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Screenshots
 
-### New in v1.7.14 — Smart Widget Stacks &amp; Flex Tabletop StandBy
+### New in v1.7.14–v1.7.16 — Panoramic Phone StandBy, Smart Widget Stacks &amp; Flex Tabletop StandBy
+
+<p align="center">
+  <img src="docs/renders/04-panoramic-phone-standby.png" width="840" alt="Panoramic StandBy Mode for Standard Phones" /><br />
+  <sub><b>Panoramic StandBy Mode for Standard Phones (v1.7.16)</b> — Hinge-free 20:9 landscape OLED clock, Weather strip, Up Next Calendar, live background Media Deck, 9 Foldate scenes &amp; Android Lock-Screen Screen Saver (`DreamService`)</sub>
+</p>
 
 <p align="center">
   <img src="docs/renders/01-smart-widget-stacks.png" width="840" alt="Smart Widget Stacks &amp; Live 3D Flip" /><br />

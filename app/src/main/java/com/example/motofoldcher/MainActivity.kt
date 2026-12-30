@@ -128,6 +128,7 @@ import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldTransitionState
 import com.rafyvitto.MotoFoldcher.fold.rememberHingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.rememberPhoneStandByAutoTrigger
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
 import com.rafyvitto.MotoFoldcher.ui.fold.DeleteDropTargetBar
 import com.rafyvitto.MotoFoldcher.ui.fold.DraggingItemOverlay
@@ -472,10 +473,23 @@ fun ExpressiveFoldableHome(
     var replayTrigger by remember { mutableIntStateOf(0) }
     var isFlexStandByPreview by remember { mutableStateOf(false) }
     var dismissedFlexStandByForPosture by remember { mutableStateOf(false) }
+    var dismissedPhoneStandByForSession by remember { mutableStateOf(false) }
+    val phoneStandByAutoTriggered = rememberPhoneStandByAutoTrigger(
+        enabled = settings.hasCompletedOnboarding &&
+            settings.flexStandByEnabled &&
+            settings.phoneStandByAutoChargingLandscape &&
+            !screenState.isTabletopStandByPosture,
+    )
     // Reset per-posture dismissal whenever the device leaves tabletop Flex posture.
     LaunchedEffect(screenState.isTabletopStandByPosture) {
         if (!screenState.isTabletopStandByPosture) {
             dismissedFlexStandByForPosture = false
+        }
+    }
+    // Reset per-session dismissal when the phone is unplugged or lifted upright.
+    LaunchedEffect(phoneStandByAutoTriggered) {
+        if (!phoneStandByAutoTriggered) {
+            dismissedPhoneStandByForSession = false
         }
     }
     LaunchedEffect(flexPreviewSignal) {
@@ -806,6 +820,8 @@ fun ExpressiveFoldableHome(
             isFlexStandByPreview -> isFlexStandByPreview = false
             settings.flexStandByEnabled && screenState.isTabletopStandByPosture && !dismissedFlexStandByForPosture ->
                 dismissedFlexStandByForPosture = true
+            phoneStandByAutoTriggered && !dismissedPhoneStandByForSession ->
+                dismissedPhoneStandByForSession = true
             managingStackWidgetId != null -> managingStackWidgetId = null
             editingAppIcon != null -> editingAppIcon = null
             editingFolderId != null -> editingFolderId = null
@@ -3078,11 +3094,13 @@ fun ExpressiveFoldableHome(
             }
         }
 
-        // Foldable Flex / Tabletop StandBy Desk Mode (automatic on HALF_OPENED horizontal hinge or Settings preview)
+        // Foldable Flex / Tabletop StandBy OR Panoramic Phone StandBy Desk Mode
         val showFlexStandBy = settings.hasCompletedOnboarding && (
             isFlexStandByPreview ||
-                (settings.flexStandByEnabled && screenState.isTabletopStandByPosture && !dismissedFlexStandByForPosture)
+                (settings.flexStandByEnabled && screenState.isTabletopStandByPosture && !dismissedFlexStandByForPosture) ||
+                (phoneStandByAutoTriggered && !dismissedPhoneStandByForSession)
             )
+        val usePanoramicPhoneStandBy = !screenState.isTabletopStandByPosture
         AnimatedVisibility(
             visible = showFlexStandBy,
             enter = fadeIn(),
@@ -3103,6 +3121,7 @@ fun ExpressiveFoldableHome(
                 standByMode = settings.flexStandByMode,
                 standByScene = settings.flexStandByScene,
                 clockStyle = settings.flexStandByClockStyle,
+                isPanoramicPhoneMode = usePanoramicPhoneStandBy,
                 onChangeMode = { mode ->
                     scope.launch {
                         context.updateLauncherSettings(
@@ -3128,10 +3147,10 @@ fun ExpressiveFoldableHome(
                     }
                 },
                 onDismiss = {
-                    if (isFlexStandByPreview) {
-                        isFlexStandByPreview = false
-                    } else {
-                        dismissedFlexStandByForPosture = true
+                    when {
+                        isFlexStandByPreview -> isFlexStandByPreview = false
+                        screenState.isTabletopStandByPosture -> dismissedFlexStandByForPosture = true
+                        else -> dismissedPhoneStandByForSession = true
                     }
                 },
             )

@@ -2,6 +2,21 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.16] - 2026-12-30
+
+### Added
+- **Panoramic StandBy Mode for Standard Phones (`FlexStandByOverlay.kt`, `PhoneStandByMonitor.kt`, `MainActivity.kt`)**:
+  - Full-bleed **20:9 side-by-side landscape StandBy layout** for non-foldable phones and folded cover screens — zero hinge crease, oversized Sculptural or Foldate clocks, live compact Weather strip, Up Next Calendar card, live background **Now Playing** media deck, and **Sleep (1% OLED Dim / Wake) • Alarms • Exit** controls.
+  - Supports both **Simple setup** and all **9 Foldate animated OLED backgrounds** + **8 clock styles** with the live in-StandBy style drawer.
+  - **Auto-launch when charging sideways**: Uses Android's public `OrientationEventListener` + sticky `ACTION_BATTERY_CHANGED` to trigger Panoramic StandBy automatically when plugged in horizontally (works even with **Auto-Rotate OFF**), ignores phones lying flat on pads, and exits cleanly when lifted upright or unplugged.
+- **Android Lock-Screen Screen Saver (`StandByDreamService.kt`, `standby_dream.xml`, `AndroidManifest.xml`)**:
+  - Registers **StandBy Desk Mode** as an official Android Screen Saver (`DreamService` / `BIND_DREAM_SERVICE`) so Panoramic StandBy can display **over the lock screen** while charging or docked (*Settings → Display → Screen saver*).
+- **Dedicated "StandBy Desk Mode" Settings Page (`LawnchairSettingsScreen.kt`, `FoldableSettingsSheet.kt`)**:
+  - Top-level **StandBy Desk Mode** entry under **Controls** (visible on all standard phones as well as foldables, localized in all 10 supported languages) with quick toggles, 9 live Foldate scene thumbnails, 8 clock chips, one-tap **Launch Panoramic StandBy**, and a shortcut to Android's **Lock-screen Screen Saver** settings.
+
+### Verification
+- Verified with **189/189 passing unit tests** on both `github` and `play` flavors (including `PhoneStandByOrientationMath` coverage) and zero new Play Store permissions.
+
 ## [v1.7.15] - 2026-12-30
 
 ### Fixed

@@ -203,6 +203,7 @@ object LauncherBackupManager {
         put("flexStandByMode", settings.flexStandByMode.key)
         put("flexStandByScene", settings.flexStandByScene.key)
         put("flexStandByClockStyle", settings.flexStandByClockStyle.key)
+        put("phoneStandByAutoChargingLandscape", settings.phoneStandByAutoChargingLandscape)
         put("afterFold", settings.afterFold.key)
         put("trackHingeAngle", settings.trackHingeAngle)
         put("launcherStyle", settings.launcherStyle.key)
@@ -313,6 +314,10 @@ object LauncherBackupManager {
         flexStandByMode = FlexStandByMode.fromKey(json.optString("flexStandByMode", base.flexStandByMode.key)),
         flexStandByScene = FlexStandByScene.fromKey(json.optString("flexStandByScene", base.flexStandByScene.key)),
         flexStandByClockStyle = FlexStandByClockStyle.fromKey(json.optString("flexStandByClockStyle", base.flexStandByClockStyle.key)),
+        phoneStandByAutoChargingLandscape = json.optBoolean(
+            "phoneStandByAutoChargingLandscape",
+            base.phoneStandByAutoChargingLandscape,
+        ),
         afterFold = FoldAfterFold.fromKey(json.optString("afterFold", base.afterFold.key)),
         trackHingeAngle = json.optBoolean("trackHingeAngle", base.trackHingeAngle),
         launcherStyle = LauncherStyle.fromKey(json.optString("launcherStyle", base.launcherStyle.key)),

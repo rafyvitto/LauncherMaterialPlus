@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">Animações, pastas, sombra, menu pop-up, barra de busca e widgets</string>
     <string name="settings_cat_foldable_title">Tela dobrável</string>
     <string name="settings_cat_foldable_sub">Layout de tela grande, dock, gaveta e transições</string>
+    <string name="settings_cat_standby_title">Modo StandBy de mesa</string>
+    <string name="settings_cat_standby_sub">Relógio panorâmico na horizontal, cenas Foldate, player e protetor de tela</string>
     <string name="settings_cat_dock_title">Dock</string>
     <string name="settings_cat_dock_sub">Visibilidade do dock, estilo e cor do fundo, espaços na capa</string>
     <string name="settings_cat_dock_sub_phone">Visibilidade do dock, estilo e cor do fundo, espaços</string>

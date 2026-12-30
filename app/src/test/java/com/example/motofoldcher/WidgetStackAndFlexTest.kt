@@ -449,4 +449,83 @@ class WidgetStackAndFlexTest {
             com.rafyvitto.MotoFoldcher.fold.FlexStandByClockStyle.fromKey("flip"),
         )
     }
+
+    @Test
+    fun phoneStandByOrientationMath_detectsSidewaysLandscapeAndTriggerConditions() {
+        val math = com.rafyvitto.MotoFoldcher.fold.PhoneStandByOrientationMath
+        // Both landscape-right (~90°) and landscape-left (~270°) qualify
+        assertTrue(math.isSidewaysLandscape(90))
+        assertTrue(math.isSidewaysLandscape(70))
+        assertTrue(math.isSidewaysLandscape(110))
+        assertTrue(math.isSidewaysLandscape(270))
+        assertTrue(math.isSidewaysLandscape(250))
+        assertTrue(math.isSidewaysLandscape(290))
+
+        // Upright, upside-down, diagonal, and flat (-1 / ORIENTATION_UNKNOWN) do not qualify
+        assertFalse(math.isSidewaysLandscape(0))
+        assertFalse(math.isSidewaysLandscape(30))
+        assertFalse(math.isSidewaysLandscape(180))
+        assertFalse(math.isSidewaysLandscape(355))
+        assertFalse(math.isSidewaysLandscape(-1))
+
+        // Upright portrait dismissal window
+        assertTrue(math.isUprightPortrait(0))
+        assertTrue(math.isUprightPortrait(25))
+        assertTrue(math.isUprightPortrait(340))
+        assertFalse(math.isUprightPortrait(90))
+        assertFalse(math.isUprightPortrait(270))
+        assertFalse(math.isUprightPortrait(-1))
+
+        // Auto-trigger decision gating
+        assertTrue(
+            math.shouldAutoTriggerPhoneStandBy(
+                standByEnabled = true,
+                autoChargingLandscape = true,
+                isCharging = true,
+                isSidewaysSteady = true,
+                isTabletopPosture = false,
+                dismissedForSession = false,
+            ),
+        )
+        assertFalse(
+            math.shouldAutoTriggerPhoneStandBy(
+                standByEnabled = true,
+                autoChargingLandscape = true,
+                isCharging = false,
+                isSidewaysSteady = true,
+                isTabletopPosture = false,
+                dismissedForSession = false,
+            ),
+        )
+        assertFalse(
+            math.shouldAutoTriggerPhoneStandBy(
+                standByEnabled = true,
+                autoChargingLandscape = true,
+                isCharging = true,
+                isSidewaysSteady = true,
+                isTabletopPosture = true,
+                dismissedForSession = false,
+            ),
+        )
+        assertFalse(
+            math.shouldAutoTriggerPhoneStandBy(
+                standByEnabled = true,
+                autoChargingLandscape = true,
+                isCharging = true,
+                isSidewaysSteady = true,
+                isTabletopPosture = false,
+                dismissedForSession = true,
+            ),
+        )
+        assertFalse(
+            math.shouldAutoTriggerPhoneStandBy(
+                standByEnabled = true,
+                autoChargingLandscape = false,
+                isCharging = true,
+                isSidewaysSteady = true,
+                isTabletopPosture = false,
+                dismissedForSession = false,
+            ),
+        )
+    }
 }

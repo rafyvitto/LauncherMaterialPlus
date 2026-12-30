@@ -196,6 +196,8 @@
     <string name="settings_cat_home_sub">Animazioni, cartelle, ombre, menu popup, barra di ricerca e widget</string>
     <string name="settings_cat_foldable_title">Schermo pieghevole</string>
     <string name="settings_cat_foldable_sub">Layout grande schermo, dock, drawer e transizioni</string>
+    <string name="settings_cat_standby_title">Modalità StandBy scrivania</string>
+    <string name="settings_cat_standby_sub">Orologio panoramico orizzontale, scene Foldate, player multimediale e salvaschermo</string>
     <string name="settings_cat_dock_title">Dock</string>
     <string name="settings_cat_dock_sub">Visibilità dock, stile e colore sfondo, slot esterni</string>
     <string name="settings_cat_dock_sub_phone">Visibilità dock, stile e colore sfondo, slot</string>

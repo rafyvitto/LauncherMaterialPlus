@@ -8,11 +8,14 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.os.BatteryManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.text.format.DateFormat
+import android.view.Window
 import android.view.WindowManager
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -47,6 +50,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -195,9 +199,12 @@ fun FlexStandByOverlay(
     onChangeClockStyle: (FlexStandByClockStyle) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    isPanoramicPhoneMode: Boolean = false,
+    windowOverride: Window? = null,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val targetWindow = windowOverride ?: activity?.window
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val cs = MaterialTheme.colorScheme
@@ -206,22 +213,35 @@ fun FlexStandByOverlay(
 
     var showStyleDrawer by remember { mutableStateOf(false) }
 
-    // True immersive full-screen while Tabletop StandBy is visible (hides status + nav bars,
+    // Lock standard phones into sensor-landscape while Panoramic StandBy is open (works even with
+    // Auto-Rotate OFF) and cleanly restore the previous requestedOrientation on exit.
+    DisposableEffect(activity, isPanoramicPhoneMode) {
+        if (activity != null && isPanoramicPhoneMode) {
+            val previousOrientation = activity.requestedOrientation
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose {
+                activity.requestedOrientation = previousOrientation
+            }
+        } else {
+            onDispose {}
+        }
+    }
+
+    // True immersive full-screen while StandBy is visible (hides status + nav bars,
     // keeps screen awake as a desk/nightstand display, and cleanly restores both on exit).
-    DisposableEffect(activity) {
-        val window = activity?.window
-        if (window != null) {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
+    DisposableEffect(targetWindow) {
+        if (targetWindow != null) {
+            val controller = WindowCompat.getInsetsController(targetWindow, targetWindow.decorView)
             controller.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller.hide(WindowInsetsCompat.Type.systemBars())
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            targetWindow.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         onDispose {
-            if (window != null) {
-                val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (targetWindow != null) {
+                val controller = WindowCompat.getInsetsController(targetWindow, targetWindow.decorView)
                 controller.show(WindowInsetsCompat.Type.systemBars())
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                targetWindow.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
     }
@@ -230,22 +250,21 @@ fun FlexStandByOverlay(
     // to BRIGHTNESS_OVERRIDE_NONE (-1f) on Wake or dispose so Android immediately hands brightness
     // control back to the user's system brightness slider.
     var isSleepMode by remember { mutableStateOf(false) }
-    DisposableEffect(activity, isSleepMode) {
-        val window = activity?.window
-        if (window != null) {
-            val lp = WindowManager.LayoutParams().apply { copyFrom(window.attributes) }
+    DisposableEffect(targetWindow, isSleepMode) {
+        if (targetWindow != null) {
+            val lp = WindowManager.LayoutParams().apply { copyFrom(targetWindow.attributes) }
             lp.screenBrightness = if (isSleepMode) {
                 0.01f
             } else {
                 WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             }
-            window.attributes = lp
+            targetWindow.attributes = lp
         }
         onDispose {
-            if (window != null && isSleepMode) {
-                val lp = WindowManager.LayoutParams().apply { copyFrom(window.attributes) }
+            if (targetWindow != null && isSleepMode) {
+                val lp = WindowManager.LayoutParams().apply { copyFrom(targetWindow.attributes) }
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                window.attributes = lp
+                targetWindow.attributes = lp
             }
         }
     }
@@ -308,15 +327,31 @@ fun FlexStandByOverlay(
         weatherLoading = false
     }
 
-    // Live Upcoming Calendar Events (optional READ_CALENDAR runtime permission)
+    // Live Upcoming Calendar Events (optional READ_CALENDAR runtime permission).
+    // Guarded against null ActivityResultRegistryOwner so Android DreamService works cleanly.
     var hasCalendarPerm by remember(context) {
         mutableStateOf(FlexCalendarRepository.hasCalendarPermission(context))
     }
     var upcomingEvents by remember { mutableStateOf<List<FlexCalendarEvent>>(emptyList()) }
-    val calendarPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        hasCalendarPerm = granted || FlexCalendarRepository.hasCalendarPermission(context)
+    val hasActivityResultHost = LocalActivityResultRegistryOwner.current != null
+    val requestCalendarPermission: () -> Unit = if (hasActivityResultHost) {
+        val launcher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            hasCalendarPerm = granted || FlexCalendarRepository.hasCalendarPermission(context)
+        }
+        ({ launcher.launch(Manifest.permission.READ_CALENDAR) })
+    } else {
+        ({
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", context.packageName, null),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        })
     }
     LaunchedEffect(hasCalendarPerm, nowMs / 60_000L) {
         upcomingEvents = if (hasCalendarPerm) {
@@ -418,6 +453,484 @@ fun FlexStandByOverlay(
             )
         }
 
+        if (isPanoramicPhoneMode) {
+            // PANORAMIC 20:9 LANDSCAPE STANDBY LAYOUT FOR STANDARD PHONES & COVER SCREENS
+            val useFoldateClock = isAnimatedMode && clockStyle != FlexStandByClockStyle.SCULPTURAL
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        when {
+                            isSleepMode -> Brush.verticalGradient(listOf(Color.Black, Color(0xFF030206)))
+                            isAnimatedMode -> Brush.horizontalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.28f),
+                                    Color.Black.copy(alpha = 0.14f),
+                                    Color.Black.copy(alpha = 0.34f),
+                                ),
+                            )
+                            else -> Brush.radialGradient(
+                                colors = listOf(
+                                    (if (spec.aurora) AuroraPalette.Orchid else cs.primary).copy(alpha = ambientGlow),
+                                    Color(0xFF0A0814),
+                                ),
+                            )
+                        },
+                    )
+                    .displayCutoutPadding()
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // LEFT PANORAMIC STAGE: Status Pills + Hero Clock + Horizontal Weather Strip
+                    Column(
+                        modifier = Modifier
+                            .weight(1.22f)
+                            .fillMaxHeight()
+                            .alpha(contentAlpha),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        // Top Row: Date + Single Battery + Live Style Switcher
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = if (isAnimatedMode) 0.38f else 0.20f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            ) {
+                                Text(
+                                    text = dateText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp,
+                                    color = if (isAnimatedMode) sceneAccent else (if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary),
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                )
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = if (isAnimatedMode) 0.38f else 0.20f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isCharging) Icons.Default.BatteryChargingFull else Icons.Default.BatteryStd,
+                                        contentDescription = null,
+                                        tint = if (isCharging) AuroraPalette.CyanSoft else Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = if (isCharging) "$batteryPct% Charging" else "$batteryPct%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.weight(1f))
+
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = if (isAnimatedMode) 0.42f else 0.22f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (showStyleDrawer) sceneAccent else Color.White).copy(alpha = 0.34f),
+                                ),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showStyleDrawer = !showStyleDrawer
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Palette,
+                                        contentDescription = "StandBy style",
+                                        tint = sceneAccent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = if (isAnimatedMode) standByScene.label else "Simple",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Hero Clock Stage
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            val heroFontSp = when {
+                                showSeconds && maxWidth < 360.dp -> 54.sp
+                                showSeconds -> 66.sp
+                                maxHeight < 150.dp -> 74.sp
+                                else -> 94.sp
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = if (useFoldateClock) Alignment.CenterHorizontally else Alignment.Start,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                if (useFoldateClock) {
+                                    FoldateStandByClock(
+                                        style = clockStyle,
+                                        epochMs = nowMs,
+                                        is24Hour = is24Hour,
+                                        showSeconds = showSeconds,
+                                        inkColor = if (isSleepMode) Color(0xFFD9B29A) else Color.White,
+                                        accentColor = sceneAccent,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                    )
+                                } else {
+                                    Text(
+                                        text = clockText,
+                                        style = TextStyle(
+                                            brush = accentBrush,
+                                            fontSize = heroFontSp,
+                                            fontWeight = FontWeight.Black,
+                                            letterSpacing = (-3).sp,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = nextAlarmLabel?.let { "Next alarm • $it" }
+                                        ?: if (isSleepMode) "Sleep Mode • Nightstand"
+                                        else if (isAnimatedMode) "${standByScene.label} • ${clockStyle.label}"
+                                        else "Panoramic StandBy Desk",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.74f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        // Compact Horizontal Weather Strip
+                        PanoramicWeatherStrip(
+                            weather = weather,
+                            isLoading = weatherLoading,
+                            useFahrenheit = useFahrenheit,
+                            cardBg = cardBg,
+                            accent = sceneAccent,
+                            onToggleUnitOrRefresh = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (weather == null) {
+                                    scope.launch {
+                                        weatherLoading = true
+                                        weather = FlexWeatherRepository.loadWeather(forceRefresh = true)
+                                        weatherLoading = false
+                                    }
+                                } else {
+                                    useFahrenheit = !useFahrenheit
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    // RIGHT PANORAMIC STAGE: Up Next Calendar + Live Media Deck + Desk Controls
+                    Column(
+                        modifier = Modifier
+                            .weight(0.96f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FlexEventViewerCard(
+                            events = upcomingEvents,
+                            hasPermission = hasCalendarPerm,
+                            nextAlarmLabel = nextAlarmLabel,
+                            is24Hour = is24Hour,
+                            nowMs = nowMs,
+                            cardBg = cardBg,
+                            accent = if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary,
+                            onRequestPermission = requestCalendarPermission,
+                            onOpenCalendar = { eventTimeMs -> openCalendarAt(context, eventTimeMs) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(0.96f)
+                                .alpha(contentAlpha),
+                        )
+
+                        // Live Background Media Deck (compact panoramic card)
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = cardBg.copy(alpha = if (isAnimatedMode) 0.80f else 0.92f),
+                            border = BorderStroke(
+                                1.dp,
+                                (if (isAnimatedMode) sceneAccent else if (spec.aurora) AuroraPalette.Cyan else cs.primary)
+                                    .copy(alpha = 0.28f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1.08f)
+                                .alpha(contentAlpha),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                val panoramicArt = remember(mediaState.artwork) {
+                                    mediaState.artwork?.asImageBitmap()
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = mediaState.hasActiveSession) {
+                                            mediaHandle.openActivePlayer(mediaState.packageName)
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(
+                                                if (panoramicArt != null) RoundedCornerShape(13.dp)
+                                                else M3ExpressivePolygons.Clover4Leaf,
+                                            )
+                                            .background(accentBrush),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (panoramicArt != null) {
+                                            Image(
+                                                bitmap = panoramicArt,
+                                                contentDescription = mediaState.title.ifBlank { "Album art" },
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.MusicNote,
+                                                contentDescription = null,
+                                                tint = Color(0xFF160B2B),
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = when {
+                                                mediaState.isPlaying -> "NOW PLAYING"
+                                                mediaState.hasActiveSession && mediaState.title.isNotBlank() -> "PAUSED"
+                                                else -> "DESK MEDIA DECK"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.8.sp,
+                                            color = sceneAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = when {
+                                                mediaState.title.isNotBlank() -> mediaState.title
+                                                mediaState.isPlaying -> "Playing in background"
+                                                else -> "Ready for music & podcasts"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = when {
+                                                mediaState.subtitle.isNotBlank() -> mediaState.subtitle
+                                                !mediaState.hasNotificationAccess -> "Tap Enable to sync titles"
+                                                mediaState.isPlaying -> "Audio active"
+                                                else -> "Play music or podcasts to sync"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.70f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (!mediaState.hasNotificationAccess) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = (if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary).copy(alpha = 0.22f),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                (if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary).copy(alpha = 0.55f),
+                                            ),
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    runCatching {
+                                                        context.startActivity(
+                                                            NotificationPreviewStore.accessSettingsIntent(context),
+                                                        )
+                                                    }
+                                                },
+                                        ) {
+                                            Text(
+                                                text = "Enable",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (mediaState.durationMs > 0L) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f)),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .fillMaxWidth(mediaState.progressFraction.coerceIn(0.02f, 1f))
+                                                .clip(CircleShape)
+                                                .background(accentBrush),
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            mediaHandle.skipPrevious()
+                                        },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SkipPrevious,
+                                            contentDescription = "Previous track",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(M3ExpressivePolygons.Cookie10Sided)
+                                            .background(accentBrush)
+                                            .clickable {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                mediaHandle.togglePlayPause(mediaState.isPlaying)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (mediaState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = if (mediaState.isPlaying) "Pause" else "Play",
+                                            tint = Color(0xFF160B2B),
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            mediaHandle.skipNext()
+                                        },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SkipNext,
+                                            contentDescription = "Next track",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick Desk Chips Row: Sleep Mode (dim screen) | Alarms | Exit
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FlexDeskChip(
+                                icon = if (isSleepMode) Icons.Default.WbSunny else Icons.Default.Bedtime,
+                                label = if (isSleepMode) "Wake" else "Sleep",
+                                accent = if (isSleepMode) Color(0xFFFFCF86) else sceneAccent,
+                                containerColor = if (isSleepMode) Color(0xFF1E1728) else cardBg,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    isSleepMode = !isSleepMode
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FlexDeskChip(
+                                icon = Icons.Default.Alarm,
+                                label = "Alarms",
+                                accent = if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary,
+                                containerColor = if (isSleepMode) Color(0xFF0E0C16) else cardBg,
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .alpha(contentAlpha),
+                            )
+                            FlexDeskChip(
+                                icon = Icons.Default.Home,
+                                label = "Exit",
+                                accent = Color.White,
+                                containerColor = if (isSleepMode) Color(0xFF0E0C16) else cardBg,
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .alpha(contentAlpha),
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
         Column(modifier = Modifier.fillMaxSize()) {
             // UPPER TILTED HALF: Date + Style + Single Battery header, then Weather | Clock | Events
             Box(
@@ -636,9 +1149,7 @@ fun FlexStandByOverlay(
                                     nowMs = nowMs,
                                     cardBg = cardBg,
                                     accent = if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary,
-                                    onRequestPermission = {
-                                        calendarPermLauncher.launch(Manifest.permission.READ_CALENDAR)
-                                    },
+                                    onRequestPermission = requestCalendarPermission,
                                     onOpenCalendar = { eventTimeMs ->
                                         openCalendarAt(context, eventTimeMs)
                                     },
@@ -736,9 +1247,7 @@ fun FlexStandByOverlay(
                                         nowMs = nowMs,
                                         cardBg = cardBg,
                                         accent = if (spec.aurora) AuroraPalette.OrchidSoft else cs.primary,
-                                        onRequestPermission = {
-                                            calendarPermLauncher.launch(Manifest.permission.READ_CALENDAR)
-                                        },
+                                        onRequestPermission = requestCalendarPermission,
                                         onOpenCalendar = { eventTimeMs ->
                                             openCalendarAt(context, eventTimeMs)
                                         },
@@ -1060,6 +1569,7 @@ fun FlexStandByOverlay(
                 }
             }
         }
+        }
 
         // Live In-StandBy Style Customizer Drawer (Simple setup vs Foldate Animated Scenes + Clock Faces)
         AnimatedVisibility(
@@ -1072,7 +1582,11 @@ fun FlexStandByOverlay(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = Color(0xFF161128).copy(alpha = 0.96f),
                 border = BorderStroke(1.2.dp, sceneAccent.copy(alpha = 0.42f)),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (isPanoramicPhoneMode) {
+                    Modifier.widthIn(max = 640.dp).fillMaxWidth()
+                } else {
+                    Modifier.fillMaxWidth()
+                },
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -1084,7 +1598,7 @@ fun FlexStandByOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Tabletop StandBy Style",
+                            text = if (isPanoramicPhoneMode) "Panoramic StandBy Style" else "Tabletop StandBy Style",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -1223,6 +1737,92 @@ fun FlexStandByOverlay(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanoramicWeatherStrip(
+    weather: FlexWeatherSnapshot?,
+    isLoading: Boolean,
+    useFahrenheit: Boolean,
+    cardBg: Color,
+    accent: Color,
+    onToggleUnitOrRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cardBg.copy(alpha = 0.86f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onToggleUnitOrRefresh),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = weatherGlyphIcon(weather?.glyph ?: WeatherGlyph.PARTLY_CLOUDY),
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp),
+            )
+            if (weather != null) {
+                Text(
+                    text = FlexStandByCardsMath.formatTemperature(weather.tempC, useFahrenheit),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = weather.condition,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = weather.city,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val hi = FlexStandByCardsMath.formatTemperature(weather.highC, useFahrenheit)
+                val lo = FlexStandByCardsMath.formatTemperature(weather.lowC, useFahrenheit)
+                Text(
+                    text = "H:$hi L:$lo",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                    maxLines = 1,
+                )
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isLoading) "Updating weather..." else "Weather unavailable",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = if (isLoading) "Fetching local forecast" else "Tap to retry",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                    )
                 }
             }
         }
