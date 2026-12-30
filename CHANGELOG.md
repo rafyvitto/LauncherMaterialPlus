@@ -2,6 +2,19 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.12] - 2026-12-29
+
+### Added (GitHub Flavor Only)
+- **Proactive Home & Settings Update Dialog (`GitHubUpdateDialog.kt`, `GitHubUpdateChecker.kt`, `MainActivity.kt`, `SettingsActivity.kt`)**:
+  - Automatically checks GitHub Releases at most once every 12 hours (only in the `github` flavor, after Welcome onboarding completes) and presents a Material 3 Expressive update dialog with release notes, **Update now**, **Later** (dismisses for the session), **Skip version** (persisted), and a manual browser fallback.
+- **Full In-App APK Download & Install (`app/src/github/.../InAppApkInstaller.kt`, `app/src/github/AndroidManifest.xml`, `LawnchairSettingsScreen.kt`)**:
+  - Streams release APKs into `cacheDir/updates/` with live download progress and cancellation, verifies the archive's `packageName` matches the app before installing, guides users through the one-time Android "Install unknown apps" permission with automatic resume on return, and launches Android's `PackageInstaller` session (with Android 12+ `USER_ACTION_NOT_REQUIRED` self-update support and `FileProvider` fallback).
+  - Upgraded **Settings → About → App updates** to share the exact same live in-app download/install state.
+  - Strictly isolated to the `github` flavor: the `play` flavor uses a compile-time no-op stub (`app/src/play/.../InAppApkInstaller.kt`) with zero `REQUEST_INSTALL_PACKAGES`, `PackageInstaller`, `FileProvider`, or `ACTION_MANAGE_UNKNOWN_APP_SOURCES` references.
+
+### Tests
+- Added auto-check throttling, dialog skip/dismiss normalization, APK filename sanitization, and download progress unit tests in `GitHubUpdateCheckerTest.kt` (**170 unit tests passing** on both `github` and `play` flavors).
+
 ## [v1.7.11] - 2026-12-29
 
 ### Added

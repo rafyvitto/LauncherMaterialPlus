@@ -140,4 +140,78 @@ class GitHubUpdateCheckerTest {
         assertNull(GitHubReleaseUpdateMath.parseReleaseJson("{bad json"))
         assertNull(GitHubReleaseUpdateMath.parseReleaseJson("""{"tag_name": ""}"""))
     }
+
+    @Test
+    fun autoCheckThrottle_respectsIntervalAndClockSkew() {
+        val interval = GitHubReleaseUpdateMath.AUTO_CHECK_INTERVAL_MS
+        assertTrue(GitHubReleaseUpdateMath.shouldAutoCheck(lastCheckedAtMs = 0L, nowMs = 1_000L))
+        assertFalse(GitHubReleaseUpdateMath.shouldAutoCheck(lastCheckedAtMs = 10_000L, nowMs = 10_000L + interval - 1L))
+        assertTrue(GitHubReleaseUpdateMath.shouldAutoCheck(lastCheckedAtMs = 10_000L, nowMs = 10_000L + interval))
+        assertTrue(GitHubReleaseUpdateMath.shouldAutoCheck(lastCheckedAtMs = 50_000L, nowMs = 10_000L))
+    }
+
+    @Test
+    fun updateDialogVisibility_respectsSkippedAndSessionDismissedVersions() {
+        assertTrue(
+            GitHubReleaseUpdateMath.shouldShowUpdateDialog(
+                availableTag = "v1.7.12",
+                skippedTag = null,
+                sessionDismissedTag = null,
+            ),
+        )
+        assertFalse(
+            GitHubReleaseUpdateMath.shouldShowUpdateDialog(
+                availableTag = "v1.7.12",
+                skippedTag = "1.7.12",
+                sessionDismissedTag = null,
+            ),
+        )
+        assertFalse(
+            GitHubReleaseUpdateMath.shouldShowUpdateDialog(
+                availableTag = "v1.7.12",
+                skippedTag = null,
+                sessionDismissedTag = "V1.7.12",
+            ),
+        )
+        // A newer release overrides a previously skipped older tag
+        assertTrue(
+            GitHubReleaseUpdateMath.shouldShowUpdateDialog(
+                availableTag = "v1.7.13",
+                skippedTag = "v1.7.12",
+                sessionDismissedTag = "v1.7.12",
+            ),
+        )
+        assertFalse(
+            GitHubReleaseUpdateMath.shouldShowUpdateDialog(
+                availableTag = "   ",
+                skippedTag = null,
+                sessionDismissedTag = null,
+            ),
+        )
+    }
+
+    @Test
+    fun sanitizeApkFileName_andDownloadFraction_handleEdgeCases() {
+        assertEquals(
+            "LauncherMaterialPlus-v1.7.12.apk",
+            GitHubReleaseUpdateMath.sanitizeApkFileName("LauncherMaterialPlus-v1.7.12.apk", "v1.7.12"),
+        )
+        assertEquals(
+            "evil.apk",
+            GitHubReleaseUpdateMath.sanitizeApkFileName("../../etc/evil.apk", "v1.7.12"),
+        )
+        assertEquals(
+            "LauncherMaterialPlus-v1.7.12.apk",
+            GitHubReleaseUpdateMath.sanitizeApkFileName(null, "v1.7.12"),
+        )
+        assertEquals(
+            "custom_build.apk",
+            GitHubReleaseUpdateMath.sanitizeApkFileName("custom build", "v1.7.12"),
+        )
+
+        assertNull(GitHubReleaseUpdateMath.downloadFraction(downloadedBytes = 1024L, totalBytes = -1L))
+        assertNull(GitHubReleaseUpdateMath.downloadFraction(downloadedBytes = 1024L, totalBytes = 0L))
+        assertEquals(0.5f, GitHubReleaseUpdateMath.downloadFraction(500L, 1000L)!!, 0.001f)
+        assertEquals(1.0f, GitHubReleaseUpdateMath.downloadFraction(2000L, 1000L)!!, 0.001f)
+    }
 }

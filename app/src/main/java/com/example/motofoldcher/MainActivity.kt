@@ -151,6 +151,7 @@ import com.rafyvitto.MotoFoldcher.ui.theme.rememberParallaxWallpaperImage
 import com.rafyvitto.MotoFoldcher.ui.fold.LocalOpenAppWidgets
 import com.rafyvitto.MotoFoldcher.ui.fold.OverviewPageManagerRow
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
+import com.rafyvitto.MotoFoldcher.ui.fold.GitHubUpdateDialogHost
 import com.rafyvitto.MotoFoldcher.ui.fold.WelcomeOnboardingScreen
 import com.rafyvitto.MotoFoldcher.ui.fold.WidgetPickerSheet
 import com.rafyvitto.MotoFoldcher.ui.fold.rememberWidgetAdder
@@ -2952,6 +2953,9 @@ fun ExpressiveFoldableHome(
                 },
             )
         }
+
+        // GitHub-flavor-only proactive update dialog (no-op in play flavor)
+        GitHubUpdateDialogHost(enabled = settings.hasCompletedOnboarding)
     }
     }
 }

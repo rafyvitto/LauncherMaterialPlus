@@ -194,8 +194,9 @@ import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
 import com.rafyvitto.MotoFoldcher.fold.GitHubReleaseUpdateMath
-import com.rafyvitto.MotoFoldcher.fold.GitHubUpdateChecker
+import com.rafyvitto.MotoFoldcher.fold.GitHubUpdateManager
 import com.rafyvitto.MotoFoldcher.fold.HingeAngleState
+import com.rafyvitto.MotoFoldcher.fold.InAppInstallStage
 import com.rafyvitto.MotoFoldcher.fold.ReleaseUpdateStatus
 import com.rafyvitto.MotoFoldcher.fold.HomeButtonAction
 import com.rafyvitto.MotoFoldcher.fold.HomeSwipeAnimation
@@ -3414,25 +3415,23 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
         }.getOrNull().orEmpty().ifBlank { "1.0" }
     }
 
-    var updateStatus by remember(versionName) {
-        mutableStateOf(GitHubUpdateChecker.peekCached(versionName) ?: ReleaseUpdateStatus.Idle)
-    }
+    val updateUiState by GitHubUpdateManager.state.collectAsState()
+    val updateStatus = updateUiState.status
+    val installStage = updateUiState.installStage
 
     fun runUpdateCheck(forceRefresh: Boolean) {
         if (updateStatus is ReleaseUpdateStatus.Checking) return
-        updateStatus = ReleaseUpdateStatus.Checking
-        scope.launch {
-            updateStatus = GitHubUpdateChecker.checkForUpdates(
-                installedVersion = versionName,
-                forceRefresh = forceRefresh,
-            )
-        }
+        GitHubUpdateManager.checkNow(
+            context = context,
+            installedVersion = versionName,
+            forceRefresh = forceRefresh,
+        )
     }
 
     LaunchedEffect(versionName) {
         if (BuildConfig.ENABLE_GITHUB_UPDATER && updateStatus is ReleaseUpdateStatus.Idle) {
-            updateStatus = ReleaseUpdateStatus.Checking
-            updateStatus = GitHubUpdateChecker.checkForUpdates(
+            GitHubUpdateManager.checkNow(
+                context = context,
                 installedVersion = versionName,
                 forceRefresh = false,
             )
@@ -3580,7 +3579,11 @@ private fun AboutSettingsContent(isFoldableDevice: Boolean = true) {
             AboutUpdateCard(
                 installedVersion = versionName,
                 status = updateStatus,
+                installStage = installStage,
                 onCheckForUpdates = { runUpdateCheck(forceRefresh = true) },
+                onStartUpdate = { release -> GitHubUpdateManager.startUpdate(context, release) },
+                onCancelDownload = { GitHubUpdateManager.cancelDownload() },
+                onRequestInstallPermission = { openUnknownAppsPermission(context) },
                 onOpenUrl = { url -> openExternalUrl(url) },
             )
         }
@@ -3902,7 +3905,11 @@ private fun AboutCreditCard(
 private fun AboutUpdateCard(
     installedVersion: String,
     status: ReleaseUpdateStatus,
+    installStage: InAppInstallStage,
     onCheckForUpdates: () -> Unit,
+    onStartUpdate: (com.rafyvitto.MotoFoldcher.fold.GitHubReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit,
+    onRequestInstallPermission: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     var showFullNotes by remember { mutableStateOf(false) }
@@ -3972,7 +3979,7 @@ private fun AboutUpdateCard(
                         is ReleaseUpdateStatus.Idle ->
                             "Installed: v$installedVersion • Check GitHub for newer APKs"
                         is ReleaseUpdateStatus.Checking ->
-                            "Installed: v$installedVersion • Contacting rafyvitto/MotoFoldCher"
+                            "Installed: v$installedVersion • Contacting rafyvitto/LauncherMaterialPlus"
                         is ReleaseUpdateStatus.UpdateAvailable -> {
                             val parts = buildList {
                                 add("Installed v$installedVersion")
@@ -4051,52 +4058,40 @@ private fun AboutUpdateCard(
                 }
                 is ReleaseUpdateStatus.Checking -> Unit
                 is ReleaseUpdateStatus.UpdateAvailable -> {
-                    val downloadUrl = remember(status.release) {
-                        GitHubReleaseUpdateMath.resolveDownloadUrl(status.release)
-                    }
-                    ExpressiveButton(
-                        onClick = { onOpenUrl(downloadUrl) },
-                        variant = ExpressiveButtonVariant.FILLED,
-                        size = ExpressiveButtonSize.M,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (status.release.apkDownloadUrl != null) {
-                                "Download APK in browser"
-                            } else {
-                                "Open release in browser"
-                            },
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ExpressiveButton(
-                            onClick = { onOpenUrl(status.release.htmlUrl) },
-                            variant = ExpressiveButtonVariant.OUTLINED,
-                            size = ExpressiveButtonSize.S,
-                            modifier = Modifier.weight(1f),
+                    InAppUpdateActionBlock(
+                        release = status.release,
+                        installStage = installStage,
+                        onStartUpdate = { onStartUpdate(status.release) },
+                        onCancelDownload = onCancelDownload,
+                        onRequestInstallPermission = onRequestInstallPermission,
+                        onOpenUrl = onOpenUrl,
+                    )
+                    val isBusy = installStage is InAppInstallStage.Downloading ||
+                        installStage is InAppInstallStage.Installing
+                    if (!isBusy) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Release page", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                        }
-                        ExpressiveButton(
-                            onClick = onCheckForUpdates,
-                            variant = ExpressiveButtonVariant.TONAL,
-                            size = ExpressiveButtonSize.S,
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Recheck", modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Recheck")
+                            ExpressiveButton(
+                                onClick = { onOpenUrl(status.release.htmlUrl) },
+                                variant = ExpressiveButtonVariant.OUTLINED,
+                                size = ExpressiveButtonSize.S,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Release page", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                            }
+                            ExpressiveButton(
+                                onClick = onCheckForUpdates,
+                                variant = ExpressiveButtonVariant.TONAL,
+                                size = ExpressiveButtonSize.S,
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Recheck", modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Recheck")
+                            }
                         }
                     }
                 }

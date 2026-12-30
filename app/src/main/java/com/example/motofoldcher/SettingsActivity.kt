@@ -36,6 +36,7 @@ import com.rafyvitto.MotoFoldcher.fold.observeLauncherSettings
 import com.rafyvitto.MotoFoldcher.fold.rememberFoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.rememberHingeAngleState
 import com.rafyvitto.MotoFoldcher.fold.updateLauncherSettings
+import com.rafyvitto.MotoFoldcher.ui.fold.GitHubUpdateDialogHost
 import com.rafyvitto.MotoFoldcher.ui.fold.LauncherWidgetController
 import com.rafyvitto.MotoFoldcher.ui.fold.LawnchairSettingsOverlay
 import com.rafyvitto.MotoFoldcher.ui.fold.SettingsDestination
@@ -251,6 +252,9 @@ class SettingsActivity : ComponentActivity() {
                             )
                         }
                     }
+
+                    // GitHub-flavor-only proactive update dialog (no-op in play flavor)
+                    GitHubUpdateDialogHost(enabled = settings.hasCompletedOnboarding)
                 }
             }
         }

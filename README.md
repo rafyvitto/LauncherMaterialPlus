@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/rafyvitto/LauncherMaterialPlus/releases/latest"><img src="https://img.shields.io/github/v/release/rafyvitto/LauncherMaterialPlus?label=release&color=007ec6" alt="Latest release" /></a>
-  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-167%20passing-brightgreen" alt="Unit tests: 167 passing" /></a>
+  <a href="app/src/test/java/com/example/motofoldcher"><img src="https://img.shields.io/badge/tests-170%20passing-brightgreen" alt="Unit tests: 170 passing" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rafyvitto/LauncherMaterialPlus?color=007ec6" alt="License: GPL-3.0" /></a>
   <a href="https://github.com/rafyvitto/LauncherMaterialPlus/stargazers"><img src="https://img.shields.io/github/stars/rafyvitto/LauncherMaterialPlus?style=social" alt="GitHub stars" /></a>
 </p>
@@ -23,7 +23,7 @@ A pure **Jetpack Compose** Android launcher combining **Lawnchair 16**-style cus
 
 ## Download
 
-- **Latest Release (`v1.7.11`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.11.apk`](releases/LauncherMaterialPlus-v1.7.11.apk).
+- **Latest Release (`v1.7.12`)**: Download the signed release APK from the [GitHub Releases](https://github.com/rafyvitto/LauncherMaterialPlus/releases) page or directly from [`releases/LauncherMaterialPlus-v1.7.12.apk`](releases/LauncherMaterialPlus-v1.7.12.apk).
 - **Changelog**: See [`CHANGELOG.md`](CHANGELOG.md) for the complete list of features, improvements, and bug fixes.
 
 ---
