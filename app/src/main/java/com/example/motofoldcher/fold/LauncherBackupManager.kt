@@ -192,6 +192,8 @@ object LauncherBackupManager {
     fun encodeSettingsJson(settings: LauncherSettings): JSONObject = JSONObject().apply {
         put("coverColumns", settings.coverColumns)
         put("unfoldedColumns", settings.unfoldedColumns)
+        put("coverRows", settings.coverRows)
+        put("unfoldedRows", settings.unfoldedRows)
         put("homeLayout", settings.homeLayout.key)
         put("pageOrder", settings.pageOrder.key)
         put("dockMode", settings.dockMode.key)
@@ -299,8 +301,10 @@ object LauncherBackupManager {
     }
 
     fun applySettingsJson(base: LauncherSettings, json: JSONObject): LauncherSettings = base.copy(
-        coverColumns = json.optInt("coverColumns", base.coverColumns).coerceIn(3, 5),
-        unfoldedColumns = json.optInt("unfoldedColumns", base.unfoldedColumns).coerceIn(3, 5),
+        coverColumns = json.optInt("coverColumns", base.coverColumns).coerceIn(3, 6),
+        unfoldedColumns = json.optInt("unfoldedColumns", base.unfoldedColumns).coerceIn(3, 6),
+        coverRows = json.optInt("coverRows", base.coverRows).coerceIn(4, 10),
+        unfoldedRows = json.optInt("unfoldedRows", base.unfoldedRows).coerceIn(4, 10),
         homeLayout = FoldHomeLayout.fromKey(json.optString("homeLayout", base.homeLayout.key)),
         pageOrder = FoldPageOrder.fromKey(json.optString("pageOrder", base.pageOrder.key)),
         dockMode = FoldDockMode.fromKey(json.optString("dockMode", base.dockMode.key)),
@@ -364,7 +368,7 @@ object LauncherBackupManager {
         lockDesktop = json.optBoolean("lockDesktop", base.lockDesktop),
         showDock = json.optBoolean("showDock", base.showDock),
         showDockBackground = json.optBoolean("showDockBackground", base.showDockBackground),
-        coverDockSlots = json.optInt("coverDockSlots", base.coverDockSlots).coerceIn(3, 5),
+        coverDockSlots = json.optInt("coverDockSlots", base.coverDockSlots).coerceIn(3, 7),
         dockSurfaceStyle = SurfaceStyleOption.fromKey(json.optString("dockSurfaceStyle", base.dockSurfaceStyle.key)),
         dockBackgroundColor = SurfaceTintOption.fromKey(json.optString("dockBackgroundColor", base.dockBackgroundColor.key)),
         dockBackgroundAlpha = json.optDouble("dockBackgroundAlpha", base.dockBackgroundAlpha.toDouble()).toFloat().coerceIn(0.15f, 1f),
@@ -816,9 +820,9 @@ object LauncherBackupManager {
                         if (v != null) {
                             when {
                                 name.contains("workspaceColumns", true) || name == "pref_workspaceColumns" ->
-                                    settingsObj.put("coverColumns", v.coerceIn(3, 5))
+                                    settingsObj.put("coverColumns", v.coerceIn(3, 6))
                                 name.contains("dockColumns", true) || name == "pref_hotseatColumns" ->
-                                    settingsObj.put("coverDockSlots", v.coerceIn(3, 5))
+                                    settingsObj.put("coverDockSlots", v.coerceIn(3, 7))
                                 name.contains("drawerColumns", true) ->
                                     settingsObj.put("drawerExpandedColumns", v.coerceIn(5, 8))
                             }

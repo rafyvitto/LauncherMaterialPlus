@@ -2,6 +2,19 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.17] - 2026-12-31
+
+### Added
+- **Home Screen Grid Size Settings (`FoldPreferences.kt`, `HomeGridFit.kt`, `LawnchairHomeComponents.kt`, `LawnchairSettingsScreen.kt`, `FoldableSettingsSheet.kt`)**:
+  - Added a **Home Screen Grid** card inside **Settings → Home & Search Bar** with a live miniature grid preview, symmetrical segmented pill tracks for **Columns** (`3–6`) and **Rows** (`4–10`), a **Cover / Unfolded** toggle on foldables, and a live `columns×rows` dashboard value badge.
+  - Added explicit target-row grid fitting (`HomeGridFit.fitForTargetRows`) that preserves preferred spacing when room exists, tightens row gaps down to `minSpacingPx`, and scales icons proportionally (down to `24dp` / `48dp` row height) so dense up-to-10-row layouts fit without clipping.
+  - Persists `coverRows` and `unfoldedRows` in DataStore and `.lawnchair` backups (`LauncherBackupManager.kt`), and widens foldable column sliders to `3–6`.
+- **7 Dock Icon Slots (`FoldPreferences.kt`, `MainActivity.kt`, `LawnchairHomeComponents.kt`, `LawnchairSettingsScreen.kt`, `LauncherBackupManager.kt`)**:
+  - Raised dock icon slot limit and default from `5` to `7` (`3–7` slider in **Settings → Dock**), and clamped normal-width dock icon sizing against actual screen width (`minOf(screenWidthDp, 500f)`, `28dp` floor) so all 7 icons fit cleanly on standard phones.
+
+### Verification
+- Verified with **191/191 passing unit tests** on both `github` and `play` flavors (including new `HomeGridFit.fitForTargetRows` unit tests).
+
 ## [v1.7.16] - 2026-12-30
 
 ### Added

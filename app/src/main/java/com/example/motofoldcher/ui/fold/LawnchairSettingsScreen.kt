@@ -114,6 +114,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -757,7 +758,7 @@ private fun SettingsDashboardList(
             LauncherStyle.EXPRESSIVE -> "Expressive"
             LauncherStyle.LITE -> "Lite"
         }
-        SettingsDestination.HOME_SCREEN -> "${settings.coverColumns} cols"
+        SettingsDestination.HOME_SCREEN -> "${settings.coverColumns}×${settings.coverRows}"
         SettingsDestination.APP_DRAWER ->
             if (isFoldableDevice) {
                 when (settings.drawerLayout) {
@@ -1939,6 +1940,12 @@ private fun HomeScreenSettingsContent(
             )
         }
 
+        HomeScreenGridSizeCard(
+            settings = settings,
+            isFoldableDevice = isFoldableDevice,
+            onUpdate = onUpdate,
+        )
+
         SettingsCategoryCard(
             title = "Editing & Layout",
             icon = Icons.Default.Gesture,
@@ -2718,6 +2725,136 @@ private fun HomeScreenSettingsContent(
 
 
 @Composable
+private fun HomeScreenGridSizeCard(
+    settings: LauncherSettings,
+    isFoldableDevice: Boolean,
+    onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
+) {
+    var editingUnfolded by remember { mutableStateOf(false) }
+    val useUnfolded = isFoldableDevice && editingUnfolded
+    val activeCols = (if (useUnfolded) settings.unfoldedColumns else settings.coverColumns).coerceIn(3, 6)
+    val activeRows = (if (useUnfolded) settings.unfoldedRows else settings.coverRows).coerceIn(4, 10)
+    val cs = MaterialTheme.colorScheme
+
+    SettingsCategoryCard(
+        title = "Home Screen Grid",
+        icon = Icons.Rounded.GridView,
+        summary = "${activeCols}×${activeRows} • ${activeCols * activeRows} spots per page",
+    ) {
+        if (isFoldableDevice) {
+            SettingsSegmentedTrack(
+                options = listOf(false, true),
+                selected = editingUnfolded,
+                label = { unfolded -> if (unfolded) "Unfolded" else "Cover" },
+                onPick = { editingUnfolded = it },
+            )
+        }
+
+        // Live miniature grid preview
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = cs.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val previewTileH = if (activeRows >= 8) 8.dp else 11.dp
+                val previewRowGap = if (activeRows >= 8) 3.5.dp else 5.dp
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(previewRowGap),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    repeat(activeRows) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            repeat(activeCols) { col ->
+                                val isFeatured = row == 0 && col < 2
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 18.dp, height = previewTileH)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(
+                                            if (isFeatured) {
+                                                cs.primary.copy(alpha = 0.85f)
+                                            } else {
+                                                cs.primary.copy(alpha = 0.28f)
+                                            },
+                                        ),
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "$activeCols columns × $activeRows rows · ${activeCols * activeRows} spots per page",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Columns", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "$activeCols",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = FontFamily.Monospace,
+                    color = cs.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            SettingsSegmentedTrack(
+                options = listOf(3, 4, 5, 6),
+                selected = activeCols,
+                label = { "$it" },
+                onPick = { cols ->
+                    onUpdate { cur ->
+                        if (useUnfolded) cur.copy(unfoldedColumns = cols) else cur.copy(coverColumns = cols)
+                    }
+                },
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Rows", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                    "$activeRows",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontFamily = FontFamily.Monospace,
+                    color = cs.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            SettingsSegmentedTrack(
+                options = listOf(4, 5, 6, 7, 8, 9, 10),
+                selected = activeRows,
+                label = { "$it" },
+                onPick = { rows ->
+                    onUpdate { cur ->
+                        if (useUnfolded) cur.copy(unfoldedRows = rows) else cur.copy(coverRows = rows)
+                    }
+                },
+            )
+        }
+    }
+}
+
+
+@Composable
 private fun DockSettingsContent(
     settings: LauncherSettings,
     isFoldableDevice: Boolean,
@@ -2834,8 +2971,8 @@ private fun DockSettingsContent(
             Slider(
                 value = settings.coverDockSlots.toFloat(),
                 onValueChange = { value -> onUpdate { it.copy(coverDockSlots = value.roundToInt()) } },
-                valueRange = 3f..5f,
-                steps = 1,
+                valueRange = 3f..7f,
+                steps = 3,
             )
             if (isFoldableDevice) {
                 Text(

@@ -277,6 +277,7 @@ internal fun <T> SettingsSegmentedTrack(
                 animationSpec = tween(180),
                 label = "SettingsSegBg",
             )
+            val horizontalPad = if (options.size >= 6) 2.dp else 8.dp
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -284,7 +285,7 @@ internal fun <T> SettingsSegmentedTrack(
                     .clip(CircleShape)
                     .background(bg)
                     .selectable(selected = on, role = Role.RadioButton) { onPick(option) }
-                    .padding(vertical = 9.dp, horizontal = 8.dp),
+                    .padding(vertical = 9.dp, horizontal = horizontalPad),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -293,6 +294,7 @@ internal fun <T> SettingsSegmentedTrack(
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                     color = if (on) cs.onSurface else cs.onSurfaceVariant,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )

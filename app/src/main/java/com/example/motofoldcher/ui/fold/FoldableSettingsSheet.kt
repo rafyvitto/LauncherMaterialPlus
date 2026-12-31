@@ -354,16 +354,16 @@ fun FoldableSettingsSheet(
                 Slider(
                     value = settings.coverColumns.toFloat(),
                     onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
-                    valueRange = 3f..5f,
-                    steps = 1,
+                    valueRange = 3f..6f,
+                    steps = 2,
                 )
 
                 Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
                 Slider(
                     value = settings.unfoldedColumns.toFloat(),
                     onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
-                    valueRange = 3f..5f,
-                    steps = 1,
+                    valueRange = 3f..6f,
+                    steps = 2,
                 )
 
                 Row(

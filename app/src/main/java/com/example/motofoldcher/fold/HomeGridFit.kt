@@ -10,6 +10,7 @@ package com.rafyvitto.MotoFoldcher.fold
  */
 object HomeGridFit {
     data class Fit(val rows: Int, val spacingPx: Float)
+    data class RowFit(val rows: Int, val spacingPx: Float, val tileHeightPx: Float)
 
     fun fit(usableHeightPx: Float, tileHeightPx: Float, preferredSpacingPx: Float, minSpacingPx: Float): Fit {
         val tile = tileHeightPx.coerceAtLeast(1f)
@@ -24,6 +25,40 @@ object HomeGridFit {
             Fit(extra, gap)
         } else {
             Fit(rows, preferred)
+        }
+    }
+
+    /**
+     * Fits an explicit [targetRows] count inside [usableHeightPx]: keeps preferred spacing and
+     * tile height when there is room, tightens spacing down to [minSpacingPx] first, and scales
+     * tile height down proportionally only when the screen cannot fit [targetRows] otherwise.
+     */
+    fun fitForTargetRows(
+        usableHeightPx: Float,
+        preferredTileHeightPx: Float,
+        targetRows: Int,
+        preferredSpacingPx: Float,
+        minSpacingPx: Float,
+    ): RowFit {
+        val rows = targetRows.coerceIn(1, 10)
+        val prefTile = preferredTileHeightPx.coerceAtLeast(1f)
+        val minGap = minSpacingPx.coerceAtLeast(0f)
+        val prefGap = preferredSpacingPx.coerceAtLeast(minGap)
+        val usable = usableHeightPx.coerceAtLeast(prefTile)
+        if (rows == 1) return RowFit(1, 0f, prefTile)
+
+        val naturalHeight = rows * prefTile + (rows - 1) * prefGap
+        return if (naturalHeight <= usable) {
+            RowFit(rows, prefGap, prefTile)
+        } else {
+            val minNeeded = rows * prefTile + (rows - 1) * minGap
+            if (minNeeded <= usable) {
+                val gap = ((usable - rows * prefTile) / (rows - 1)).coerceIn(minGap, prefGap)
+                RowFit(rows, gap, prefTile)
+            } else {
+                val fittedTile = ((usable - (rows - 1) * minGap) / rows).coerceAtLeast(1f)
+                RowFit(rows, minGap, fittedTile)
+            }
         }
     }
 }

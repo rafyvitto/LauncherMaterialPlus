@@ -1463,8 +1463,12 @@ fun LawnchairWorkspace(
     } else {
         dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
     }
-    val maxGridRows = 5
-    val cellRowHeightDp = ((workspaceHeightDp - 24f) / maxGridRows).toInt().coerceIn(72, 118)
+    val maxGridRows = if (screenState.isLargeScreen) {
+        settings.unfoldedRows.coerceIn(4, 10)
+    } else {
+        settings.coverRows.coerceIn(4, 10)
+    }
+    val cellRowHeightDp = ((workspaceHeightDp - 24f) / maxGridRows).toInt().coerceIn(48, 118)
 
     val overviewFrameModifier = Modifier
         .onGloballyPositioned { coords ->
@@ -3410,7 +3414,7 @@ fun LawnchairDock(
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val haptics = LocalHapticFeedback.current
-    val coverSlots = settings.coverDockSlots.coerceIn(3, 5)
+    val coverSlots = settings.coverDockSlots.coerceIn(3, 7)
     val unfoldedSlots = (coverSlots + 3).coerceAtMost(8)
 
     val orderedSlots = remember(
@@ -3505,12 +3509,13 @@ fun LawnchairDock(
             val dockScale = settings.dockIconScale.coerceIn(0.8f, 1.3f)
             val dockIconSizeDp = if (isCompactCover) {
                 (settings.iconSizeDp.coerceAtMost(40f) * dockScale)
-                    .coerceAtMost(((screenState.screenWidthDp - 76f - dockSidePadding.value * 2f) / totalSlots) - 8f)
+                    .coerceAtMost(((screenState.screenWidthDp - 76f - dockSidePadding.value * 2f) / totalSlots) - 6f)
                     .coerceAtLeast(28f)
             } else {
+                val maxDockWidth = minOf(screenState.screenWidthDp.toFloat(), 500f)
                 (settings.iconSizeDp.coerceAtMost(43f) * dockScale)
-                    .coerceAtMost(((500f - 40f - dockSidePadding.value * 2f) / totalSlots) - 10f)
-                    .coerceAtLeast(30f)
+                    .coerceAtMost(((maxDockWidth - 60f - dockSidePadding.value * 2f) / totalSlots) - 6f)
+                    .coerceAtLeast(28f)
             }
             val canDragDock = settings.allowMovableItems && !settings.lockDesktop
 
@@ -3778,7 +3783,7 @@ fun LawnchairSideDock(
     val spec = LocalThemeSpec.current
     val accent = rememberAccentColors()
     val haptics = LocalHapticFeedback.current
-    val coverSlots = settings.coverDockSlots.coerceIn(3, 5)
+    val coverSlots = settings.coverDockSlots.coerceIn(3, 7)
     val unfoldedSlots = (coverSlots + 3).coerceAtMost(8)
 
     val orderedSlots = remember(dockSlots, screenState.isMovingHalfLeftNow, coverSlots) {
@@ -4135,15 +4140,22 @@ fun HomeIconGridPane(
     val gridDensity = LocalDensity.current
     // Rows this pane fits and the gap between them; shared with the drop silhouette so every
     // visible row (e.g. the one just above the search bar) is also a drop target.
-    val gridFit = remember(gridLocalSize.height, iconSizeDp, settings.showLabels, gridDensity) {
+    val targetRows = (if (isUnfoldedContext) settings.unfoldedRows else settings.coverRows).coerceIn(4, 10)
+    val labelOverheadDp = if (settings.showLabels) 24f else 0f
+    val rowFit = remember(gridLocalSize.height, iconSizeDp, settings.showLabels, targetRows, gridDensity) {
         with(gridDensity) {
-            HomeGridFit.fit(
+            HomeGridFit.fitForTargetRows(
                 usableHeightPx = gridLocalSize.height - 12.dp.toPx(),
-                tileHeightPx = (iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp.toPx(),
+                preferredTileHeightPx = (iconSizeDp + 8f + labelOverheadDp).dp.toPx(),
+                targetRows = targetRows,
                 preferredSpacingPx = 14.dp.toPx(),
                 minSpacingPx = 2.dp.toPx(),
             )
         }
+    }
+    val gridFit = remember(rowFit) { HomeGridFit.Fit(rowFit.rows, rowFit.spacingPx) }
+    val effectiveIconSizeDp = with(gridDensity) {
+        (rowFit.tileHeightPx.toDp().value - 8f - labelOverheadDp).coerceIn(24f, iconSizeDp)
     }
     val gridRowSpacing = with(gridDensity) { gridFit.spacingPx.toDp() }
 
@@ -4254,7 +4266,7 @@ fun HomeIconGridPane(
                         HomeFolderTile(
                             folder = folder,
                             appByPkg = appByPkg,
-                            iconSizeDp = iconSizeDp,
+                            iconSizeDp = effectiveIconSizeDp,
                             settings = settings,
                             onWallpaper = onWallpaper,
                             interactive = false,
@@ -4291,7 +4303,7 @@ fun HomeIconGridPane(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp)
+                            .height((effectiveIconSizeDp + 8f + labelOverheadDp).dp)
                             .then(
                                 if (anchorId != null) {
                                     Modifier.onPlaced { coords ->
@@ -4313,7 +4325,7 @@ fun HomeIconGridPane(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height((iconSizeDp + 8f + (if (settings.showLabels) 24f else 0f)).dp)
+                            .height((effectiveIconSizeDp + 8f + labelOverheadDp).dp)
                             .then(
                                 if (showGridGuides) {
                                     Modifier.border(
@@ -4393,7 +4405,7 @@ fun HomeIconGridPane(
                 ) {
                     FastAppIconTile(
                         app = app,
-                        iconSizeDp = iconSizeDp,
+                        iconSizeDp = effectiveIconSizeDp,
                         iconShape = settings.iconShape,
                         showLabel = settings.showLabels,
                         onWallpaper = onWallpaper,
@@ -4445,7 +4457,7 @@ fun HomeIconGridPane(
                     folder = folder,
                     anchor = anchor,
                     appByPkg = appByPkg,
-                    iconSizeDp = iconSizeDp,
+                    iconSizeDp = effectiveIconSizeDp,
                     settings = settings,
                     onWallpaper = onWallpaper,
                     dragState = dragState,
@@ -4474,7 +4486,7 @@ fun HomeIconGridPane(
             isDraggingIconHere = isDraggingIconHere,
             columns = columns,
             settings = settings,
-            iconSizeDp = iconSizeDp,
+            iconSizeDp = effectiveIconSizeDp,
             cellCount = gridCells.size,
             bottomAlign = bottomAlign,
             pageIndex = pageIndex,

@@ -807,6 +807,8 @@ object FolderGestures {
 object PrefKeys {
     val COVER_COLUMNS = intPreferencesKey("cover_columns")
     val UNFOLDED_COLUMNS = intPreferencesKey("unfolded_columns")
+    val COVER_ROWS = intPreferencesKey("cover_rows")
+    val UNFOLDED_ROWS = intPreferencesKey("unfolded_rows")
     val ICON_SIZE = floatPreferencesKey("icon_size")
     val SHOW_LABELS = booleanPreferencesKey("show_labels")
     val DOCK_PACKAGES = stringSetPreferencesKey("dock_packages")
@@ -1140,6 +1142,8 @@ enum class TaskbarDisplayMode(
 data class LauncherSettings(
     val coverColumns: Int = 4,
     val unfoldedColumns: Int = 4,
+    val coverRows: Int = 5,
+    val unfoldedRows: Int = 5,
     val iconSizeDp: Float = 54f,
     val showLabels: Boolean = false,
     val dockPackages: List<String> = emptyList(),
@@ -1239,7 +1243,7 @@ data class LauncherSettings(
     // Dock
     val showDock: Boolean = true,
     val showDockBackground: Boolean = false,
-    val coverDockSlots: Int = 5,
+    val coverDockSlots: Int = 7,
     val dockSurfaceStyle: SurfaceStyleOption = SurfaceStyleOption.MATCH_THEME,
     val dockBackgroundColor: SurfaceTintOption = SurfaceTintOption.THEME_SURFACE,
     val dockBackgroundAlpha: Float = 0.86f,
@@ -1609,8 +1613,10 @@ private fun parseLauncherSettings(
             effectiveDock
         }
 
-        val coverCols = prefs[PrefKeys.COVER_COLUMNS] ?: 4
-        val unfoldedCols = prefs[PrefKeys.UNFOLDED_COLUMNS] ?: 4
+        val coverCols = (prefs[PrefKeys.COVER_COLUMNS] ?: 4).coerceIn(3, 6)
+        val unfoldedCols = (prefs[PrefKeys.UNFOLDED_COLUMNS] ?: 4).coerceIn(3, 6)
+        val coverRows = (prefs[PrefKeys.COVER_ROWS] ?: 5).coerceIn(4, 10)
+        val unfoldedRows = (prefs[PrefKeys.UNFOLDED_ROWS] ?: 5).coerceIn(4, 10)
         val coverPerPage = (coverCols * 4).coerceAtLeast(8)
         val unfoldedPerPage = (unfoldedCols * 4).coerceAtLeast(8)
 
@@ -1632,6 +1638,8 @@ private fun parseLauncherSettings(
         return LauncherSettings(
             coverColumns = coverCols,
             unfoldedColumns = unfoldedCols,
+            coverRows = coverRows,
+            unfoldedRows = unfoldedRows,
             iconSizeDp = prefs[PrefKeys.ICON_SIZE] ?: 54f,
             showLabels = prefs[PrefKeys.SHOW_LABELS] ?: false,
             dockPackages = effectiveDock,
@@ -1707,7 +1715,7 @@ private fun parseLauncherSettings(
             hasCompletedOnboarding = prefs[PrefKeys.ONBOARDING_COMPLETED] ?: false,
             showDock = prefs[PrefKeys.SHOW_DOCK] ?: true,
             showDockBackground = prefs[PrefKeys.SHOW_DOCK_BACKGROUND] ?: false,
-            coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 5).coerceIn(3, 5),
+            coverDockSlots = (prefs[PrefKeys.COVER_DOCK_SLOTS] ?: 7).coerceIn(3, 7),
             dockSurfaceStyle = SurfaceStyleOption.fromKey(prefs[PrefKeys.DOCK_SURFACE_STYLE]),
             dockBackgroundColor = SurfaceTintOption.fromKey(prefs[PrefKeys.DOCK_BG_COLOR]),
             dockBackgroundAlpha = (prefs[PrefKeys.DOCK_BG_ALPHA] ?: 0.86f).coerceIn(0.15f, 1f),
@@ -1788,6 +1796,8 @@ suspend fun Context.updateLauncherSettings(
         val updated = transform(latest)
         prefs[PrefKeys.COVER_COLUMNS] = updated.coverColumns
         prefs[PrefKeys.UNFOLDED_COLUMNS] = updated.unfoldedColumns
+        prefs[PrefKeys.COVER_ROWS] = updated.coverRows
+        prefs[PrefKeys.UNFOLDED_ROWS] = updated.unfoldedRows
         prefs[PrefKeys.ICON_SIZE] = updated.iconSizeDp
         prefs[PrefKeys.SHOW_LABELS] = updated.showLabels
         prefs[PrefKeys.DOCK_PACKAGES] = updated.dockPackages.filter { it.isNotEmpty() }.toSet()

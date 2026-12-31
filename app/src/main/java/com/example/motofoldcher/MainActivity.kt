@@ -891,7 +891,7 @@ fun ExpressiveFoldableHome(
         val inUnfolded = latestScreenState.isLargeScreen
         if (!curSnap.lockDesktop) {
             val useUnfoldedDock = inUnfolded && curSnap.homeLayout == FoldHomeLayout.INDEPENDENT
-            val coverSlots = curSnap.coverDockSlots.coerceIn(3, 5)
+            val coverSlots = curSnap.coverDockSlots.coerceIn(3, 7)
             val visibleSlots = if (inUnfolded && curSnap.dockMode != FoldDockMode.SAME) {
                 (coverSlots + 3).coerceAtMost(8)
             } else {
@@ -1403,7 +1403,7 @@ fun ExpressiveFoldableHome(
                     val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
                     val activeDockSlots = cur.dockSlotsForScreen(inUnfolded)
                     val maxPerPage = if (inUnfolded) (cur.unfoldedColumns * 4).coerceAtLeast(8) else (cur.coverColumns * 4).coerceAtLeast(8)
-                    val coverSlots = cur.coverDockSlots.coerceIn(3, 5)
+                    val coverSlots = cur.coverDockSlots.coerceIn(3, 7)
                     val visibleDockSlots = if (inUnfolded && cur.dockMode != FoldDockMode.SAME) {
                         (coverSlots + 3).coerceAtMost(8)
                     } else {
