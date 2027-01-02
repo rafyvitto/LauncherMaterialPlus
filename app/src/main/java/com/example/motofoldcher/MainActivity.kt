@@ -800,9 +800,18 @@ fun ExpressiveFoldableHome(
                 current = latestSettings,
                 transform = { cur ->
                     val maxCols = if (latestScreenState.isLargeScreen) {
-                        if (cur.homeLayout == FoldHomeLayout.EXPAND) cur.unfoldedColumns * 2 else cur.unfoldedColumns
+                        when (cur.homeLayout) {
+                            FoldHomeLayout.EXPAND -> cur.unfoldedColumns * 2
+                            FoldHomeLayout.MIRROR -> cur.coverColumns
+                            else -> cur.unfoldedColumns
+                        }
                     } else {
                         cur.coverColumns
+                    }
+                    val maxRows = if (latestScreenState.isLargeScreen && cur.homeLayout != FoldHomeLayout.MIRROR) {
+                        cur.unfoldedRows.coerceIn(4, 10)
+                    } else {
+                        cur.coverRows.coerceIn(4, 10)
                     }
                     val (snapX, snapY) = HomeReorderLogic.snapWidgetFractionsToGrid(
                         rawXFraction = newEntry.offsetXFraction,
@@ -810,7 +819,7 @@ fun ExpressiveFoldableHome(
                         spanCols = newEntry.spanCols,
                         spanRows = newEntry.spanRows,
                         maxCols = maxCols,
-                        maxRows = 5,
+                        maxRows = maxRows,
                     )
                     val snappedEntry = newEntry.copy(
                         offsetXFraction = snapX,
@@ -1081,11 +1090,15 @@ fun ExpressiveFoldableHome(
         onApplySettingsInstant { cur ->
             val targetEntry = cur.pinnedWidgets.firstOrNull { it.appWidgetId == widgetId }
             val maxCols = if (latestScreenState.isLargeScreen) {
-                if (cur.homeLayout == FoldHomeLayout.EXPAND) cur.unfoldedColumns * 2 else cur.unfoldedColumns
+                when (cur.homeLayout) {
+                    FoldHomeLayout.EXPAND -> cur.unfoldedColumns * 2
+                    FoldHomeLayout.MIRROR -> cur.coverColumns
+                    else -> cur.unfoldedColumns
+                }
             } else {
                 cur.coverColumns
             }
-            val maxRows = if (latestScreenState.isLargeScreen) {
+            val maxRows = if (latestScreenState.isLargeScreen && cur.homeLayout != FoldHomeLayout.MIRROR) {
                 cur.unfoldedRows.coerceIn(4, 10)
             } else {
                 cur.coverRows.coerceIn(4, 10)
@@ -1208,15 +1221,37 @@ fun ExpressiveFoldableHome(
         val folder = homeFolders.firstOrNull { it.id == folderId } ?: return this
         val pages = if (folder.isUnfolded) unfoldedHomePages else coverHomePages
         val cols = if (folder.isUnfolded) unfoldedColumns else coverColumns
+        val rows = if (folder.isUnfolded) unfoldedRows else coverRows
+        val isPagesProjectedDrop = !folder.isUnfolded &&
+            latestScreenState.isLargeScreen &&
+            homeLayout == FoldHomeLayout.PAGES &&
+            (unfoldedColumns != coverColumns || unfoldedRows != coverRows)
+        val mappedTargetSlot = if (isPagesProjectedDrop && targetSlot != null) {
+            HomeReorderLogic.mapSlotBetweenGrids(
+                slot = targetSlot,
+                fromCols = unfoldedColumns,
+                fromRows = unfoldedRows,
+                toCols = coverColumns,
+                toRows = coverRows,
+            )
+        } else {
+            targetSlot
+        }
+        val effectiveCapacity = if (isPagesProjectedDrop) {
+            (coverColumns * coverRows).coerceAtLeast(8)
+        } else {
+            maxOf((cols * rows).coerceAtLeast(8), capacity ?: 0)
+        }
+        val effectiveColumns = if (isPagesProjectedDrop) coverColumns else (columns ?: 0)
         val (newPages, newFolders) = HomeFolderSlots.moveFolder(
             pages = pages,
             folders = homeFolders,
             folderId = folderId,
             targetPage = targetPage,
-            targetSlot = targetSlot,
+            targetSlot = mappedTargetSlot,
             targetFolderId = targetFolderId,
-            maxPerPage = maxOf((cols * 4).coerceAtLeast(8), capacity ?: 0),
-            columns = columns ?: 0,
+            maxPerPage = effectiveCapacity,
+            columns = effectiveColumns,
         )
         val moved = if (folder.isUnfolded) {
             copy(unfoldedHomePages = newPages, homeFolders = newFolders)
@@ -1436,7 +1471,9 @@ fun ExpressiveFoldableHome(
                     val useUnfoldedList = inUnfolded && cur.homeLayout == FoldHomeLayout.INDEPENDENT
                     val homePages = if (useUnfoldedList) cur.unfoldedHomePages else cur.coverHomePages
                     val activeDockSlots = cur.dockSlotsForScreen(inUnfolded)
-                    val maxPerPage = if (inUnfolded) (cur.unfoldedColumns * 4).coerceAtLeast(8) else (cur.coverColumns * 4).coerceAtLeast(8)
+                    val storedCols = if (useUnfoldedList) cur.unfoldedColumns else cur.coverColumns
+                    val storedRows = if (useUnfoldedList) cur.unfoldedRows else cur.coverRows
+                    val maxPerPage = (storedCols * storedRows).coerceAtLeast(8)
                     val coverSlots = cur.coverDockSlots.coerceIn(3, 7)
                     val visibleDockSlots = if (inUnfolded && cur.dockMode != FoldDockMode.SAME) {
                         (coverSlots + 3).coerceAtMost(8)
@@ -1544,14 +1581,40 @@ fun ExpressiveFoldableHome(
                             // icon's cell (it shifts to the nearest gap). Folders are stored in the grid
                             // first (materialize) so on-screen cell indices match the stored ones.
                             val contextFolders = cur.homeFolders.filter { it.isUnfolded == useUnfoldedList }
+                            val isPagesProjectedDrop = inUnfolded &&
+                                cur.homeLayout == FoldHomeLayout.PAGES &&
+                                (cur.unfoldedColumns != cur.coverColumns || cur.unfoldedRows != cur.coverRows)
+                            val resolvedTargetSlot = if (targetPkg == null && targetHomeSlot != null && isPagesProjectedDrop) {
+                                HomeReorderLogic.mapSlotBetweenGrids(
+                                    slot = targetHomeSlot,
+                                    fromCols = cur.unfoldedColumns,
+                                    fromRows = cur.unfoldedRows,
+                                    toCols = cur.coverColumns,
+                                    toRows = cur.coverRows,
+                                )
+                            } else if (targetPkg == null) {
+                                targetHomeSlot
+                            } else {
+                                null
+                            }
+                            val effectiveDropCapacity = if (isPagesProjectedDrop) {
+                                maxPerPage
+                            } else {
+                                maxOf(maxPerPage, homeSlotCapacity ?: 0)
+                            }
+                            val effectiveDropCols = if (isPagesProjectedDrop) {
+                                cur.coverColumns
+                            } else {
+                                homeSlotColumns ?: 0
+                            }
                             val updatedPages = HomeReorderLogic.movePackageToPage(
                                 pages = HomeFolderSlots.materialize(homePages, contextFolders),
                                 draggedPkg = draggedPkg,
                                 targetPage = targetPage,
                                 targetPkg = targetPkg,
-                                maxPerPage = maxOf(maxPerPage, homeSlotCapacity ?: 0),
-                                targetSlot = if (targetPkg == null) targetHomeSlot else null,
-                                columns = homeSlotColumns ?: 0,
+                                maxPerPage = effectiveDropCapacity,
+                                targetSlot = resolvedTargetSlot,
+                                columns = effectiveDropCols,
                             )
                             val updatedDock = if (fromDock) {
                                 HotseatLogic.removeFromSlots(activeDockSlots, draggedPkg)

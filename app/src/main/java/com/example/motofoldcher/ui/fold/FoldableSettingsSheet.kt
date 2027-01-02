@@ -353,7 +353,7 @@ fun FoldableSettingsSheet(
                 Text("Cover screen columns: ${settings.coverColumns}", style = MaterialTheme.typography.bodyMedium)
                 Slider(
                     value = settings.coverColumns.toFloat(),
-                    onValueChange = { value -> onUpdate { it.copy(coverColumns = value.roundToInt()) } },
+                    onValueChange = { value -> onUpdate { it.withCoverGrid(newColumns = value.roundToInt()) } },
                     valueRange = 3f..6f,
                     steps = 2,
                 )
@@ -361,7 +361,7 @@ fun FoldableSettingsSheet(
                 Text("Unfolded columns (per pane): ${settings.unfoldedColumns}", style = MaterialTheme.typography.bodyMedium)
                 Slider(
                     value = settings.unfoldedColumns.toFloat(),
-                    onValueChange = { value -> onUpdate { it.copy(unfoldedColumns = value.roundToInt()) } },
+                    onValueChange = { value -> onUpdate { it.withUnfoldedGrid(newColumns = value.roundToInt()) } },
                     valueRange = 3f..6f,
                     steps = 2,
                 )

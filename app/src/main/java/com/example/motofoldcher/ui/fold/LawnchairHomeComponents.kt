@@ -1317,10 +1317,39 @@ fun LawnchairWorkspace(
     }
     // Stored folder cells per page (free placement for folders). Uses every folder of the screen
     // context, hidden ones too, so on-screen cell indices match what the drop handler stores.
-    val activeRawHomePages = if (screenState.isLargeScreen && settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
-        settings.unfoldedHomePages
-    } else {
-        settings.coverHomePages
+    // In Two Pages mode (PAGES), Cover and Unfolded have independent grid dimensions; project
+    // Cover's cell coordinates into Unfolded's grid per page so bottom-row icons stay anchored
+    // and never disappear when Cover and Unfolded grids differ.
+    val isPagesIndependentGrid = screenState.isLargeScreen &&
+        settings.homeLayout == FoldHomeLayout.PAGES &&
+        (settings.unfoldedColumns != settings.coverColumns || settings.unfoldedRows != settings.coverRows)
+    val projectedPagesRaw = remember(
+        isPagesIndependentGrid,
+        settings.coverHomePages,
+        coverFolders,
+        settings.coverColumns,
+        settings.coverRows,
+        settings.unfoldedColumns,
+        settings.unfoldedRows,
+    ) {
+        if (!isPagesIndependentGrid) {
+            settings.coverHomePages
+        } else {
+            val materialized = HomeFolderSlots.materialize(settings.coverHomePages, coverFolders)
+            HomeReorderLogic.reflowPagesForGridChange(
+                pages = materialized,
+                oldCols = settings.coverColumns,
+                oldRows = settings.coverRows,
+                newCols = settings.unfoldedColumns,
+                newRows = settings.unfoldedRows,
+                spillAcrossPages = false,
+            )
+        }
+    }
+    val activeRawHomePages = when {
+        screenState.isLargeScreen && settings.homeLayout == FoldHomeLayout.INDEPENDENT -> settings.unfoldedHomePages
+        isPagesIndependentGrid -> projectedPagesRaw
+        else -> settings.coverHomePages
     }
     val folderLayoutsByPage = remember(activeRawHomePages, activeFolders) {
         val byPage = activeFolders.groupBy { it.pageIndex }
@@ -1402,21 +1431,39 @@ fun LawnchairWorkspace(
         mapped.toList()
     }
 
-    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, coverPages, settings.homeLayout, settings.hiddenPackages, unfoldedWidgets, unfoldedFolders, appByPkg) {
-        if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) {
-            val mapped: MutableList<List<AppInfo?>> = settings.unfoldedHomePages.map { page ->
-                page.map { pkg -> mapHomeCell(pkg, settings.hiddenPackages, appByPkg) }
-                    .dropLastWhile { it == null }
-            }.toMutableList()
-            if (mapped.isEmpty()) mapped.add(emptyList())
-            val maxExtraPage = maxOf(
-                unfoldedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
-                unfoldedFolders.maxOfOrNull { it.pageIndex } ?: 0,
-            )
-            while (mapped.size <= maxExtraPage) mapped.add(emptyList())
-            mapped.toList()
-        } else {
-            coverPages
+    val unfoldedPages = remember(allApps, settings.unfoldedHomePages, projectedPagesRaw, isPagesIndependentGrid, coverPages, settings.homeLayout, settings.hiddenPackages, unfoldedWidgets, unfoldedFolders, appByPkg) {
+        when {
+            settings.homeLayout == FoldHomeLayout.INDEPENDENT -> {
+                val mapped: MutableList<List<AppInfo?>> = settings.unfoldedHomePages.map { page ->
+                    page.map { pkg -> mapHomeCell(pkg, settings.hiddenPackages, appByPkg) }
+                        .dropLastWhile { it == null }
+                }.toMutableList()
+                if (mapped.isEmpty()) mapped.add(emptyList())
+                val maxExtraPage = maxOf(
+                    unfoldedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+                    unfoldedFolders.maxOfOrNull { it.pageIndex } ?: 0,
+                )
+                while (mapped.size <= maxExtraPage) mapped.add(emptyList())
+                mapped.toList()
+            }
+            isPagesIndependentGrid -> {
+                if (projectedPagesRaw.isEmpty() && unfoldedFolders.isEmpty() && unfoldedWidgets.isEmpty()) {
+                    coverPages
+                } else {
+                    val mapped: MutableList<List<AppInfo?>> = projectedPagesRaw.map { page ->
+                        page.map { pkg -> mapHomeCell(pkg, settings.hiddenPackages, appByPkg) }
+                            .dropLastWhile { it == null }
+                    }.toMutableList()
+                    if (mapped.isEmpty()) mapped.add(emptyList())
+                    val maxExtraPage = maxOf(
+                        unfoldedWidgets.maxOfOrNull { it.pageIndex } ?: 0,
+                        unfoldedFolders.maxOfOrNull { it.pageIndex } ?: 0,
+                    )
+                    while (mapped.size <= maxExtraPage) mapped.add(emptyList())
+                    mapped.toList()
+                }
+            }
+            else -> coverPages
         }
     }
 
@@ -1463,7 +1510,7 @@ fun LawnchairWorkspace(
     } else {
         dragState.workspaceBounds?.height?.let { with(density) { it.toDp().value } } ?: 540f
     }
-    val maxGridRows = if (screenState.isLargeScreen) {
+    val maxGridRows = if (screenState.isLargeScreen && settings.homeLayout != FoldHomeLayout.MIRROR) {
         settings.unfoldedRows.coerceIn(4, 10)
     } else {
         settings.coverRows.coerceIn(4, 10)
@@ -1768,6 +1815,7 @@ fun LawnchairWorkspace(
                                             paneXStart = 0f,
                                             paneXWidth = 1f,
                                             isUnfoldedContext = true,
+                                            targetRows = settings.coverRows.coerceIn(4, 10),
                                             pageIndex = pageIdx,
                                             paneIndex = 0,
                                             isSplitPane = false,
@@ -2017,7 +2065,11 @@ fun LawnchairWorkspace(
                 }
 
                 FoldHomeLayout.PAGES, FoldHomeLayout.INDEPENDENT -> {
-                    val basePanes = if (settings.homeLayout == FoldHomeLayout.INDEPENDENT) unfoldedPages else coverPages
+                    val basePanes = if (settings.homeLayout == FoldHomeLayout.INDEPENDENT || isPagesIndependentGrid) {
+                        unfoldedPages
+                    } else {
+                        coverPages
+                    }
                     val paddedPanes = remember(basePanes) {
                         val list = basePanes.toMutableList()
                         while (list.size < 2) list.add(emptyList())
@@ -4185,6 +4237,7 @@ fun HomeIconGridPane(
     isWidgetResizing: Boolean = false,
     reportDropSlot: Boolean = true,
     folderLayout: HomeFolderSlots.PageLayout? = null,
+    targetRows: Int = (if (isUnfoldedContext) settings.unfoldedRows else settings.coverRows).coerceIn(4, 10),
 ) {
     val haptics = LocalHapticFeedback.current
     val canDrag = settings.allowMovableItems && !settings.lockDesktop
@@ -4203,19 +4256,19 @@ fun HomeIconGridPane(
     val gridDensity = LocalDensity.current
     // Rows this pane fits and the gap between them; shared with the drop silhouette so every
     // visible row (e.g. the one just above the search bar) is also a drop target.
-    val targetRows = (if (isUnfoldedContext) settings.unfoldedRows else settings.coverRows).coerceIn(4, 10)
+    val safeTargetRows = targetRows.coerceIn(4, 10)
     val labelOverheadDp = if (settings.showLabels) 24f else 0f
-    val rowFit = remember(gridLocalSize.height, iconSizeDp, settings.showLabels, targetRows, gridDensity) {
+    val rowFit = remember(gridLocalSize.height, iconSizeDp, settings.showLabels, safeTargetRows, gridDensity) {
         with(gridDensity) {
             val prefTilePx = (iconSizeDp + 8f + labelOverheadDp).dp.toPx()
             val prefGapPx = 14.dp.toPx()
             if (gridLocalSize.height <= 0) {
-                HomeGridFit.RowFit(targetRows, prefGapPx, prefTilePx)
+                HomeGridFit.RowFit(safeTargetRows, prefGapPx, prefTilePx)
             } else {
                 HomeGridFit.fitForTargetRows(
                     usableHeightPx = gridLocalSize.height - 12.dp.toPx(),
                     preferredTileHeightPx = prefTilePx,
-                    targetRows = targetRows,
+                    targetRows = safeTargetRows,
                     preferredSpacingPx = prefGapPx,
                     minSpacingPx = 2.dp.toPx(),
                 )

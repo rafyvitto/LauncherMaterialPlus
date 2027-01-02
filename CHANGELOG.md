@@ -2,6 +2,18 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.19] - 2027-01-02
+
+### Fixed & Improved
+- **Grid Row & Column Reflow (`HomeLayoutEditor.kt`, `FoldPreferences.kt`, `LawnchairSettingsScreen.kt`, `FoldableSettingsSheet.kt`)**:
+  - Added `HomeReorderLogic.reflowPageForGridChange` / `reflowPagesForGridChange` and `LauncherSettings.withCoverGrid` / `withUnfoldedGrid`.
+  - Shrinking rows pulls bottom-row icons and folders upward within their columns into the new bottom row (spilling to a new page only if a page is 100% full) instead of letting bottom-row icons disappear off-screen; expanding rows shifts bottom-anchored rows downward so they stay right above the dock.
+- **Independent Home Screen Grid in Foldable "Two Pages" Mode (`LawnchairHomeComponents.kt`, `MainActivity.kt`, `LawnchairSettingsScreen.kt`)**:
+  - Projected Cover pages cleanly onto the independent `unfoldedColumns × unfoldedRows` grid per pane in `FoldHomeLayout.PAGES`, mapped unfolded icon and folder drops back via `HomeReorderLogic.mapSlotBetweenGrids`, aligned `MIRROR` ("Same as cover") to share `coverRows`, and defaulted the Settings grid card & badge to the active screen (`Cover` vs `Unfolded (per page)`).
+
+### Verification
+- Added 9 unit tests in `HomeGridResizeTest.kt` — **201/201 passing unit tests** on both `github` and `play` flavors.
+
 ## [v1.7.18] - 2027-01-01
 
 ### Fixed

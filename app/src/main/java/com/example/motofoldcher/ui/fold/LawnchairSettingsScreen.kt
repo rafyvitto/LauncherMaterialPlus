@@ -193,6 +193,7 @@ import com.rafyvitto.MotoFoldcher.fold.DarkThemeOption
 import com.rafyvitto.MotoFoldcher.fold.DoubleTapAction
 import com.rafyvitto.MotoFoldcher.fold.DrawerTransitionAnimation
 import com.rafyvitto.MotoFoldcher.fold.FoldDrawerLayout
+import com.rafyvitto.MotoFoldcher.fold.FoldHomeLayout
 import com.rafyvitto.MotoFoldcher.fold.FoldScreenState
 import com.rafyvitto.MotoFoldcher.fold.FolderOpenAnimation
 import com.rafyvitto.MotoFoldcher.fold.FolderPopupMode
@@ -596,6 +597,7 @@ fun LawnchairSettingsOverlay(
                         onSearchQueryChange = { searchQuery = it },
                         settings = settings,
                         isFoldableDevice = isFoldableDevice,
+                        isLargeScreen = screenState.isLargeScreen,
                         onSelect = { activeDestination = it },
                         modifier = Modifier
                             .weight(0.40f)
@@ -674,6 +676,7 @@ fun LawnchairSettingsOverlay(
                             onSearchQueryChange = { searchQuery = it },
                             settings = settings,
                             isFoldableDevice = isFoldableDevice,
+                            isLargeScreen = screenState.isLargeScreen,
                             onSelect = { activeDestination = it },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -710,6 +713,7 @@ private fun SettingsDashboardList(
     onSearchQueryChange: (String) -> Unit,
     settings: LauncherSettings,
     isFoldableDevice: Boolean,
+    isLargeScreen: Boolean,
     onSelect: (SettingsDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -758,7 +762,14 @@ private fun SettingsDashboardList(
             LauncherStyle.EXPRESSIVE -> "Expressive"
             LauncherStyle.LITE -> "Lite"
         }
-        SettingsDestination.HOME_SCREEN -> "${settings.coverColumns}×${settings.coverRows}"
+        SettingsDestination.HOME_SCREEN -> {
+            val useUnfoldedGrid = isLargeScreen && settings.homeLayout != FoldHomeLayout.MIRROR
+            if (useUnfoldedGrid) {
+                "${settings.unfoldedColumns}×${settings.unfoldedRows}"
+            } else {
+                "${settings.coverColumns}×${settings.coverRows}"
+            }
+        }
         SettingsDestination.APP_DRAWER ->
             if (isFoldableDevice) {
                 when (settings.drawerLayout) {
@@ -1071,6 +1082,7 @@ private fun SettingsDetailPaneContent(
             HomeScreenSettingsContent(
                 settings = settings,
                 isFoldableDevice = isFoldableDevice,
+                isLargeScreen = screenState.isLargeScreen,
                 widgetController = widgetController,
                 onUpdate = onUpdate,
                 onResetLayoutOrder = onResetLayoutOrder,
@@ -1918,6 +1930,7 @@ private enum class HomeSubMenu {
 private fun HomeScreenSettingsContent(
     settings: LauncherSettings,
     isFoldableDevice: Boolean,
+    isLargeScreen: Boolean,
     widgetController: LauncherWidgetController,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onResetLayoutOrder: () -> Unit,
@@ -1943,6 +1956,7 @@ private fun HomeScreenSettingsContent(
         HomeScreenGridSizeCard(
             settings = settings,
             isFoldableDevice = isFoldableDevice,
+            isLargeScreen = isLargeScreen,
             onUpdate = onUpdate,
         )
 
@@ -2728,25 +2742,40 @@ private fun HomeScreenSettingsContent(
 private fun HomeScreenGridSizeCard(
     settings: LauncherSettings,
     isFoldableDevice: Boolean,
+    isLargeScreen: Boolean,
     onUpdate: ((LauncherSettings) -> LauncherSettings) -> Unit,
 ) {
-    var editingUnfolded by remember { mutableStateOf(false) }
-    val useUnfolded = isFoldableDevice && editingUnfolded
+    val unfoldedMirrorsCover = settings.homeLayout == FoldHomeLayout.MIRROR
+    var editingUnfolded by remember(isFoldableDevice, isLargeScreen, unfoldedMirrorsCover) {
+        mutableStateOf(isFoldableDevice && isLargeScreen && !unfoldedMirrorsCover)
+    }
+    val useUnfolded = isFoldableDevice && editingUnfolded && !unfoldedMirrorsCover
     val activeCols = (if (useUnfolded) settings.unfoldedColumns else settings.coverColumns).coerceIn(3, 6)
     val activeRows = (if (useUnfolded) settings.unfoldedRows else settings.coverRows).coerceIn(4, 10)
     val cs = MaterialTheme.colorScheme
+    val unfoldedTabLabel = when (settings.homeLayout) {
+        FoldHomeLayout.PAGES, FoldHomeLayout.INDEPENDENT -> "Unfolded (per page)"
+        FoldHomeLayout.EXPAND -> "Unfolded (per half)"
+        FoldHomeLayout.MIRROR -> "Unfolded"
+    }
 
     SettingsCategoryCard(
         title = "Home Screen Grid",
         icon = Icons.Rounded.GridView,
         summary = "${activeCols}×${activeRows} • ${activeCols * activeRows} spots per page",
     ) {
-        if (isFoldableDevice) {
+        if (isFoldableDevice && !unfoldedMirrorsCover) {
             SettingsSegmentedTrack(
                 options = listOf(false, true),
                 selected = editingUnfolded,
-                label = { unfolded -> if (unfolded) "Unfolded" else "Cover" },
+                label = { unfolded -> if (unfolded) unfoldedTabLabel else "Cover" },
                 onPick = { editingUnfolded = it },
+            )
+        } else if (isFoldableDevice) {
+            Text(
+                text = "Unfolded layout is set to \"Same as cover\", so both screens share this grid.",
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
             )
         }
 
@@ -2818,7 +2847,8 @@ private fun HomeScreenGridSizeCard(
                 label = { "$it" },
                 onPick = { cols ->
                     onUpdate { cur ->
-                        if (useUnfolded) cur.copy(unfoldedColumns = cols) else cur.copy(coverColumns = cols)
+                        if (useUnfolded) cur.withUnfoldedGrid(newColumns = cols)
+                        else cur.withCoverGrid(newColumns = cols)
                     }
                 },
             )
@@ -2845,7 +2875,8 @@ private fun HomeScreenGridSizeCard(
                 label = { "$it" },
                 onPick = { rows ->
                     onUpdate { cur ->
-                        if (useUnfolded) cur.copy(unfoldedRows = rows) else cur.copy(coverRows = rows)
+                        if (useUnfolded) cur.withUnfoldedGrid(newRows = rows)
+                        else cur.withCoverGrid(newRows = rows)
                     }
                 },
             )

@@ -1459,6 +1459,76 @@ data class LauncherSettings(
             homeFolders = nextFolders,
         )
     }
+
+    /**
+     * Updates the cover Home screen grid size and reflows [coverHomePages] (and cover folders) so
+     * bottom-row icons move cleanly up or down instead of disappearing off-screen.
+     */
+    fun withCoverGrid(
+        newColumns: Int = coverColumns,
+        newRows: Int = coverRows,
+    ): LauncherSettings {
+        val cols = newColumns.coerceIn(3, 6)
+        val rows = newRows.coerceIn(4, 10)
+        val coverContextFolders = homeFolders.filter { !it.isUnfolded }
+        val materialized = HomeFolderSlots.materialize(coverHomePages, coverContextFolders)
+        val reflowed = HomeReorderLogic.reflowPagesForGridChange(
+            pages = materialized,
+            oldCols = coverColumns,
+            oldRows = coverRows,
+            newCols = cols,
+            newRows = rows,
+            spillAcrossPages = true,
+        )
+        val syncedFolders = HomeFolderSlots.syncFolderPages(
+            pages = reflowed,
+            folders = homeFolders,
+            contextIsUnfolded = false,
+        )
+        return copy(
+            coverColumns = cols,
+            coverRows = rows,
+            coverHomePages = reflowed,
+            homeFolders = syncedFolders,
+        )
+    }
+
+    /**
+     * Updates the unfolded Home screen grid size independently of the cover grid.
+     * Reflows [unfoldedHomePages] (and unfolded folders) when populated, without touching
+     * [coverHomePages] so Cover and Unfolded remain independent even in [FoldHomeLayout.PAGES].
+     */
+    fun withUnfoldedGrid(
+        newColumns: Int = unfoldedColumns,
+        newRows: Int = unfoldedRows,
+    ): LauncherSettings {
+        val cols = newColumns.coerceIn(3, 6)
+        val rows = newRows.coerceIn(4, 10)
+        val unfoldedContextFolders = homeFolders.filter { it.isUnfolded }
+        if (unfoldedHomePages.isEmpty() && unfoldedContextFolders.isEmpty()) {
+            return copy(unfoldedColumns = cols, unfoldedRows = rows)
+        }
+        val materialized = HomeFolderSlots.materialize(unfoldedHomePages, unfoldedContextFolders)
+        val reflowed = HomeReorderLogic.reflowPagesForGridChange(
+            pages = materialized,
+            oldCols = unfoldedColumns,
+            oldRows = unfoldedRows,
+            newCols = cols,
+            newRows = rows,
+            spillAcrossPages = true,
+        )
+        val syncedFolders = HomeFolderSlots.syncFolderPages(
+            pages = reflowed,
+            folders = homeFolders,
+            contextIsUnfolded = true,
+        )
+        return copy(
+            unfoldedColumns = cols,
+            unfoldedRows = rows,
+            unfoldedHomePages = reflowed,
+            homeFolders = syncedFolders,
+        )
+    }
 }
 
 private fun decodePackageList(encoded: String?): List<String> =

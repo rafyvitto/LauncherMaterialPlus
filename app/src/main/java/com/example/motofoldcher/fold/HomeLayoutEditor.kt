@@ -350,6 +350,236 @@ object HomeReorderLogic {
         normalizePages(pages.map { page -> page.map { if (it == packageName) EMPTY_HOME_SLOT else it } })
 
     /**
+     * Remaps a single Home page's flat cell list when grid dimensions change from
+     * ([oldCols] × [oldRows]) to ([newCols] × [newRows]).
+     *
+     * - Preserves each item's `(row, col)` whenever it fits inside the new grid.
+     * - When rows shrink (or items sit beyond [newRows]), pulls overflow items UP within their
+     *   column into the new bottom rows (sliding items above them up into empty slots in that
+     *   column rather than dropping them off-screen). If a column is completely full, uses any
+     *   remaining empty cell on the page (bottom-up), returning any excess only if the entire
+     *   page is 100% full.
+     * - When rows expand and the old bottom row (`oldRows - 1`) holds a bottom-anchored block
+     *   separated by at least one empty row above it (e.g. icons below widgets), shifts that
+     *   bottom block DOWN so it stays anchored on `newRows - 1` right above the dock.
+     */
+    fun reflowPageForGridChange(
+        page: List<String>,
+        oldCols: Int,
+        oldRows: Int,
+        newCols: Int,
+        newRows: Int,
+    ): Pair<List<String>, List<String>> {
+        val safeOldCols = oldCols.coerceAtLeast(1)
+        val safeOldRows = oldRows.coerceAtLeast(1)
+        val safeNewCols = newCols.coerceAtLeast(1)
+        val safeNewRows = newRows.coerceAtLeast(1)
+
+        val lastNonEmpty = page.indexOfLast { it.isNotEmpty() }
+        if (lastNonEmpty < 0) return emptyList<String>() to emptyList()
+
+        val sourceRowCount = maxOf(safeOldRows, (lastNonEmpty / safeOldCols) + 1)
+        val sourceRows = Array(sourceRowCount) { Array(safeNewCols) { EMPTY_HOME_SLOT } }
+        val colOverflow = ArrayList<String>()
+
+        for (r in 0 until sourceRowCount) {
+            val rowStart = r * safeOldCols
+            val rowEnd = minOf(page.size, rowStart + safeOldCols)
+            if (rowStart >= rowEnd) continue
+            val rowOverflow = ArrayList<String>()
+            for (c in 0 until (rowEnd - rowStart)) {
+                val cell = page[rowStart + c]
+                if (cell.isEmpty()) continue
+                if (c < safeNewCols) {
+                    sourceRows[r][c] = cell
+                } else {
+                    rowOverflow.add(cell)
+                }
+            }
+            for (item in rowOverflow) {
+                val freeCol = (safeNewCols - 1 downTo 0).firstOrNull { sourceRows[r][it].isEmpty() }
+                if (freeCol != null) {
+                    sourceRows[r][freeCol] = item
+                } else {
+                    colOverflow.add(item)
+                }
+            }
+        }
+
+        val hasStrandedBeyondOld = (safeOldRows until sourceRowCount).any { r ->
+            sourceRows[r].any { it.isNotEmpty() }
+        }
+        val hasOverflowBeyondNew = (safeNewRows until sourceRowCount).any { r ->
+            sourceRows[r].any { it.isNotEmpty() }
+        }
+
+        val out = Array(safeNewRows) { Array(safeNewCols) { EMPTY_HOME_SLOT } }
+        val copyRows = minOf(sourceRowCount, safeNewRows)
+        for (r in 0 until copyRows) {
+            for (c in 0 until safeNewCols) {
+                out[r][c] = sourceRows[r][c]
+            }
+        }
+
+        // Expanding rows: if the old bottom row has icons separated from the top by an empty row,
+        // move that bottom-anchored block down so it stays on the new bottom row right above dock.
+        if (safeNewRows > safeOldRows && !hasStrandedBeyondOld) {
+            val oldLastRow = safeOldRows - 1
+            if (oldLastRow in out.indices && out[oldLastRow].any { it.isNotEmpty() }) {
+                var topOfBlock = oldLastRow
+                while (topOfBlock > 0 && out[topOfBlock - 1].any { it.isNotEmpty() }) {
+                    topOfBlock--
+                }
+                if (topOfBlock > 0) {
+                    val delta = safeNewRows - safeOldRows
+                    for (r in oldLastRow downTo topOfBlock) {
+                        out[r + delta] = out[r]
+                        out[r] = Array(safeNewCols) { EMPTY_HOME_SLOT }
+                    }
+                }
+            }
+        }
+
+        val unplaced = ArrayList<String>()
+        if (hasOverflowBeyondNew) {
+            for (c in 0 until safeNewCols) {
+                val overflowInCol = (safeNewRows until sourceRowCount).mapNotNull { r ->
+                    sourceRows[r][c].takeIf { it.isNotEmpty() }
+                }
+                for (item in overflowInCol) {
+                    val emptyRow = (safeNewRows - 1 downTo 0).firstOrNull { out[it][c].isEmpty() }
+                    if (emptyRow != null) {
+                        for (r in emptyRow until (safeNewRows - 1)) {
+                            out[r][c] = out[r + 1][c]
+                        }
+                        out[safeNewRows - 1][c] = item
+                    } else {
+                        unplaced.add(item)
+                    }
+                }
+            }
+        }
+        unplaced.addAll(colOverflow)
+
+        val pageOverflow = ArrayList<String>()
+        for (item in unplaced) {
+            var placed = false
+            outer@ for (r in (safeNewRows - 1) downTo 0) {
+                for (c in 0 until safeNewCols) {
+                    if (out[r][c].isEmpty()) {
+                        out[r][c] = item
+                        placed = true
+                        break@outer
+                    }
+                }
+            }
+            if (!placed) pageOverflow.add(item)
+        }
+
+        val flat = ArrayList<String>(safeNewRows * safeNewCols)
+        for (r in 0 until safeNewRows) {
+            for (c in 0 until safeNewCols) {
+                flat.add(out[r][c])
+            }
+        }
+        while (flat.isNotEmpty() && flat.last().isEmpty()) {
+            flat.removeAt(flat.lastIndex)
+        }
+        return flat to pageOverflow
+    }
+
+    /**
+     * Reflows all Home pages when grid dimensions change from ([oldCols] × [oldRows]) to
+     * ([newCols] × [newRows]).
+     *
+     * When [spillAcrossPages] is true (persisted grid resize), items that cannot fit on a 100%-full
+     * page spill onto the following page (creating a trailing page if needed). When false (live
+     * display projection, e.g. rendering Cover pages on an independent Unfolded grid in Two Pages
+     * mode), every page preserves its exact page index.
+     */
+    fun reflowPagesForGridChange(
+        pages: List<List<String>>,
+        oldCols: Int,
+        oldRows: Int,
+        newCols: Int,
+        newRows: Int,
+        spillAcrossPages: Boolean = true,
+    ): List<List<String>> {
+        if (pages.isEmpty()) return emptyList()
+        val safeNewCols = newCols.coerceAtLeast(1)
+        val safeNewRows = newRows.coerceAtLeast(1)
+        val capacity = safeNewCols * safeNewRows
+
+        val result = ArrayList<MutableList<String>>(pages.size)
+        val pendingSpill = ArrayList<String>()
+
+        for (page in pages) {
+            val (fitted, overflow) = reflowPageForGridChange(page, oldCols, oldRows, safeNewCols, safeNewRows)
+            val mutable = fitted.toMutableList()
+            if (spillAcrossPages) {
+                if (pendingSpill.isNotEmpty()) {
+                    val toPlace = pendingSpill.toList()
+                    pendingSpill.clear()
+                    for (item in toPlace) {
+                        val freeSlot = (0 until capacity).firstOrNull { idx ->
+                            idx >= mutable.size || mutable[idx].isEmpty()
+                        }
+                        if (freeSlot != null) {
+                            while (mutable.size <= freeSlot) mutable.add(EMPTY_HOME_SLOT)
+                            mutable[freeSlot] = item
+                        } else {
+                            pendingSpill.add(item)
+                        }
+                    }
+                }
+                pendingSpill.addAll(overflow)
+            } else if (overflow.isNotEmpty()) {
+                while (mutable.size < capacity) mutable.add(EMPTY_HOME_SLOT)
+                mutable.addAll(overflow)
+            }
+            while (mutable.isNotEmpty() && mutable.last().isEmpty()) {
+                mutable.removeAt(mutable.lastIndex)
+            }
+            result.add(mutable)
+        }
+
+        if (spillAcrossPages && pendingSpill.isNotEmpty()) {
+            pendingSpill.chunked(capacity).forEach { chunk ->
+                result.add(chunk.toMutableList())
+            }
+        }
+
+        return if (spillAcrossPages) normalizePages(result) else result
+    }
+
+    /**
+     * Maps a drop slot from one grid ([fromCols] × [fromRows]) into another ([toCols] × [toRows]),
+     * preserving bottom-row drops on the destination's bottom row.
+     */
+    fun mapSlotBetweenGrids(
+        slot: Int,
+        fromCols: Int,
+        fromRows: Int,
+        toCols: Int,
+        toRows: Int,
+    ): Int {
+        val sFromCols = fromCols.coerceAtLeast(1)
+        val sFromRows = fromRows.coerceAtLeast(1)
+        val sToCols = toCols.coerceAtLeast(1)
+        val sToRows = toRows.coerceAtLeast(1)
+        val safeSlot = slot.coerceAtLeast(0)
+        val fromRow = safeSlot / sFromCols
+        val fromCol = safeSlot % sFromCols
+        val toCol = fromCol.coerceIn(0, sToCols - 1)
+        val toRow = if (fromRow >= sFromRows - 1) {
+            sToRows - 1
+        } else {
+            fromRow.coerceIn(0, sToRows - 1)
+        }
+        return toRow * sToCols + toCol
+    }
+
+    /**
      * Moves a home screen folder to [targetPage], optionally reordering it before [targetFolderId].
      */
     fun moveFolderToPage(
