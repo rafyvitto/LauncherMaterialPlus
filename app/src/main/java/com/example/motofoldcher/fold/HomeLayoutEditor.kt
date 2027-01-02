@@ -2,11 +2,16 @@ package com.rafyvitto.MotoFoldcher.fold
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.unit.IntOffset
 import com.rafyvitto.MotoFoldcher.ui.fold.AvailableWidgetItem
 import kotlin.math.roundToInt
 
@@ -713,6 +718,31 @@ class HomeDragState {
     var hoveredWidgetXFraction by mutableStateOf(0f)
     var hoveredWidgetYFraction by mutableStateOf(0f)
 
+    // Exact drag grab geometry & 1:1 widget snapshot for unclipped root-level dragging + zero-jump drop
+    var dragGrabOffsetPx by mutableStateOf(Offset.Zero)
+    var draggingWidgetWidthPx: Float = 0f
+    var draggingWidgetHeightPx: Float = 0f
+    var draggingWidgetSourcePage: Int = -1
+    var draggingWidgetSourcePane: Int = 0
+    /** 1:1 bitmap snapshot of the dragged live AppWidgetHostView, rendered unclipped at root. */
+    var draggingWidgetSnapshot by mutableStateOf<ImageBitmap?>(null)
+    var draggingWidgetViewWidthPx by mutableFloatStateOf(0f)
+    var draggingWidgetViewHeightPx by mutableFloatStateOf(0f)
+    var draggingWidgetViewGrabPx by mutableStateOf(Offset.Zero)
+    /** One-shot pane-local top-left drop position consumed by FreeWidgetLayer so drops never jump. */
+    var pendingDropWidgetId by mutableStateOf<Int?>(null)
+    var pendingDropLocalOffset by mutableStateOf<IntOffset?>(null)
+    var pendingDropPage by mutableIntStateOf(-1)
+    var pendingDropPane by mutableIntStateOf(-1)
+
+    /** Actual root bounds of each rendered FreeWidgetLayer pane (key = pageIndex * 10 + paneIndex). */
+    val activePaneBoundsByKey = HashMap<Int, Rect>()
+
+    /** Unscaled local pixel size of each FreeWidgetLayer pane for accurate scale compensation during overview zoom. */
+    val activePaneUnscaledSizeByKey = HashMap<Int, Size>()
+
+    fun paneBoundsKey(pageIndex: Int, paneIndex: Int): Int = pageIndex * 10 + paneIndex
+
     // Exact visible page indices currently shown on screen (updated by LawnchairWorkspace)
     var activeLeftPageIndex by mutableStateOf(0)
     var activeRightPageIndex by mutableStateOf(1)
@@ -810,16 +840,38 @@ class HomeDragState {
         spanCols: Int = 4,
         spanRows: Int = 2,
         isConfigurable: Boolean = false,
+        grabOffsetPx: Offset = Offset.Zero,
+        widgetWidthPx: Float = 0f,
+        widgetHeightPx: Float = 0f,
+        sourcePage: Int = -1,
+        sourcePane: Int = 0,
+        snapshot: ImageBitmap? = null,
+        viewWidthPx: Float = 0f,
+        viewHeightPx: Float = 0f,
+        viewGrabPx: Offset = Offset.Zero,
     ) {
         draggingPkg = null
         draggingFolderId = null
         draggingPickerWidget = null
+        pendingDropWidgetId = null
+        pendingDropLocalOffset = null
+        pendingDropPage = -1
+        pendingDropPane = -1
         draggingWidgetId = widgetId
         draggingWidgetLabel = label
         draggingWidgetSpanCols = spanCols.coerceAtLeast(1)
         draggingWidgetSpanRows = spanRows.coerceAtLeast(1)
         draggingWidgetConfigurable = isConfigurable
         draggingInUnfolded = unfolded
+        dragGrabOffsetPx = grabOffsetPx
+        draggingWidgetWidthPx = widgetWidthPx
+        draggingWidgetHeightPx = widgetHeightPx
+        draggingWidgetSourcePage = sourcePage
+        draggingWidgetSourcePane = sourcePane
+        draggingWidgetSnapshot = snapshot
+        draggingWidgetViewWidthPx = viewWidthPx
+        draggingWidgetViewHeightPx = viewHeightPx
+        draggingWidgetViewGrabPx = viewGrabPx
         pointerInRoot = startPosInRoot
         hoveredOverRemove = false
         hoveredOverWidgetSettings = false
@@ -1002,6 +1054,46 @@ class HomeDragState {
         else -> activeLeftPageIndex
     }
 
+    /**
+     * Records the exact unscaled pane-local pixel position where a dragged widget was released
+     * BEFORE [clear] resets [dragGrabOffsetPx], so [FreeWidgetLayer] animates smoothly from the
+     * released spot into the snapped grid cell with zero jump.
+     */
+    fun recordWidgetDropOffset(widgetId: Int, targetPage: Int, targetPane: Int) {
+        val effectivePane = if (draggingInUnfolded) targetPane else 0
+        val key = paneBoundsKey(targetPage, effectivePane)
+        val bounds = activePaneBoundsByKey[key]
+        val unscaled = activePaneUnscaledSizeByKey[key]
+        if (bounds != null && bounds.width > 1f && bounds.height > 1f &&
+            unscaled != null && unscaled.width > 1f && unscaled.height > 1f
+        ) {
+            val sx = (bounds.width / unscaled.width).coerceIn(0.5f, 1.5f)
+            val sy = (bounds.height / unscaled.height).coerceIn(0.5f, 1.5f)
+            val lx = ((pointerInRoot.x - bounds.left) / sx - dragGrabOffsetPx.x).roundToInt()
+            val ly = ((pointerInRoot.y - bounds.top) / sy - dragGrabOffsetPx.y).roundToInt()
+            pendingDropWidgetId = widgetId
+            pendingDropLocalOffset = IntOffset(lx, ly)
+            pendingDropPage = targetPage
+            pendingDropPane = effectivePane
+        } else {
+            pendingDropWidgetId = null
+            pendingDropLocalOffset = null
+            pendingDropPage = -1
+            pendingDropPane = -1
+        }
+    }
+
+    fun consumePendingDropOffset(widgetIds: List<Int>, pageIndex: Int, paneIndex: Int): IntOffset? {
+        val id = pendingDropWidgetId ?: return null
+        if (pendingDropPage != pageIndex || pendingDropPane != paneIndex || id !in widgetIds) return null
+        val offset = pendingDropLocalOffset
+        pendingDropWidgetId = null
+        pendingDropLocalOffset = null
+        pendingDropPage = -1
+        pendingDropPane = -1
+        return offset
+    }
+
     fun clear() {
         draggingPkg = null
         draggingFromDock = false
@@ -1021,6 +1113,15 @@ class HomeDragState {
         draggingWidgetSpanRows = 2
         draggingWidgetConfigurable = false
         draggingPickerWidget = null
+        dragGrabOffsetPx = Offset.Zero
+        draggingWidgetWidthPx = 0f
+        draggingWidgetHeightPx = 0f
+        draggingWidgetSourcePage = -1
+        draggingWidgetSourcePane = -1
+        draggingWidgetSnapshot = null
+        draggingWidgetViewWidthPx = 0f
+        draggingWidgetViewHeightPx = 0f
+        draggingWidgetViewGrabPx = Offset.Zero
         hoveredTargetPkg = null
         hoveredTargetFolderId = null
         folderMergeTargetPkg = null

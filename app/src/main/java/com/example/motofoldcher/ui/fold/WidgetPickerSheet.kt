@@ -192,6 +192,8 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     private var downRawX = 0f
     private var downRawY = 0f
+    var lastDownLocalOffset: Offset = Offset.Zero
+        private set
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var hasLongPressed = false
     private var draggedBeyondSlop = false
@@ -322,6 +324,21 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return Offset(loc[0] + localX, loc[1] + localY)
     }
 
+    /** Captures a 1:1 bitmap snapshot of this live widget for unclipped root-level dragging. */
+    fun captureSnapshot(): ImageBitmap? = runCatching {
+        val w = width
+        val h = height
+        if (w <= 0 || h <= 0 || !isAttachedToWindow) return@runCatching null
+        val scale = minOf(1f, 2048f / maxOf(w, h).toFloat())
+        val bw = (w * scale).roundToInt().coerceAtLeast(1)
+        val bh = (h * scale).roundToInt().coerceAtLeast(1)
+        val bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        if (scale != 1f) canvas.scale(scale, scale)
+        draw(canvas)
+        bmp.asImageBitmap()
+    }.getOrNull()
+
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         if (disallowIntercept && !hasLongPressed) {
             // A scrollable child RemoteView (ListView/RecyclerView) claimed this touch for scrolling;
@@ -342,6 +359,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                     activePointerId = ev.getPointerId(0)
                     downRawX = ev.rawX
                     downRawY = ev.rawY
+                    lastDownLocalOffset = Offset(ev.x, ev.y)
                     hasLongPressed = false
                     draggedBeyondSlop = false
                     touchCancelledOrMoved = false
@@ -1032,6 +1050,10 @@ fun HostedWidgetCard(
     onResizeGrid: (spanCols: Int, spanRows: Int, heightDp: Int) -> Unit = { _, _, h -> onResize(h) },
     onManageStack: (() -> Unit)? = null,
     stackCount: Int = 1,
+    slotWidthPx: Float = 0f,
+    slotHeightPx: Float = 0f,
+    sourcePageIndex: Int = -1,
+    sourcePaneIndex: Int = 0,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1425,6 +1447,15 @@ fun HostedWidgetCard(
                                             onDragStart = { startWindowPos ->
                                                 dragState.lastWidgetLongPressMs = SystemClock.uptimeMillis()
                                                 if (latestAllowMove && !latestIsResizing) {
+                                                    val padHPx = with(density) { horizontalPad.toPx() }
+                                                    val padVPx = with(density) { verticalPad.toPx() }
+                                                    val grabOffset = Offset(
+                                                        x = lastDownLocalOffset.x + padHPx,
+                                                        y = lastDownLocalOffset.y + padVPx,
+                                                    )
+                                                    val wPx = if (slotWidthPx > 1f) slotWidthPx else width.toFloat() + padHPx * 2f
+                                                    val hPx = if (slotHeightPx > 1f) slotHeightPx else height.toFloat() + padVPx * 2f
+                                                    val snapshot = captureSnapshot()
                                                     dragState.startWidgetDrag(
                                                         widgetId = entry.appWidgetId,
                                                         label = displayLabel,
@@ -1433,6 +1464,15 @@ fun HostedWidgetCard(
                                                         spanCols = committedCols,
                                                         spanRows = committedRows,
                                                         isConfigurable = isConfigurable,
+                                                        grabOffsetPx = grabOffset,
+                                                        widgetWidthPx = wPx,
+                                                        widgetHeightPx = hPx,
+                                                        sourcePage = sourcePageIndex,
+                                                        sourcePane = sourcePaneIndex,
+                                                        snapshot = snapshot,
+                                                        viewWidthPx = width.toFloat(),
+                                                        viewHeightPx = height.toFloat(),
+                                                        viewGrabPx = lastDownLocalOffset,
                                                     )
                                                 }
                                             }
@@ -1450,6 +1490,13 @@ fun HostedWidgetCard(
                                                     val dropPane = dragState.hoveredPaneIndex
                                                     val dropX = dragState.hoveredWidgetXFraction
                                                     val dropY = dragState.hoveredWidgetYFraction
+                                                    if (!toRemove && !toSettings) {
+                                                        val dropPage = dragState.resolveDropPage(
+                                                            isSplitPages = latestUnfoldedSplit,
+                                                            paneIdx = dropPane,
+                                                        )
+                                                        dragState.recordWidgetDropOffset(entry.appWidgetId, dropPage, dropPane)
+                                                    }
                                                     dragState.clear()
                                                     if (toRemove) {
                                                         controller.deleteId(entry.appWidgetId)

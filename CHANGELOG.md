@@ -2,6 +2,21 @@
 
 All notable changes to **LauncherMaterialPlus** (formerly **MotoFoldcher**) are documented in this file. Entries up to v1.7.1 use the old name.
 
+## [v1.7.18] - 2027-01-01
+
+### Fixed
+- **Unclipped 1:1 Widget Dragging (`WidgetPickerSheet.kt`, `LawnchairHomeComponents.kt`)**:
+  - Captured a 1:1 bitmap snapshot of the live `LauncherAppWidgetHostView` on drag pickup and rendered it unclipped at root level in `DraggingItemOverlay` (pivoted around the exact grab point with subtle elevation and rounded corners) while hiding the source slot — eliminating clipping at page card and `HorizontalPager` boundaries.
+  - Replaced the cover page card `Surface` with an unclipped `Box` while dragging widgets.
+- **Zero-Jump Smooth Widget Drop (`HomeLayoutEditor.kt`, `MainActivity.kt`, `LawnchairHomeComponents.kt`, `WidgetPickerSheet.kt`)**:
+  - Added one-shot `HomeDragState.recordWidgetDropOffset` / `consumePendingDropOffset` surviving `dragState.clear()`, Frame-0 drop handoff in `FreeWidgetLayer`, `snapshotFlow` grab-offset sync, and optimistic instant settings (`optimisticSettings` + `persistedSeq` guard) so dropped widgets animate smoothly into their snapped cell with zero jump or revert.
+- **Full-Height Icon Grid & Stable Icon Placement (`HomeGridFit.kt`, `LawnchairHomeComponents.kt`)**:
+  - Distributed configured Home Screen `targetRows` evenly across the full workspace height so row `0` sits at the top and the bottom row sits right above the dock/search bar, with nearest-row-center drop snapping.
+  - Removed dynamic `hasOnlyTopWidgets` (`bottomAlign`) gravity flipping across Cover, Mirror, Expand, and Unfolded Split layouts so Home icons stay put whenever widgets are moved.
+
+### Verification
+- Verified with **192/192 passing unit tests** on both `github` and `play` flavors (including `fitForTargetRows_distributesRowsAcrossFullWorkspaceHeight` and `widgetDropOffset_survivesDragStateClearAndConsumesOnce`).
+
 ## [v1.7.17] - 2026-12-31
 
 ### Added

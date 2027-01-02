@@ -30,7 +30,8 @@ class HomeGridFitTest {
     }
 
     @Test
-    fun fitForTargetRows_keepsPreferredSpacingWhenRoomExists() {
+    fun fitForTargetRows_distributesRowsAcrossFullWorkspaceHeight() {
+        // 4 rows of 80 inside 600 -> 3 gaps of (600 - 320) / 3 = 93.333f so row 3 sits right above dock.
         val fit = HomeGridFit.fitForTargetRows(
             usableHeightPx = 600f,
             preferredTileHeightPx = 80f,
@@ -39,8 +40,9 @@ class HomeGridFitTest {
             minSpacingPx = 2f,
         )
         assertEquals(4, fit.rows)
-        assertEquals(14f, fit.spacingPx, 0.001f)
+        assertEquals((600f - 320f) / 3f, fit.spacingPx, 0.001f)
         assertEquals(80f, fit.tileHeightPx, 0.001f)
+        assertEquals(600f, fit.rows * fit.tileHeightPx + (fit.rows - 1) * fit.spacingPx, 0.01f)
     }
 
     @Test

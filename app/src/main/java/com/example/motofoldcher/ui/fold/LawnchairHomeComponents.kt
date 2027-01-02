@@ -1552,18 +1552,26 @@ fun LawnchairWorkspace(
                             ),
                     ) { pageIndex ->
                         val pageCardShape = RoundedCornerShape(26.dp)
-                        Surface(
-                            shape = pageCardShape,
-                            color = Color.White.copy(alpha = 0.13f * dragCardAlpha),
-                            border = if (dragCardAlpha > 0.02f) {
-                                BorderStroke(1.dp, Color.White.copy(alpha = 0.28f * dragCardAlpha))
-                            } else {
-                                null
-                            },
+                        Box(
                             modifier = Modifier
                                 .padding(horizontal = pageBleed)
                                 .fillMaxSize()
-                                .glassEdge(pageCardShape, enabled = dragCardAlpha > 0.15f && spec.glass),
+                                .background(Color.White.copy(alpha = 0.13f * dragCardAlpha), pageCardShape)
+                                .then(
+                                    if (dragCardAlpha > 0.02f) {
+                                        Modifier.border(
+                                            BorderStroke(1.dp, Color.White.copy(alpha = 0.28f * dragCardAlpha)),
+                                            pageCardShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .glassEdge(pageCardShape, enabled = dragCardAlpha > 0.15f && spec.glass)
+                                .graphicsLayer {
+                                    clip = !isDraggingWidget
+                                    shape = pageCardShape
+                                },
                         ) {
                         if (pageIndex >= coverPages.size) {
                             NewPageDropZone(
@@ -1574,8 +1582,6 @@ fun LawnchairWorkspace(
                             val pageWidgets = widgetsByPage[pageIndex].orEmpty()
                             val pageFolders = foldersByPage[pageIndex].orEmpty()
                             var pageSize by remember(pageIndex) { mutableStateOf(IntSize.Zero) }
-                            val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
-                                pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
 
                             val effectiveCoverCols = if (screenState.screenWidthDp < 340) {
                                 settings.coverColumns.coerceAtMost(4)
@@ -1618,7 +1624,7 @@ fun LawnchairWorkspace(
                                     paneIndex = 0,
                                     isSplitPane = false,
                                     isWidgetResizing = resizingWidgetId != null,
-                                    bottomAlign = hasOnlyTopWidgets,
+                                    bottomAlign = false,
                                     folderLayout = folderLayoutsByPage[pageIndex],
                                     onAppClick = onLaunchApp,
                                     onOpenFolder = onOpenFolder,
@@ -1734,8 +1740,6 @@ fun LawnchairWorkspace(
                                     val pageWidgets = widgetsByPage[pageIdx].orEmpty()
                                     val pageFolders = foldersByPage[pageIdx].orEmpty()
                                     var mirrorSize by remember(pageIdx) { mutableStateOf(IntSize.Zero) }
-                                    val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
-                                        pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -1768,7 +1772,7 @@ fun LawnchairWorkspace(
                                             paneIndex = 0,
                                             isSplitPane = false,
                                             isWidgetResizing = resizingWidgetId != null,
-                                            bottomAlign = hasOnlyTopWidgets,
+                                            bottomAlign = false,
                                             // Re-flowed cells don't map 1:1 to stored slots.
                                             reportDropSlot = false,
                                             folderLayout = folderLayoutsByPage[pageIdx],
@@ -1918,8 +1922,6 @@ fun LawnchairWorkspace(
                                     val pageWidgets = widgetsByPage[pageIdx].orEmpty()
                                     val pageFolders = foldersByPage[pageIdx].orEmpty()
                                     var expandSize by remember(pageIdx) { mutableStateOf(IntSize.Zero) }
-                                    val hasOnlyTopWidgets = pageWidgets.isNotEmpty() &&
-                                        pageWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -1949,7 +1951,7 @@ fun LawnchairWorkspace(
                                             paneIndex = 0,
                                             isSplitPane = false,
                                             isWidgetResizing = resizingWidgetId != null,
-                                            bottomAlign = hasOnlyTopWidgets,
+                                            bottomAlign = false,
                                             // Re-flowed cells don't map 1:1 to stored slots.
                                             reportDropSlot = false,
                                             folderLayout = folderLayoutsByPage[pageIdx],
@@ -2413,43 +2415,78 @@ private fun FreeWidgetLayer(
     }
 
     val haptics = LocalHapticFeedback.current
-    Box(modifier = Modifier.fillMaxSize()) {
+    val paneKey = dragState.paneBoundsKey(pageIndex, paneIndex)
+    var paneBoundsInRoot by remember(pageIndex, paneIndex) { mutableStateOf<Rect?>(null) }
+    SideEffect {
+        if (paneWidthPx > 1f && paneHeightPx > 1f) {
+            dragState.activePaneUnscaledSizeByKey[paneKey] = Size(paneWidthPx, paneHeightPx)
+        }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInRoot()
+                paneBoundsInRoot = bounds
+                if (bounds.width > 1f && bounds.height > 1f) {
+                    dragState.activePaneBoundsByKey[paneKey] = bounds
+                }
+            },
+    ) {
         placedWidgets.forEach { placed ->
             val slot = placed.slot
             val widget = placed.entry
             val isResizingThis = slot.widgets.any { it.appWidgetId == resizingWidgetId }
             val isDraggingThis = slot.widgets.any { it.appWidgetId == dragState.draggingWidgetId }
+            val hideSourceForRootOverlay = isDraggingThis && dragState.draggingWidgetSnapshot != null
 
             key(slot.slotKey) {
                 val targetOffset = IntOffset(placed.offsetXPx, placed.offsetYPx)
-                val logicalPlacement = remember(
-                    widget.offsetXFraction,
-                    widget.offsetYFraction,
-                    widget.spanCols,
-                    widget.spanRows,
-                    widget.placeAtBottom,
-                ) {
-                    listOf(
-                        widget.offsetXFraction,
-                        widget.offsetYFraction,
-                        widget.spanCols,
-                        widget.spanRows,
-                        widget.placeAtBottom,
-                    )
+                val slotWidgetIds = remember(slot.widgets) { slot.widgets.map { it.appWidgetId } }
+                val initialDropOffset = remember(slot.slotKey) {
+                    if (!isDraggingThis) {
+                        dragState.consumePendingDropOffset(slotWidgetIds, pageIndex, paneIndex)
+                    } else {
+                        null
+                    }
                 }
                 val offsetAnimatable = remember(slot.slotKey) {
-                    Animatable(targetOffset, IntOffset.VectorConverter)
+                    Animatable(initialDropOffset ?: targetOffset, IntOffset.VectorConverter)
                 }
-                var lastLogicalPlacement by remember(slot.slotKey) { mutableStateOf(logicalPlacement) }
-                LaunchedEffect(targetOffset, logicalPlacement) {
-                    if (lastLogicalPlacement != logicalPlacement) {
-                        lastLogicalPlacement = logicalPlacement
-                        offsetAnimatable.animateTo(
-                            targetValue = targetOffset,
-                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 500f),
-                        )
-                    } else if (offsetAnimatable.value != targetOffset) {
-                        offsetAnimatable.snapTo(targetOffset)
+                LaunchedEffect(isDraggingThis, hideSourceForRootOverlay, paneWidthPx, paneHeightPx) {
+                    if (isDraggingThis && !hideSourceForRootOverlay) {
+                        snapshotFlow {
+                            val activeId = dragState.draggingWidgetId
+                            val stillMine = activeId != null && activeId in slotWidgetIds
+                            if (!stillMine) {
+                                null
+                            } else {
+                                Triple(dragState.pointerInRoot, dragState.dragGrabOffsetPx, paneBoundsInRoot)
+                            }
+                        }.collect { sample ->
+                            if (sample == null) return@collect
+                            val (ptr, grab, b) = sample
+                            val origin = b?.topLeft ?: Offset.Zero
+                            val sx = if (b != null && paneWidthPx > 1f) (b.width / paneWidthPx).coerceIn(0.5f, 1.5f) else 1f
+                            val sy = if (b != null && paneHeightPx > 1f) (b.height / paneHeightPx).coerceIn(0.5f, 1.5f) else 1f
+                            val lx = ((ptr.x - origin.x) / sx - grab.x).roundToInt()
+                            val ly = ((ptr.y - origin.y) / sy - grab.y).roundToInt()
+                            offsetAnimatable.snapTo(IntOffset(lx, ly))
+                        }
+                    }
+                }
+                LaunchedEffect(targetOffset, isDraggingThis) {
+                    if (!isDraggingThis) {
+                        val droppedAt = dragState.consumePendingDropOffset(slotWidgetIds, pageIndex, paneIndex)
+                        if (droppedAt != null) {
+                            offsetAnimatable.snapTo(droppedAt)
+                        }
+                        if (offsetAnimatable.value != targetOffset) {
+                            offsetAnimatable.animateTo(
+                                targetValue = targetOffset,
+                                animationSpec = spring(dampingRatio = 0.88f, stiffness = 1200f),
+                            )
+                        }
                     }
                 }
                 val slotWidthDp = with(density) { placed.widthPx.toDp() }
@@ -2457,9 +2494,29 @@ private fun FreeWidgetLayer(
 
                 Box(
                     modifier = Modifier
-                        .offset { offsetAnimatable.value }
-                        .zIndex(if (isResizingThis) 10f else 2f)
-                        .graphicsLayer { alpha = if (isDraggingThis) 0.26f else 1f },
+                        .offset {
+                            val pending = if (
+                                !isDraggingThis &&
+                                dragState.pendingDropPage == pageIndex &&
+                                dragState.pendingDropPane == paneIndex &&
+                                dragState.pendingDropWidgetId in slotWidgetIds
+                            ) {
+                                dragState.pendingDropLocalOffset
+                            } else {
+                                null
+                            }
+                            pending ?: offsetAnimatable.value
+                        }
+                        .zIndex(
+                            when {
+                                isDraggingThis -> 30f
+                                isResizingThis -> 10f
+                                else -> 2f
+                            },
+                        )
+                        .graphicsLayer {
+                            alpha = if (hideSourceForRootOverlay) 0f else 1f
+                        },
                 ) {
                     if (slot.isStack) {
                         SmartWidgetStackContainer(
@@ -2506,6 +2563,10 @@ private fun FreeWidgetLayer(
                                 onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(member.appWidgetId, cols, rows, h, null, null) },
                                 onManageStack = onManageStack?.let { cb -> { cb(member.appWidgetId) } },
                                 stackCount = totalCount,
+                                slotWidthPx = placed.widthPx,
+                                slotHeightPx = placed.heightPx,
+                                sourcePageIndex = pageIndex,
+                                sourcePaneIndex = paneIndex,
                             )
                         }
                     } else {
@@ -2547,6 +2608,10 @@ private fun FreeWidgetLayer(
                             onResizeGrid = { cols, rows, h -> onResizeWidgetGrid(widget.appWidgetId, cols, rows, h, null, null) },
                             onManageStack = onManageStack?.let { cb -> { cb(widget.appWidgetId) } },
                             stackCount = 1,
+                            slotWidthPx = placed.widthPx,
+                            slotHeightPx = placed.heightPx,
+                            sourcePageIndex = pageIndex,
+                            sourcePaneIndex = paneIndex,
                         )
                     }
                 }
@@ -2770,8 +2835,6 @@ private fun UnfoldedSplitPane(
         border = overviewBorder,
     ) {
         var contentSize by remember(pageIndex) { mutableStateOf(IntSize.Zero) }
-        val hasOnlyTopWidgets = paneWidgets.isNotEmpty() &&
-            paneWidgets.all { if (it.offsetYFraction >= 0f) it.offsetYFraction < 0.35f else !it.placeAtBottom }
 
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
             Box(
@@ -2798,7 +2861,7 @@ private fun UnfoldedSplitPane(
                     paneIndex = paneIndex,
                     isSplitPane = true,
                     isWidgetResizing = resizingWidgetId != null,
-                    bottomAlign = hasOnlyTopWidgets,
+                    bottomAlign = false,
                     onAppClick = onLaunchApp,
                     onOpenFolder = onOpenFolder,
                     onEditFolder = onEditFolder,
@@ -4144,13 +4207,19 @@ fun HomeIconGridPane(
     val labelOverheadDp = if (settings.showLabels) 24f else 0f
     val rowFit = remember(gridLocalSize.height, iconSizeDp, settings.showLabels, targetRows, gridDensity) {
         with(gridDensity) {
-            HomeGridFit.fitForTargetRows(
-                usableHeightPx = gridLocalSize.height - 12.dp.toPx(),
-                preferredTileHeightPx = (iconSizeDp + 8f + labelOverheadDp).dp.toPx(),
-                targetRows = targetRows,
-                preferredSpacingPx = 14.dp.toPx(),
-                minSpacingPx = 2.dp.toPx(),
-            )
+            val prefTilePx = (iconSizeDp + 8f + labelOverheadDp).dp.toPx()
+            val prefGapPx = 14.dp.toPx()
+            if (gridLocalSize.height <= 0) {
+                HomeGridFit.RowFit(targetRows, prefGapPx, prefTilePx)
+            } else {
+                HomeGridFit.fitForTargetRows(
+                    usableHeightPx = gridLocalSize.height - 12.dp.toPx(),
+                    preferredTileHeightPx = prefTilePx,
+                    targetRows = targetRows,
+                    preferredSpacingPx = prefGapPx,
+                    minSpacingPx = 2.dp.toPx(),
+                )
+            }
         }
     }
     val gridFit = remember(rowFit) { HomeGridFit.Fit(rowFit.rows, rowFit.spacingPx) }
@@ -4576,8 +4645,8 @@ private fun HomeDropSilhouette(
                 snapRow = rowFromBottom
                 cellY = (maxTopY - rowFromBottom * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
             } else {
-                val distFromTop = (localY - topPadPx).coerceAtLeast(0f)
-                val rowFromTop = (distFromTop / rowStridePx).toInt().coerceIn(0, maxRows - 1)
+                val distFromFirstCenter = localY - topPadPx - tileHeightPx * 0.5f
+                val rowFromTop = (distFromFirstCenter / rowStridePx).roundToInt().coerceIn(0, maxRows - 1)
                 snapRow = rowFromTop
                 cellY = (topPadPx + rowFromTop * rowStridePx).coerceIn(topPadPx, maxTopY).roundToInt()
             }
@@ -4814,7 +4883,48 @@ fun DraggingItemOverlay(
     }
 
     val pickerWidget = dragState.draggingPickerWidget
-    if (dragState.draggingWidgetId != null || pickerWidget != null) {
+    val draggedWidgetId = dragState.draggingWidgetId
+    val widgetSnapshot = dragState.draggingWidgetSnapshot
+    if (draggedWidgetId != null && widgetSnapshot != null &&
+        dragState.draggingWidgetViewWidthPx > 1f && dragState.draggingWidgetViewHeightPx > 1f
+    ) {
+        val density = LocalDensity.current
+        val wDp = with(density) { dragState.draggingWidgetViewWidthPx.toDp() }
+        val hDp = with(density) { dragState.draggingWidgetViewHeightPx.toDp() }
+        val grab = dragState.draggingWidgetViewGrabPx
+        val cornerShape = RoundedCornerShape(settings.widgetCornerRadiusDp.coerceIn(0f, 32f).dp)
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (dragState.pointerInRoot.x - grab.x).roundToInt(),
+                        (dragState.pointerInRoot.y - grab.y).roundToInt(),
+                    )
+                }
+                .size(width = wDp, height = hDp)
+                .graphicsLayer {
+                    scaleX = 0.94f
+                    scaleY = 0.94f
+                    transformOrigin = TransformOrigin(
+                        pivotFractionX = (grab.x / dragState.draggingWidgetViewWidthPx).coerceIn(0f, 1f),
+                        pivotFractionY = (grab.y / dragState.draggingWidgetViewHeightPx).coerceIn(0f, 1f),
+                    )
+                    shadowElevation = 18f
+                    shape = cornerShape
+                    clip = settings.widgetRoundCorners
+                },
+        ) {
+            Image(
+                bitmap = widgetSnapshot,
+                contentDescription = dragState.draggingWidgetLabel,
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
+
+    if (draggedWidgetId != null || pickerWidget != null) {
         val density = LocalDensity.current
         val halfW = with(density) { 108.dp.toPx() }
         val halfH = with(density) { 30.dp.toPx() }

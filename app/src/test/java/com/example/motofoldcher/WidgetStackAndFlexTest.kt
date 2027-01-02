@@ -528,4 +528,34 @@ class WidgetStackAndFlexTest {
             ),
         )
     }
+
+    @Test
+    fun widgetDropOffset_survivesDragStateClearAndConsumesOnce() {
+        val drag = com.rafyvitto.MotoFoldcher.fold.HomeDragState()
+        val key = drag.paneBoundsKey(pageIndex = 0, paneIndex = 0)
+        // Zoomed-out pane (0.87x scale) at (50, 100) with unscaled size 1000x1600
+        drag.activePaneBoundsByKey[key] = androidx.compose.ui.geometry.Rect(50f, 100f, 920f, 1492f)
+        drag.activePaneUnscaledSizeByKey[key] = androidx.compose.ui.geometry.Size(1000f, 1600f)
+        drag.startWidgetDrag(
+            widgetId = 42,
+            label = "Clock",
+            unfolded = false,
+            startPosInRoot = androidx.compose.ui.geometry.Offset(300f, 400f),
+            grabOffsetPx = androidx.compose.ui.geometry.Offset(200f, 150f),
+            widgetWidthPx = 400f,
+            widgetHeightPx = 300f,
+            sourcePage = 0,
+            sourcePane = 0,
+        )
+        // Release pointer at (50 + 0.87 * 300, 100 + 0.87 * 400) -> unscaled (300, 400) - grab (200, 150) = (100, 250)
+        drag.updatePointer(androidx.compose.ui.geometry.Offset(50f + 0.87f * 300f, 100f + 0.87f * 400f))
+        drag.recordWidgetDropOffset(widgetId = 42, targetPage = 0, targetPane = 0)
+        drag.clear()
+
+        val consumed = drag.consumePendingDropOffset(listOf(42), pageIndex = 0, paneIndex = 0)
+        assertEquals(100, consumed?.x)
+        assertEquals(250, consumed?.y)
+        // Second consume returns null (one-shot)
+        assertEquals(null, drag.consumePendingDropOffset(listOf(42), pageIndex = 0, paneIndex = 0))
+    }
 }

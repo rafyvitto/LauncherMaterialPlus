@@ -358,7 +358,39 @@ class MainActivity : ComponentActivity() {
             val loadedSettings by remember(context) {
                 context.observeLauncherSettings(defaultPackagesFlow)
             }.collectAsState(initial = null)
-            val settings = loadedSettings ?: return@setContent
+            val settingsScope = rememberCoroutineScope()
+            var optimisticSettings by remember { mutableStateOf<LauncherSettings?>(null) }
+            var optimisticSeq by remember { mutableIntStateOf(0) }
+            var persistedSeq by remember { mutableIntStateOf(0) }
+            var preWriteLoaded by remember { mutableStateOf<LauncherSettings?>(null) }
+            LaunchedEffect(loadedSettings, persistedSeq) {
+                if (optimisticSettings != null && persistedSeq >= optimisticSeq && loadedSettings != null) {
+                    if (loadedSettings == optimisticSettings || loadedSettings !== preWriteLoaded) {
+                        optimisticSettings = null
+                    } else {
+                        kotlinx.coroutines.delay(250L)
+                        if (persistedSeq >= optimisticSeq) optimisticSettings = null
+                    }
+                }
+            }
+            val settings = optimisticSettings ?: loadedSettings ?: return@setContent
+            val applySettingsInstant: ((LauncherSettings) -> LauncherSettings) -> Unit = { transform ->
+                val base = optimisticSettings ?: loadedSettings
+                if (base != null) {
+                    val seq = ++optimisticSeq
+                    preWriteLoaded = loadedSettings
+                    val next = transform(base)
+                    optimisticSettings = next
+                    settingsScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        context.updateLauncherSettings(current = base, transform = transform)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            if (optimisticSeq == seq) {
+                                persistedSeq = seq
+                            }
+                        }
+                    }
+                }
+            }
 
             LaunchedEffect(settings.taskbarEnabled, resumeSyncSignal) {
                 PersistentTaskbarController.syncServiceState(context, settings)
@@ -431,6 +463,7 @@ class MainActivity : ComponentActivity() {
                     wallpaperSyncSignal = wallpaperSyncSignal,
                     foldReplaySignal = foldReplaySignal,
                     flexPreviewSignal = flexPreviewSignal,
+                    onApplySettingsInstant = applySettingsInstant,
                     onLaunchApp = { pkg, view, bounds ->
                         launchSingleApp(
                             context = this,
@@ -458,6 +491,7 @@ fun ExpressiveFoldableHome(
     wallpaperSyncSignal: Int = 0,
     foldReplaySignal: Int = 0,
     flexPreviewSignal: Int = 0,
+    onApplySettingsInstant: ((LauncherSettings) -> LauncherSettings) -> Unit = {},
     onLaunchApp: (packageName: String, hostView: View, sourceBounds: Rect?) -> Unit,
     onLaunchAppPair: (String, String) -> Unit,
 ) {
@@ -1044,69 +1078,69 @@ fun ExpressiveFoldableHome(
 
     val dropWidget: (Int, Int, Int, Float, Float) -> Unit = { widgetId, targetPage, targetPane, offsetXFraction, offsetYFraction ->
         var stackedOnDrop = false
-        scope.launch {
-            context.updateLauncherSettings(
-                current = latestSettings,
-                transform = { cur ->
-                    val targetEntry = cur.pinnedWidgets.firstOrNull { it.appWidgetId == widgetId }
-                    val maxCols = if (latestScreenState.isLargeScreen) {
-                        if (cur.homeLayout == FoldHomeLayout.EXPAND) cur.unfoldedColumns * 2 else cur.unfoldedColumns
-                    } else {
-                        cur.coverColumns
-                    }
-                    val (snapX, snapY) = HomeReorderLogic.snapWidgetFractionsToGrid(
-                        rawXFraction = offsetXFraction,
-                        rawYFraction = offsetYFraction,
-                        spanCols = targetEntry?.spanCols ?: 4,
-                        spanRows = targetEntry?.spanRows ?: 2,
-                        maxCols = maxCols,
-                        maxRows = 5,
-                    )
-                    val targetIsUnfolded = targetEntry?.isUnfolded
-                        ?: (latestScreenState.isLargeScreen && cur.homeLayout == FoldHomeLayout.INDEPENDENT)
-                    val stackTargetId = WidgetStackLogic.findStackDropTargetWidgetId(
-                        allWidgets = cur.pinnedWidgets,
-                        draggedWidgetId = widgetId,
-                        targetPage = targetPage,
-                        targetPane = targetPane,
-                        isUnfolded = targetIsUnfolded,
-                        dropXFraction = snapX,
-                        dropYFraction = snapY,
-                    )
-                    if (stackTargetId != null) {
-                        stackedOnDrop = true
-                        cur.copy(
-                            pinnedWidgets = WidgetStackLogic.stackWidgetOnto(
-                                allWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
-                                draggedWidgetId = widgetId,
-                                targetWidgetId = stackTargetId,
-                            ),
-                        )
-                    } else {
-                        cur.copy(
-                            pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(
-                                allWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
-                                widgetId = widgetId,
-                            ) { item ->
-                                item.copy(
-                                    pageIndex = targetPage.coerceAtLeast(0),
-                                    paneIndex = targetPane.coerceIn(0, 1),
-                                    placeAtBottom = snapY >= 0.5f,
-                                    offsetXFraction = snapX.coerceIn(0f, 1f),
-                                    offsetYFraction = snapY.coerceIn(0f, 1f),
-                                )
-                            },
-                        )
-                    }
-                },
-            )
-            if (stackedOnDrop) {
-                Toast.makeText(
-                    context,
-                    "Stacked into Smart Widget Stack • Swipe up or down to switch",
-                    Toast.LENGTH_SHORT,
-                ).show()
+        onApplySettingsInstant { cur ->
+            val targetEntry = cur.pinnedWidgets.firstOrNull { it.appWidgetId == widgetId }
+            val maxCols = if (latestScreenState.isLargeScreen) {
+                if (cur.homeLayout == FoldHomeLayout.EXPAND) cur.unfoldedColumns * 2 else cur.unfoldedColumns
+            } else {
+                cur.coverColumns
             }
+            val maxRows = if (latestScreenState.isLargeScreen) {
+                cur.unfoldedRows.coerceIn(4, 10)
+            } else {
+                cur.coverRows.coerceIn(4, 10)
+            }
+            val (snapX, snapY) = HomeReorderLogic.snapWidgetFractionsToGrid(
+                rawXFraction = offsetXFraction,
+                rawYFraction = offsetYFraction,
+                spanCols = targetEntry?.spanCols ?: 4,
+                spanRows = targetEntry?.spanRows ?: 2,
+                maxCols = maxCols,
+                maxRows = maxRows,
+            )
+            val targetIsUnfolded = targetEntry?.isUnfolded
+                ?: (latestScreenState.isLargeScreen && cur.homeLayout == FoldHomeLayout.INDEPENDENT)
+            val stackTargetId = WidgetStackLogic.findStackDropTargetWidgetId(
+                allWidgets = cur.pinnedWidgets,
+                draggedWidgetId = widgetId,
+                targetPage = targetPage,
+                targetPane = targetPane,
+                isUnfolded = targetIsUnfolded,
+                dropXFraction = snapX,
+                dropYFraction = snapY,
+            )
+            if (stackTargetId != null) {
+                stackedOnDrop = true
+                cur.copy(
+                    pinnedWidgets = WidgetStackLogic.stackWidgetOnto(
+                        allWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
+                        draggedWidgetId = widgetId,
+                        targetWidgetId = stackTargetId,
+                    ),
+                )
+            } else {
+                cur.copy(
+                    pinnedWidgets = WidgetStackLogic.updateWidgetOrStack(
+                        allWidgets = cur.pinnedWidgets.distinctBy { it.appWidgetId },
+                        widgetId = widgetId,
+                    ) { item ->
+                        item.copy(
+                            pageIndex = targetPage.coerceAtLeast(0),
+                            paneIndex = targetPane.coerceIn(0, 1),
+                            placeAtBottom = snapY >= 0.5f,
+                            offsetXFraction = snapX.coerceIn(0f, 1f),
+                            offsetYFraction = snapY.coerceIn(0f, 1f),
+                        )
+                    },
+                )
+            }
+        }
+        if (stackedOnDrop) {
+            Toast.makeText(
+                context,
+                "Stacked into Smart Widget Stack • Swipe up or down to switch",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -2017,6 +2051,9 @@ fun ExpressiveFoldableHome(
                                     (latestSettings.homeLayout == FoldHomeLayout.PAGES ||
                                         latestSettings.homeLayout == FoldHomeLayout.INDEPENDENT)
                                 val resolvedPage = dragState.resolveDropPage(isSplitPages = isSplitPages, paneIdx = paneIdx)
+                                if (!toRemove && !toSettings) {
+                                    dragState.recordWidgetDropOffset(widgetId, resolvedPage, paneIdx)
+                                }
                                 dragState.clear()
 
                                 if (toRemove) {

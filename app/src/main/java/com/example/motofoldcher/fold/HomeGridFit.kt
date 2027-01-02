@@ -29,9 +29,11 @@ object HomeGridFit {
     }
 
     /**
-     * Fits an explicit [targetRows] count inside [usableHeightPx]: keeps preferred spacing and
-     * tile height when there is room, tightens spacing down to [minSpacingPx] first, and scales
-     * tile height down proportionally only when the screen cannot fit [targetRows] otherwise.
+     * Fits an explicit [targetRows] count across the full [usableHeightPx] so row 0 sits at the
+     * top and row `targetRows - 1` sits directly above the dock/search bar. Keeps
+     * [preferredTileHeightPx] and distributes remaining vertical space evenly between rows when
+     * there is room, and scales tile height down proportionally only when [targetRows] cannot fit
+     * with [minSpacingPx].
      */
     fun fitForTargetRows(
         usableHeightPx: Float,
@@ -43,22 +45,16 @@ object HomeGridFit {
         val rows = targetRows.coerceIn(1, 10)
         val prefTile = preferredTileHeightPx.coerceAtLeast(1f)
         val minGap = minSpacingPx.coerceAtLeast(0f)
-        val prefGap = preferredSpacingPx.coerceAtLeast(minGap)
         val usable = usableHeightPx.coerceAtLeast(prefTile)
         if (rows == 1) return RowFit(1, 0f, prefTile)
 
-        val naturalHeight = rows * prefTile + (rows - 1) * prefGap
-        return if (naturalHeight <= usable) {
-            RowFit(rows, prefGap, prefTile)
+        val minNeeded = rows * prefTile + (rows - 1) * minGap
+        return if (minNeeded <= usable) {
+            val gap = ((usable - rows * prefTile) / (rows - 1)).coerceAtLeast(minGap)
+            RowFit(rows, gap, prefTile)
         } else {
-            val minNeeded = rows * prefTile + (rows - 1) * minGap
-            if (minNeeded <= usable) {
-                val gap = ((usable - rows * prefTile) / (rows - 1)).coerceIn(minGap, prefGap)
-                RowFit(rows, gap, prefTile)
-            } else {
-                val fittedTile = ((usable - (rows - 1) * minGap) / rows).coerceAtLeast(1f)
-                RowFit(rows, minGap, fittedTile)
-            }
+            val fittedTile = ((usable - (rows - 1) * minGap) / rows).coerceAtLeast(1f)
+            RowFit(rows, minGap, fittedTile)
         }
     }
 }
